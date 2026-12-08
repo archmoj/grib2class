@@ -62,9 +62,15 @@ function /* long */ uNumX8 (/* int */ m8, /* int */ m7, /* int */ m6, /* int */ 
     // message length (gigabytes at most, not petabytes) - so callers
     // keep getting a plain Number, same as every other decode helper in
     // this file.
+    // BigInt(56) (a function call), not a "56n" literal: this project's
+    // own .eslintrc pins parserOptions.ecmaVersion to 5, and the BigInt
+    // literal suffix is ES2020 syntax - a plain parse error under that
+    // config, even though the BigInt type itself (and this function-call
+    // form of it) works fine at runtime on any Node version that has
+    // BigInt at all. Same bit pattern either way.
     var big =
-        (BigInt(m8) << 56n) | (BigInt(m7) << 48n) | (BigInt(m6) << 40n) | (BigInt(m5) << 32n) |
-        (BigInt(m4) << 24n) | (BigInt(m3) << 16n) | (BigInt(m2) << 8n) | BigInt(m1);
+        (BigInt(m8) << BigInt(56)) | (BigInt(m7) << BigInt(48)) | (BigInt(m6) << BigInt(40)) | (BigInt(m5) << BigInt(32)) |
+        (BigInt(m4) << BigInt(24)) | (BigInt(m3) << BigInt(16)) | (BigInt(m2) << BigInt(8)) | BigInt(m1);
     return Number(big);
 }
 
@@ -2141,3 +2147,36 @@ function tanDeg (a) {
 function float (i) { // not needed in JS; but added for clarity and make the code portable to other languages.
     return i * 1.0;
 }
+
+// Test-only export surface. Everything above is a module-private helper
+// function (no "this." - plain top-level `function`s, same pattern as
+// grib2_solarchvision's own Grib2NumericCodec.java/Grib2Geodesy.java this
+// file was ported from), reachable only from inside the GRIB2CLASS
+// constructor's own closure - never previously reachable from outside
+// this file at all, so there was no way to unit-test them directly; only
+// indirectly, through a full parse() of a real .grib2 file. Attaching
+// them here as a property of the already-exported constructor function
+// (functions are objects in JS, so this adds a property without changing
+// the existing `new grib2class(options)` / `.parse(bytes)` public API at
+// all) makes them reachable for `test/*.test.js` without touching how
+// GRIB2CLASS itself is constructed or used. See test/numericDecodeHelpers.test.js.
+module.exports.testHelpers = {
+    uNumX2: uNumX2,
+    sNumX2: sNumX2,
+    uNumX4: uNumX4,
+    sNumX4: sNumX4,
+    uNumX8: uNumX8,
+    uNumXI: uNumXI,
+    sNumXI: sNumXI,
+    getNthBit: getNthBit,
+    hex: hex,
+    binary: binary,
+    integerToBinaryString: integerToBinaryString,
+    IntToBinary32: IntToBinary32,
+    IEEE32: IEEE32,
+    asinDeg: asinDeg,
+    atan2Deg: atan2Deg,
+    sinDeg: sinDeg,
+    cosDeg: cosDeg,
+    tanDeg: tanDeg
+};
