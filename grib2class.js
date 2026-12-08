@@ -50,7 +50,22 @@ function /* int */ sNumX4 (/* int */ m4, /* int */ m3, /* int */m2, /* int */ m1
 }
 
 function /* long */ uNumX8 (/* int */ m8, /* int */ m7, /* int */ m6, /* int */ m5, /* int */ m4, /* int */ m3, /* int */ m2, /* int */ m1) {
-    return (m8 << 56) + (m7 << 48) + (m6 << 40) + (m5 << 32) + (m4 << 24) + (m3 << 16) + (m2 << 8) + m1;
+    // Same masking issue as uNumX4 above, but worse here: JS's << always
+    // operates on (and masks its shift count to) a 32-bit int, so
+    // "m8 << 56" silently computed "m8 << 24" - colliding with the
+    // m4 << 24 term below it - and even with that fixed, JS has no
+    // native 64-bit integer for a plain "+"/"<<" to combine the result
+    // into (this decodes Section 0's LengthOfMessage, which can need up
+    // to 64 bits). BigInt is used here only to assemble the bits
+    // correctly; the result is converted back to a regular Number at the
+    // end, which is exact up to 2^53-1 - far beyond any real GRIB2
+    // message length (gigabytes at most, not petabytes) - so callers
+    // keep getting a plain Number, same as every other decode helper in
+    // this file.
+    var big =
+        (BigInt(m8) << 56n) | (BigInt(m7) << 48n) | (BigInt(m6) << 40n) | (BigInt(m5) << 32n) |
+        (BigInt(m4) << 24n) | (BigInt(m3) << 16n) | (BigInt(m2) << 8n) | BigInt(m1);
+    return Number(big);
 }
 
 function /* int */ uNumXI (/* int[] */ m) { // note: follows reverse rule as this: int m[0], int m[1], int m[2] ...
