@@ -1,0 +1,110 @@
+"use strict";
+
+// End-to-end tests of the real public API - new grib2class(options).parse(bytes)
+// - against actual GRIB2 byte layouts, as opposed to numericDecodeHelpers.test.js's
+// unit tests of the private helpers in isolation. Nothing before this file
+// exercised readGrib2Members() itself.
+//
+// Two fixtures:
+//
+// 1. simple-packing-ramp-496pts.grib2 (Data Representation Template 5.0):
+//    a REAL GRIB2 message, not hand-built. It's the same fixture
+//    grib2_solarchvision's own Grib2DecodeTest.java uses (copied over
+//    unchanged) - generated with ecCodes against the stock
+//    "regular_ll_sfc_grib2" sample (16x31 = 496 points, every grid point
+//    set to the ramp "index % 50"), independently verified there against a
+//    standalone Python unpacker. See that file's own header comment for
+//    the full provenance. This gives grib2class.js a real round-trip
+//    check against bytes nothing in this project's own code produced.
+//
+// 2. png-template41-synthetic-496pts.grib2 (Data Representation Template
+//    5.41, PNG): built from fixture 1 above by flipping only Section 5's
+//    template-number field to 41 and zeroing its Reference/Binary-scale/
+//    Decimal-scale fields (see the comment above its own test below for
+//    the exact byte offsets) - everything else (Section 0/1/3/4/6/8, and
+//    even Section 7's now-irrelevant byte length) is untouched, so this
+//    is still grounded in a real, valid GRIB2 byte layout, not assembled
+//    from scratch. Section 7's actual bytes are never examined by the
+//    PNG decode path in grib2class.js (that's the whole point of the
+//    injected `pngdecoder` option - see README.md's Options table) so
+//    they're left as whatever fixture 1 already had there; only the
+//    stub pngdecoder's *return value* drives the assertions below.
+//    This does NOT exercise a real PNG decoder (none is bundled - same
+//    as the existing jpeg2000decoder option, which also has no bundled
+//    decoder and isn't round-trip tested against a real codec in this
+//    repo); it pins down the Section 7 extraction / options.pngdecoder
+//    hand-off / 24-bit RGB-to-value assembly wiring that IS this
+//    project's own code.
+
+var test = require("node:test");
+var assert = require("node:assert/strict");
+var fs = require("fs");
+var path = require("path");
+var grib2class = require("../grib2class.js");
+
+function loadFixture (name) {
+    return fs.readFileSync(path.join(__dirname, "resources", name));
+}
+
+test(".parse(): simple packing (Template 5.0) decodes a real GRIB2 message correctly", function () {
+    var g = new grib2class({ numMembers: 1, log: false });
+    g.parse(loadFixture("simple-packing-ramp-496pts.grib2"));
+
+    assert.equal(g.Nx * g.Ny, 496, "16x31 Lat-Lon grid");
+    assert.equal(g.DataValues.length, 1);
+    assert.equal(g.DataValues[0].length, 496);
+
+    // Full-grid check (not just a few points): a one-byte Section 7 offset
+    // error desyncs the whole bitstream, which a partial check could miss.
+    var decoded = g.DataValues[0];
+    for (var i = 0; i < decoded.length; i++) {
+        assert.equal(decoded[i], i % 50, "mismatch at grid point " + i);
+    }
+});
+
+test(".parse(): simple packing - values cross the ramp's wrap-around boundary cleanly", function () {
+    var g = new grib2class({ numMembers: 1, log: false });
+    g.parse(loadFixture("simple-packing-ramp-496pts.grib2"));
+
+    var decoded = g.DataValues[0];
+    assert.equal(decoded[48], 48);
+    assert.equal(decoded[49], 49);
+    assert.equal(decoded[50], 0); // wraps
+    assert.equal(decoded[51], 1);
+});
+
+test(".parse(): PNG packing (Template 5.41) hands Section 7 to options.pngdecoder and assembles its RGB bytes correctly", function () {
+    var Npts = 496;
+    var rgb = Buffer.alloc(Npts * 3);
+    for (var q = 0; q < Npts; q++) {
+        rgb[q * 3] = q % 256;                        // R (low byte)
+        rgb[q * 3 + 1] = Math.floor(q / 256) % 256;   // G (mid byte)
+        rgb[q * 3 + 2] = 0;                           // B (high byte)
+    }
+
+    var seenImageBytes = null;
+    var g = new grib2class({
+        numMembers: 1,
+        log: false,
+        pngdecoder: function (imageBytes) {
+            seenImageBytes = imageBytes;
+            return rgb;
+        }
+    });
+
+    g.parse(loadFixture("png-template41-synthetic-496pts.grib2"));
+
+    assert.equal(g.DataRepresentationTemplateNumber, 41);
+    assert.ok(seenImageBytes !== null, "options.pngdecoder should have been called");
+    assert.equal(g.Nx * g.Ny, Npts);
+    assert.equal(g.DataValues[0].length, Npts);
+
+    // ReferenceValue/BinaryScaleFactor/DecimalScaleFactor are all zeroed in
+    // this fixture, so the decoded value is exactly the raw 24-bit R+G*256+B*65536
+    // sample - full-grid check, same discipline as the simple-packing test above.
+    var decoded = g.DataValues[0];
+    for (var i = 0; i < Npts; i++) {
+        var expected = (i % 256) + (Math.floor(i / 256) % 256) * 256;
+        assert.equal(decoded[i], expected, "mismatch at grid point " + i);
+    }
+});

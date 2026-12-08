@@ -50,28 +50,16 @@ function /* int */ sNumX4 (/* int */ m4, /* int */ m3, /* int */m2, /* int */ m1
 }
 
 function /* long */ uNumX8 (/* int */ m8, /* int */ m7, /* int */ m6, /* int */ m5, /* int */ m4, /* int */ m3, /* int */ m2, /* int */ m1) {
-    // Same masking issue as uNumX4 above, but worse here: JS's << always
-    // operates on (and masks its shift count to) a 32-bit int, so
-    // "m8 << 56" silently computed "m8 << 24" - colliding with the
-    // m4 << 24 term below it - and even with that fixed, JS has no
-    // native 64-bit integer for a plain "+"/"<<" to combine the result
-    // into (this decodes Section 0's LengthOfMessage, which can need up
-    // to 64 bits). BigInt is used here only to assemble the bits
-    // correctly; the result is converted back to a regular Number at the
-    // end, which is exact up to 2^53-1 - far beyond any real GRIB2
-    // message length (gigabytes at most, not petabytes) - so callers
-    // keep getting a plain Number, same as every other decode helper in
-    // this file.
-    // BigInt(56) (a function call), not a "56n" literal: this project's
-    // own .eslintrc pins parserOptions.ecmaVersion to 5, and the BigInt
-    // literal suffix is ES2020 syntax - a plain parse error under that
-    // config, even though the BigInt type itself (and this function-call
-    // form of it) works fine at runtime on any Node version that has
-    // BigInt at all. Same bit pattern either way.
+    // << masks its shift to 32 bits in JS, so m8<<56 collided with
+    // m4<<24; BigInt(n) (not "n"-suffix literals, ES5 parse target) fixes it.
     var big =
         (BigInt(m8) << BigInt(56)) | (BigInt(m7) << BigInt(48)) | (BigInt(m6) << BigInt(40)) | (BigInt(m5) << BigInt(32)) |
         (BigInt(m4) << BigInt(24)) | (BigInt(m3) << BigInt(16)) | (BigInt(m2) << BigInt(8)) | BigInt(m1);
     return Number(big);
+}
+
+function /* int */ png24BitValue (/* byte[] */ data, /* int */ pos) { // packs 3 bytes (PNG-decoded R,G,B) into one 24-bit sample, per Template 5.41
+    return ((data[pos + 2] & 0xFF) << 16) | ((data[pos + 1] & 0xFF) << 8) | (data[pos] & 0xFF);
 }
 
 function /* int */ uNumXI (/* int[] */ m) { // note: follows reverse rule as this: int m[0], int m[1], int m[2] ...
@@ -1335,6 +1323,30 @@ module.exports = function /* class */ GRIB2CLASS (options) {
                         this.DataTitles[memberID] += nf0(memberID, 2);
                     }
                 }
+            } else if (this.DataRepresentationTemplateNumber === 41) { // Grid point data - Portable Network Graphics (PNG) Format
+                BitmapBeginPointer = nPointer + 6;
+
+                SectionNumbers = this.getGrib2Section(7); // Section 7: Data Section
+
+                if (SectionNumbers.length > 100) { // ???????? to handle the case of no bitmap
+                    BitmapEndPointer = nPointer;
+
+                    (function (lThis) {
+                        var /* byte[] */ imageBytes = new Uint8Array(1 + BitmapEndPointer - BitmapBeginPointer);
+                        for (var i = 0; i < imageBytes.length; i++) {
+                            imageBytes[i] = lThis.fileBytes[i + BitmapBeginPointer];
+                        }
+                        if (numMembers > 1) {
+                            lThis.DataTitles[memberID] += nf0(memberID, 2);
+                        }
+
+                        lThis.data = options.pngdecoder(imageBytes); // decoded RGB pixel bytes, 3 per data point
+                    })(this);
+                } else {
+                    if (numMembers > 1) {
+                        this.DataTitles[memberID] += nf0(memberID, 2);
+                    }
+                }
             } else if ((this.DataRepresentationTemplateNumber === 0) || // Grid point data - simple packing
 
                 (this.DataRepresentationTemplateNumber === 2) || // Grid point data - complex packing
@@ -1691,6 +1703,21 @@ module.exports = function /* class */ GRIB2CLASS (options) {
 
                             lThis.DataValues[memberID][q] = ((lThis.data[i] * BB) + RR) / DD;
                         }
+                    }
+                })(this);
+            }
+
+            if (this.DataRepresentationTemplateNumber === 41) { // Grid point data - Portable Network Graphics (PNG) Format
+                var /* float */ BB41 = Math.pow(2, this.BinaryScaleFactor);
+                var /* float */ DD41 = Math.pow(10, this.DecimalScaleFactor);
+                var /* float */ RR41 = this.ReferenceValue;
+
+                (function (lThis) {
+                    var pos, val, q;
+                    for (q = 0; q < lThis.Nx * lThis.Ny; q++) {
+                        pos = q * 3; // RGB
+                        val = png24BitValue(lThis.data, pos);
+                        lThis.DataValues[memberID][q] = ((val * BB41) + RR41) / DD41;
                     }
                 })(this);
             }
@@ -2148,24 +2175,15 @@ function float (i) { // not needed in JS; but added for clarity and make the cod
     return i * 1.0;
 }
 
-// Test-only export surface. Everything above is a module-private helper
-// function (no "this." - plain top-level `function`s, same pattern as
-// grib2_solarchvision's own Grib2NumericCodec.java/Grib2Geodesy.java this
-// file was ported from), reachable only from inside the GRIB2CLASS
-// constructor's own closure - never previously reachable from outside
-// this file at all, so there was no way to unit-test them directly; only
-// indirectly, through a full parse() of a real .grib2 file. Attaching
-// them here as a property of the already-exported constructor function
-// (functions are objects in JS, so this adds a property without changing
-// the existing `new grib2class(options)` / `.parse(bytes)` public API at
-// all) makes them reachable for `test/*.test.js` without touching how
-// GRIB2CLASS itself is constructed or used. See test/numericDecodeHelpers.test.js.
+// Test-only: exposes the private decode helpers above for test/*.test.js.
+// Doesn't change the new grib2class(options)/.parse(bytes) public API.
 module.exports.testHelpers = {
     uNumX2: uNumX2,
     sNumX2: sNumX2,
     uNumX4: uNumX4,
     sNumX4: sNumX4,
     uNumX8: uNumX8,
+    png24BitValue: png24BitValue,
     uNumXI: uNumXI,
     sNumXI: sNumXI,
     getNthBit: getNthBit,

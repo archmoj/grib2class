@@ -12,6 +12,9 @@
   "globals": {
     "Buffer": true,
     "Promise": true,
+    "BigInt": true,
+    "console": true,
+    "__dirname": true,
     "Float32Array": true,
     "Float64Array": true,
     "Uint8Array": true,

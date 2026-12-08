@@ -35,8 +35,9 @@ console.log(myGrid.DataValues);       // decoded data values, one array per ense
 
 `.parse(bytes)` accepts a `Buffer` (Node.js) or anything else `fileBytes`
 can be indexed into like one. The snippet above works as-is for a GRIB2
-file that doesn't use JPEG2000 packing; most of CMC/MSC's own published
-grids do, and need the `jpeg2000decoder` option below instead. See
+file that doesn't use JPEG2000 or PNG packing; most of CMC/MSC's own
+published grids use one or the other (see "Supported GRIB2 formats"
+below) and need the matching decoder option instead. See
 [`archmoj/opengrib2`](https://github.com/archmoj/opengrib2) for a
 complete, working example - fetching a real `.grib2` file over HTTP,
 parsing it with this exact API, and plotting the result with
@@ -50,7 +51,27 @@ The object passed to `new grib2class(options)`:
 | --- | --- | --- |
 | `numMembers` | `1` | Number of ensemble members to decode. `1` for a deterministic model; an ensemble product (e.g. CMC's GEPS/REPS, 21 members) needs the real member count here, or only the first member is read. |
 | `log` | `false` | When `true`, prints every decoded GRIB2 section and field to the console as it's parsed - useful for inspecting an unfamiliar file, noisy for production use. |
-| `jpeg2000decoder` | *(none)* | Needed whenever the GRIB2 file uses JPEG2000 compression - which, in practice, is most of CMC/MSC's own published grids (confirmed directly: every sample file in `opengrib2`'s own `grib2/` folder needs it; `.parse()` throws without it on those). A function taking the raw JPEG2000 image bytes and returning decoded pixel data. `opengrib2`'s `opengrib2.js` wires one up with [`@OHIF/image-JPEG2000`](https://github.com/OHIF/image-JPEG2000)'s `jpx.min.js` (browser-oriented - built for a `browserify`/bundled context, not a bare `require()` in plain Node); that's the proven way to supply one. Only a GRIB2 producer whose files use a different packing (simple, complex, or CCSDS) can skip this option.
+| `jpeg2000decoder` | *(none)* | Needed whenever the GRIB2 file uses JPEG2000 compression (Data Representation Template 5.40) - which, in practice, is most of CMC/MSC's own published grids (confirmed directly: every sample file in `opengrib2`'s own `grib2/` folder needs it; `.parse()` throws without it on those). A function taking the raw JPEG2000 image bytes and returning decoded pixel data. `opengrib2`'s `opengrib2.js` wires one up with [`@OHIF/image-JPEG2000`](https://github.com/OHIF/image-JPEG2000)'s `jpx.min.js` (browser-oriented - built for a `browserify`/bundled context, not a bare `require()` in plain Node); that's the proven way to supply one. |
+| `pngdecoder` | *(none)* | Needed whenever the GRIB2 file uses PNG packing (Data Representation Template 5.41) - e.g. CMC's HRDPA/RDPA precipitation-analysis products. A function taking the raw PNG image bytes (Section 7's payload) and returning the decoded pixel data as a flat byte array, 3 bytes (R, G, B) per grid point, same layout as a decoded `BufferedImage`'s raster in `grib2_solarchvision`'s own Java port this was ported from. grib2class.js does not bundle a PNG decoder itself (same division of labor as `jpeg2000decoder` above, and for the same reason - keeping this package's own bundle small); any PNG decoder that returns bytes in that layout works (e.g. Node's `pngjs`, or the browser's own `<canvas>`/`ImageData` for a page already rendering the GRIB2 file's embedded PNG). |
+
+## Supported GRIB2 formats
+
+Verified directly against `grib2class.js`'s own section-decoding code
+(not assumed) - the grid types (Section 3) and packing types (Section 5,
+"Data Representation Template") it switches on:
+
+| Supported | Not supported |
+| --- | --- |
+| Grid: Lat/Lon (Template 3.0), Rotated Lat/Lon (3.1), Polar Stereographic (3.20), Lambert Conformal (3.30) | Grid: Gaussian / rotated / stretched Gaussian (3.40-3.42), and any other grid template |
+| Packing: Simple (5.0), Complex (5.2), Complex + spatial differencing (5.3), JPEG2000 (5.40, via `jpeg2000decoder`), PNG (5.41, via `pngdecoder`) | Packing: CCSDS recommended lossless compression (5.42), and any other packing template |
+
+`grib2_solarchvision`'s own Java `GRIB2CLASS` additionally has a working
+CCSDS (5.42) decode path (via `LibAec`/`AecStream`, a native JNA binding);
+that one hasn't been ported here. Whether any specific real-world
+producer's files (e.g. ECMWF's IFS) actually need that path to decode is
+not confirmed in this repo - no IFS sample file or live-data fetch was
+available to check against when this table was written, only the source
+code's own supported/unsupported list above.
 
 ## Testing
 
@@ -60,17 +81,35 @@ npm test
 
 runs the unit test suite (`test/*.test.js`) with Node's own built-in
 test runner (`node --test` - no external test framework dependency).
-Most of this decoder is reachable only by feeding it a real `.grib2`
-file end to end, but its small byte/bit-level decode helpers
-(`uNumX2`/`sNumX2`/`uNumX4`/... - the same functions, same names, as
-`grib2_solarchvision`'s own `Grib2NumericCodec.java`) are pure and are
-exported separately, under `.testHelpers`, specifically so they can be
-tested directly - see `test/numericDecodeHelpers.test.js` for what each
-one covers, including a real, previously-undetected bug these tests
-confirm is now fixed (`uNumX8`, used to decode a GRIB2 message's own
-length in Section 0, silently produced the wrong value - for any message
-needing more than 32 bits to express its length - as this project
-re-published to npm, before this test's own write-up was added).
+
+- `test/numericDecodeHelpers.test.js` covers the small byte/bit-level
+  decode helpers (`uNumX2`/`sNumX2`/`uNumX4`/... - the same functions,
+  same names, as `grib2_solarchvision`'s own `Grib2NumericCodec.java`) in
+  isolation. They're pure and exported separately under `.testHelpers`
+  specifically so they can be tested directly, without needing a whole
+  GRIB2 file - including a real, previously-undetected bug these tests
+  confirm is now fixed (`uNumX8`, used to decode a GRIB2 message's own
+  length in Section 0, silently produced the wrong value for any message
+  needing more than 32 bits to express its length, as this project
+  re-published to npm, before this test's own write-up was added).
+- `test/parseIntegration.test.js` covers the real public API,
+  `new grib2class(options).parse(bytes)`, end to end, against two
+  fixtures in `test/resources/`:
+  - `simple-packing-ramp-496pts.grib2` - a real GRIB2 message (not
+    hand-built), the same fixture `grib2_solarchvision`'s own
+    `Grib2DecodeTest.java` uses, generated with ecCodes and
+    independently verified against a standalone Python unpacker. This
+    is the first test in this repo to decode a real file end to end.
+  - `png-template41-synthetic-496pts.grib2` - built from the fixture
+    above by flipping only Section 5's packing-template field to PNG
+    (5.41) and zeroing its scale/reference fields, everything else
+    (grid, bitmap, section lengths) left as the real, valid message it
+    came from. This exercises the new PNG decode path's own wiring
+    (Section 7 extraction, the hand-off to `options.pngdecoder`, and
+    the 24-bit RGB-to-value assembly) with a stub decoder, since no
+    real PNG-packed sample file or PNG decoder is bundled here - it is
+    not a round-trip through a real PNG codec (see the `pngdecoder`
+    option above for why none is bundled).
 
 ```sh
 npm run lint

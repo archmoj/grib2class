@@ -75,6 +75,17 @@ test("uNumX8: a message length needing the high-order bytes beyond 32 bits", fun
     assert.equal(h.uNumX8(0, 0, 0, 1, 0, 0, 0, 0), 4294967296);
 });
 
+test("png24BitValue: assembles R,G,B (in that byte order) into one little-endian 24-bit sample", function () {
+    // Template 5.41 (PNG) packs each sample as 3 bytes R,G,B, where R is
+    // the low byte, G the middle byte, B the high byte - same convention
+    // grib2_solarchvision's Java GRIB2CLASS uses for the same template.
+    assert.equal(h.png24BitValue([0x01, 0x02, 0x03], 0), 0x030201);
+    assert.equal(h.png24BitValue([0, 0, 0], 0), 0);
+    assert.equal(h.png24BitValue([0xFF, 0xFF, 0xFF], 0), 0xFFFFFF);
+    // a second pixel at pos=3, to confirm the pos offset is honored
+    assert.equal(h.png24BitValue([0, 0, 0, 0x10, 0x20, 0x30], 3), 0x302010);
+});
+
 test("uNumXI: MSB-first bit array, read as a plain binary number", function () {
     assert.equal(h.uNumXI([1, 0, 1]), 5);
     assert.equal(h.uNumXI([1, 1, 1, 1]), 15);
