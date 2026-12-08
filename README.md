@@ -93,7 +93,7 @@ test runner (`node --test` - no external test framework dependency).
   needing more than 32 bits to express its length, as this project
   re-published to npm, before this test's own write-up was added).
 - `test/parseIntegration.test.js` covers the real public API,
-  `new grib2class(options).parse(bytes)`, end to end, against two
+  `new grib2class(options).parse(bytes)`, end to end, against three
   fixtures in `test/resources/`:
   - `simple-packing-ramp-496pts.grib2` - a real GRIB2 message (not
     hand-built), the same fixture `grib2_solarchvision`'s own
@@ -104,14 +104,23 @@ test runner (`node --test` - no external test framework dependency).
     above by flipping only Section 5's packing-template field to PNG
     (5.41) and zeroing its scale/reference fields, everything else
     (grid, bitmap, section lengths) left as the real, valid message it
-    came from. This exercises the new PNG decode path's own wiring
-    (Section 7 extraction, the hand-off to `options.pngdecoder`, and
-    the 24-bit RGB-to-value assembly) with a stub decoder, since no
-    real PNG-packed sample file or PNG decoder is bundled here - it is
-    not a round-trip through a real PNG codec (see the `pngdecoder`
-    option above for why none is bundled).
-- `test/imageRender.test.js` renders both of the fixtures above into an
-  actual image, via the headless [`canvas`](https://www.npmjs.com/package/canvas)
+    came from. Decoded here with a stub `pngdecoder` that returns fixed
+    bytes, by design - this isolates the new PNG decode path's own
+    wiring (Section 7 extraction, the hand-off to `options.pngdecoder`,
+    the 24-bit RGB-to-value assembly - all this project's own code)
+    from any particular PNG library's own behavior.
+  - `png-template41-real-codec-496pts.grib2` - also derived from the
+    simple-packing fixture, but with Section 7 replaced by an *actual*
+    PNG file, encoded for real with [`pngjs`](https://www.npmjs.com/package/pngjs)
+    (pure JavaScript, a test-only `devDependency`), with Section 7's own
+    length field and Section 0's total-message-length field recomputed
+    to match, as a real GRIB2 producer's would be. Decoded here with
+    `test-support/pngjsDecoder.js`, a real `pngdecoder` implementation -
+    so this is a genuine PNG encode -> embed -> decode round trip
+    through this project's own code, not a stub.
+- `test/imageRender.test.js` renders the fixtures above into an
+  actual image (the PNG-template fixtures with both the stub and the
+  real `pngjsDecoder`), via the headless [`canvas`](https://www.npmjs.com/package/canvas)
   package (a test-only `devDependency` - never a dependency of
   `grib2class.js` itself) and `test-support/basicPlotRender.js`, adapted
   from [`archmoj/opengrib2`](https://github.com/archmoj/opengrib2)'s own

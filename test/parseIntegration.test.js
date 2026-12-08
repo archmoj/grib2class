@@ -29,18 +29,30 @@
 //    injected `pngdecoder` option - see README.md's Options table) so
 //    they're left as whatever fixture 1 already had there; only the
 //    stub pngdecoder's *return value* drives the assertions below.
-//    This does NOT exercise a real PNG decoder (none is bundled - same
-//    as the existing jpeg2000decoder option, which also has no bundled
-//    decoder and isn't round-trip tested against a real codec in this
-//    repo); it pins down the Section 7 extraction / options.pngdecoder
-//    hand-off / 24-bit RGB-to-value assembly wiring that IS this
-//    project's own code.
+//    It deliberately does NOT exercise a real PNG decoder, to isolate
+//    the wiring itself (Section 7 extraction / options.pngdecoder
+//    hand-off / 24-bit RGB-to-value assembly, all this project's own
+//    code) from any particular decoder library's own behavior. See
+//    fixture 3 below for the real-codec counterpart.
+//
+// 3. png-template41-real-codec-496pts.grib2: also derived from fixture 1
+//    (same Section 5 edit as fixture 2), but with Section 7 replaced by
+//    an actual PNG file - encoded for real with `pngjs` (a pure-JS PNG
+//    encoder/decoder, test-only devDependency), not hand-built bytes -
+//    whose length differs from fixture 1's original Section 7, so
+//    Section 7's own length field and Section 0's total-message-length
+//    field are recomputed to match exactly, as a real GRIB2 producer's
+//    would be. Decoded here with test-support/pngjsDecoder.js, a real
+//    `pngdecoder` implementation (not a stub) - so this is a genuine
+//    PNG encode -> embed -> decode round trip through this project's
+//    own code, closing the gap fixture 2 deliberately leaves open.
 
 var test = require("node:test");
 var assert = require("node:assert/strict");
 var fs = require("fs");
 var path = require("path");
 var grib2class = require("../grib2class.js");
+var pngjsDecoder = require("../test-support/pngjsDecoder.js");
 
 function loadFixture (name) {
     return fs.readFileSync(path.join(__dirname, "resources", name));
@@ -102,6 +114,27 @@ test(".parse(): PNG packing (Template 5.41) hands Section 7 to options.pngdecode
     // ReferenceValue/BinaryScaleFactor/DecimalScaleFactor are all zeroed in
     // this fixture, so the decoded value is exactly the raw 24-bit R+G*256+B*65536
     // sample - full-grid check, same discipline as the simple-packing test above.
+    var decoded = g.DataValues[0];
+    for (var i = 0; i < Npts; i++) {
+        var expected = (i % 256) + (Math.floor(i / 256) % 256) * 256;
+        assert.equal(decoded[i], expected, "mismatch at grid point " + i);
+    }
+});
+
+test(".parse(): PNG packing (Template 5.41) - real round trip through an actual PNG codec (pngjs), not a stub", function () {
+    var Npts = 496;
+
+    var g = new grib2class({ numMembers: 1, log: false, pngdecoder: pngjsDecoder });
+    g.parse(loadFixture("png-template41-real-codec-496pts.grib2"));
+
+    assert.equal(g.DataRepresentationTemplateNumber, 41);
+    assert.equal(g.Nx * g.Ny, Npts);
+    assert.equal(g.DataValues[0].length, Npts);
+
+    // Same known R=i%256, G=floor(i/256), B=0 pattern as fixture 2's stub
+    // test above, but here it went through a real PNG encode (when the
+    // fixture itself was built) and a real PNG decode (right now, via
+    // pngjsDecoder) - an actual codec round trip, not a fixed stub return.
     var decoded = g.DataValues[0];
     for (var i = 0; i < Npts; i++) {
         var expected = (i % 256) + (Math.floor(i / 256) % 256) * 256;

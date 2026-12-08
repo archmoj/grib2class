@@ -30,6 +30,7 @@
   "homepage": "https://github.com/archmoj/grib2class#readme",
   "devDependencies": {
     "canvas": "^3.2.4",
-    "eslint": "^6.1.0"
+    "eslint": "^6.1.0",
+    "pngjs": "^7.0.0"
   }
 }

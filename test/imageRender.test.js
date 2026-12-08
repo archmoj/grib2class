@@ -1,7 +1,7 @@
 "use strict";
 
 // "Image tests": renders a decoded grid to an actual image (via the
-// headless "canvas" package and test/support/basicPlotRender.js, adapted
+// headless "canvas" package and test-support/basicPlotRender.js, adapted
 // from archmoj/opengrib2's basic_plot.js - see that file's own header
 // comment) and checks real pixel values, not just that DataValues has
 // the right shape of numbers. This is a second, independent kind of
@@ -13,11 +13,14 @@
 // visibly wrong here, since this renders point i to pixel i in the
 // same row-major order the grid itself is stored in.
 //
-// Covers both templates parseIntegration.test.js covers: simple packing
-// (5.0) and the new PNG packing (5.41). The expected pixel RGBA values
-// below were read off an actual run of this exact code (not hand-
-// derived from the colorscale formula), same discipline as every other
-// fixture-based test in this repo.
+// Covers simple packing (5.0) and PNG packing (5.41) - the latter both
+// with a stub pngdecoder (isolating this project's own decode wiring)
+// and with test-support/pngjsDecoder.js, a real PNG codec, against a
+// fixture whose Section 7 is an actual PNG file (see
+// parseIntegration.test.js's own header comment on both PNG fixtures).
+// The expected pixel RGBA values below were read off an actual run of
+// this exact code (not hand-derived from the colorscale formula), same
+// discipline as every other fixture-based test in this repo.
 //
 // Each test also writes its rendered PNG into test/resources/ as a
 // committed reference image - not asserted on byte-for-byte (PNG/zlib
@@ -32,6 +35,7 @@ var path = require("path");
 var createCanvas = require("canvas").createCanvas;
 var grib2class = require("../grib2class.js");
 var basicPlotRender = require("../test-support/basicPlotRender.js");
+var pngjsDecoder = require("../test-support/pngjsDecoder.js");
 
 var noopCall = { before: function () {}, after: function () {} };
 
@@ -100,4 +104,28 @@ test("image render: PNG packing (Template 5.41) - decodes through options.pngdec
     assert.deepEqual(Array.from(img.data.slice(800, 804)), [0, 0, 140, 49], "point 200, a representative mid-grid value");
 
     saveRender(canvas, "png-template41-synthetic-496pts.render.png");
+});
+
+test("image render: PNG packing (Template 5.41) - real codec round trip (pngjs), same picture as the stub version", function () {
+    var g = new grib2class({ numMembers: 1, log: false, pngdecoder: pngjsDecoder });
+    g.parse(loadFixture("png-template41-real-codec-496pts.grib2"));
+
+    assert.equal(g.DataRepresentationTemplateNumber, 41);
+
+    var canvas = createCanvas(1, 1);
+    basicPlotRender(g, canvas, noopCall);
+
+    assert.equal(canvas.width, 16);
+    assert.equal(canvas.height, 31);
+
+    var img = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+
+    // Same expected colors as the stub-decoder test above - same
+    // underlying data, just arrived at through a real PNG encode (when
+    // this fixture was built) and a real PNG decode (pngjsDecoder, right
+    // here), not a fixed stub return.
+    assert.deepEqual(Array.from(img.data.slice(0, 4)), [0, 0, 0, 255], "point 0 (the grid's own minimum value)");
+    assert.deepEqual(Array.from(img.data.slice(800, 804)), [0, 0, 140, 49], "point 200, a representative mid-grid value");
+
+    saveRender(canvas, "png-template41-real-codec-496pts.render.png");
 });
