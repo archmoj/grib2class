@@ -110,6 +110,19 @@ test runner (`node --test` - no external test framework dependency).
     real PNG-packed sample file or PNG decoder is bundled here - it is
     not a round-trip through a real PNG codec (see the `pngdecoder`
     option above for why none is bundled).
+- `test/imageRender.test.js` renders both of the fixtures above into an
+  actual image, via the headless [`canvas`](https://www.npmjs.com/package/canvas)
+  package (a test-only `devDependency` - never a dependency of
+  `grib2class.js` itself) and `test-support/basicPlotRender.js`, adapted
+  from [`archmoj/opengrib2`](https://github.com/archmoj/opengrib2)'s own
+  `basic_plot.js` (its simpler, non-`plotly.js` rendering example - see
+  that repo's `README.md` for both). This is a second, independent check
+  on top of `parseIntegration.test.js`'s direct `DataValues` assertions:
+  it catches a decode bug (e.g. a transposed grid, or values landing on
+  the wrong point) that happened to preserve array length and dtype and
+  so would still pass a purely numeric check. Each test also writes its
+  rendered PNG into `test/resources/` as a committed reference image, to
+  actually look at.
 
 ```sh
 npm run lint
