@@ -1,0 +1,58 @@
+name: Node.js CI
+
+on:
+  push:
+    branches: '**'
+  pull_request:
+    branches: '**'
+  workflow_dispatch: # Allows you to also trigger this job manually via the GitHub UI
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+
+      # No package-lock.json is committed (see .gitignore), so `npm ci`
+      # isn't usable here; this installs from package.json directly,
+      # same as a fresh contributor's own first `npm install`.
+      - name: Install dependencies
+        run: npm install
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Run tests
+        run: npm test -- --test-reporter=tap --test-reporter-destination=stdout | tee test-output.tap
+
+      # node:test's own TAP summary lines ("# tests N", "# pass N", ...)
+      # are easy to miss in a long CI log; this reposts them as a
+      # PR-visible table, mirroring grib2_solarchvision's own ci-cd.yml
+      # "Publish coverage summary" step (same idea - surface the
+      # already-printed numbers where they're actually seen). Always
+      # runs, even if a test failed, so a failing run still shows the
+      # pass/fail counts.
+      - name: Publish test summary
+        if: always()
+        run: |
+          if [ -f test-output.tap ]; then
+            {
+              echo "### Test results"
+              echo
+              echo "| Metric | Count |"
+              echo "| --- | --- |"
+              grep -E '^# (tests|pass|fail|cancelled|skipped|todo) ' test-output.tap | \
+                awk '{ print "| " $2 " | " $3 " |" }'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No test-output.tap found - test run may not have completed; see the Run tests step above." >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -110,6 +110,8 @@ npm test
 
 runs the unit test suite (`test/*.test.js`) with Node's own built-in
 test runner (`node --test` - no external test framework dependency).
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs this same
+command (plus `npm run lint`) on every push and pull request.
 
 - `test/numericDecodeHelpers.test.js` covers the small byte/bit-level
   decode helpers (`uNumX2`/`sNumX2`/`uNumX4`/... - the same functions,
