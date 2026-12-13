@@ -1,7 +1,5 @@
 ## Acknowledgements
-This JavaScript library is based on parts of the Processing/Java code https://github.com/archmoj/grib2_solarchvision
-and made available by members from the [Plotly.js](https://github.com/plotly/plotly.js) team titled [meteo.io](https://www.hackworks.com/en/meteohack/teams/meteoio) during [METEOHACK](https://www.hackworks.com/en/meteohack) event hosted by the Meteorological Service of Canada (MSC)
-which is part of Environment and Climate Change Canada (ECCC), 2019, Montréal, Québec, Canada.
+See [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) for acknowledgements and thanks.
 
 ## Programming languages
 JavaScript and node.js

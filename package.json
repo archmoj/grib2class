@@ -9,6 +9,7 @@
     "info.js",
     "logger.js",
     "license.md",
+    "ACKNOWLEDGEMENTS.md",
     "jpeg2000decoder.js",
     "vendor/jpeg2000/jpx.js"
   ],

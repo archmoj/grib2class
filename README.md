@@ -5,6 +5,9 @@ browser. It's a direct port of
 own `GRIB2CLASS` GRIB2 decoder (Processing/Java) to plain JavaScript - see
 `grib2class.js`'s own header comment.
 
+See [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) for acknowledgements and
+thanks.
+
 ## What is GRIB2?
 GRIB2 refered to the second edition of GRIB which is a file format for the storage and transport of gridded meteorological data, such as Numerical Weather Prediction model output. It is designed to be self-describing, compact and portable across computer architectures. The GRIB standard was designed and is maintained by the World Meteorological Organization.
 [More info](https://weather.gc.ca/grib/what_is_GRIB_e.html)
