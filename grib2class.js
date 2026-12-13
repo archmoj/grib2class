@@ -10,23 +10,7 @@ var println = logger.println;
 var printst = logger.printst;
 var cout = logger.cout;
 
-// Mean Earth radius in km, used by the Lambert-conformal and polar-
-// stereographic projection formulas below (and nowhere else in this
-// file). GRIB2 Code Table 3.2's shapeOfTheEarth=6 ("Earth assumed
-// spherical with radius of 6,371,229.0 m") is what every domain this
-// project decodes with one of those two grid types (HRRR, RAP,
-// REFS-CONUS, RRFS, REFS-AK) actually declares - confirmed via eccodes
-// on each one's own real sample file - so that is the radius their
-// forward/inverse map-projection math must use to agree with the grid
-// they are actually projecting. The previous value, 6367.470 (a
-// different generic mean-radius figure), introduced a geometric scale
-// error of about 0.06% - small near a grid's own reference point, but up
-// to several km of real position error at the far edges of a
-// continental-scale grid like HRRR's. See grib2_solarchvision's own
-// Grib2Geodesy.java (GRIB2_SPHERE_RADIUS_KM) and
-// Grib2ProjectionTest.java's lambert_getLonLat_allFourCorners_
-// mustExactlyMatchRealGeography_realHrrrGridParameters for the measured
-// before/after this same fix produced there.
+// GRIB2 shapeOfTheEarth=6 sphere radius (Code Table 3.2), not 6367.470.
 var rEarthKm = 6371.229;
 
 function /* int */ uNumX2 (/* int */ m2, /* int */ m1) {
@@ -1756,10 +1740,7 @@ module.exports = function /* class */ GRIB2CLASS (options) {
         var lat2 = this.La2;
         var lon2 = this.Lo2;
 
-        // Nx points span Nx-1 grid cells between La1/Lo1 and La2/Lo2 (ix=0
-        // must land exactly on La1/Lo1, ix=Nx-1 exactly on La2/Lo2 -
-        // dividing by Nx instead left the whole grid compressed by one
-        // cell's worth, with ix=Nx-1 never reaching La2/Lo2 at all).
+        // Nx points span Nx-1 cells: ix=Nx-1 must land exactly on La2/Lo2.
         lon = ix * (lon2 - lon1) / float(this.Nx - 1) + lon1;
         lat = iy * (lat2 - lat1) / float(this.Ny - 1) + lat1;
 
@@ -1775,28 +1756,12 @@ module.exports = function /* class */ GRIB2CLASS (options) {
         var lat2 = this.La2;
         var lon2 = this.Lo2;
 
-        // Same Nx-1/Ny-1 fix as _toLongitudeLatitude above (this is the
-        // same identity in the rotated pole's own frame, before rotating
-        // back to real geographic coordinates below).
+        // Same Nx-1/Ny-1 fix as _toLongitudeLatitude above.
         lon = ix * (lon2 - lon1) / float(this.Nx - 1) + lon1;
         lat = iy * (lat2 - lat1) / float(this.Ny - 1) + lat1;
 
-        // t1/t2/t3's definitions must be identical to
-        // _fromRotatedLongitudeLatitude's own below (that function is
-        // this one's exact inverse - only the sign each rotation angle is
-        // applied with differs, via "t = -t1" etc. just below, not t1
-        // itself). This port's own t1 used to read "180 - this.SouthLon"
-        // instead of "90 - this.SouthLon", a transcription slip from the
-        // original grib2_solarchvision Java source
-        // (Grib2Projection.java's own t1 = 90 - g.gridSouthLon, identical
-        // in both its getLonLat and getIxIy) - it shifted every point's
-        // computed longitude by a uniform 90 degrees, confirmed by
-        // grib2Projection.test.js failing identically (by exactly 90
-        // degrees, mod 360) at all 4 real corners of every one of this
-        // project's 6 rotated-lat/lon domains (HRDPA, HRDPS, RDPA, RDPS,
-        // RDWPS, REPS) - a bug round-trip self-consistency alone could
-        // never have caught, since _fromRotatedLongitudeLatitude's own t1
-        // was already correct and so could not expose the mismatch.
+        // Must match _fromRotatedLongitudeLatitude's t1 (was "180 -", a
+        // transcription bug vs. Grib2Projection.java's "90 -").
         var t1 = 90 - this.SouthLon;
         var t2 = -this.SouthLat - 90;
         var t3 = this.Rotation - 90;
@@ -1984,7 +1949,7 @@ module.exports = function /* class */ GRIB2CLASS (options) {
             if (lon < 0) lon += 360;
         }
 
-        // Inverse of _toLongitudeLatitude's Nx-1/Ny-1 fix above.
+        // Inverse of the Nx-1/Ny-1 fix above.
         ix = (lon - lon1) * (this.Nx - 1) / (lon2 - lon1);
         iy = (lat - lat1) * (this.Ny - 1) / (lat2 - lat1);
 
@@ -2048,7 +2013,7 @@ module.exports = function /* class */ GRIB2CLASS (options) {
         if (lon < lon1) lon += 360;
         else if (lon > lon2) lon -= 360;
 
-        // Inverse of _toRotatedLongitudeLatitude's Nx-1/Ny-1 fix above.
+        // Inverse of the Nx-1/Ny-1 fix above.
         ix = (lon - lon1) * (this.Nx - 1) / (lon2 - lon1);
         iy = (lat - lat1) * (this.Ny - 1) / (lat2 - lat1);
 
