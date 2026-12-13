@@ -51,8 +51,34 @@ The object passed to `new grib2class(options)`:
 | --- | --- | --- |
 | `numMembers` | `1` | Number of ensemble members to decode. `1` for a deterministic model; an ensemble product (e.g. CMC's GEPS/REPS, 21 members) needs the real member count here, or only the first member is read. |
 | `log` | `false` | When `true`, prints every decoded GRIB2 section and field to the console as it's parsed - useful for inspecting an unfamiliar file, noisy for production use. |
-| `jpeg2000decoder` | *(none)* | Needed whenever the GRIB2 file uses JPEG2000 compression (Data Representation Template 5.40) - which, in practice, is most of CMC/MSC's own published grids (confirmed directly: every sample file in `opengrib2`'s own `grib2/` folder needs it; `.parse()` throws without it on those). A function taking the raw JPEG2000 image bytes and returning decoded pixel data. `opengrib2`'s `opengrib2.js` wires one up with [`@OHIF/image-JPEG2000`](https://github.com/OHIF/image-JPEG2000)'s `jpx.min.js` (browser-oriented - built for a `browserify`/bundled context, not a bare `require()` in plain Node); that's the proven way to supply one. |
+| `jpeg2000decoder` | *(none)* | Needed whenever the GRIB2 file uses JPEG2000 compression (Data Representation Template 5.40) - which, in practice, is most of CMC/MSC's own published grids (confirmed directly: every sample file in `opengrib2`'s own `grib2/` folder needs it; `.parse()` throws without it on those). A function taking the raw JPEG2000 image bytes and returning decoded pixel data. This package bundles a ready-to-use one (see "Bundled third-party code" below) built on [OHIF's image-JPEG2000](https://github.com/OHIF/image-JPEG2000), because that decoder is not itself published to npm. |
 | `pngdecoder` | *(none)* | Needed whenever the GRIB2 file uses PNG packing (Data Representation Template 5.41) - e.g. CMC's HRDPA/RDPA precipitation-analysis products. A function taking the raw PNG image bytes (Section 7's payload) and returning the decoded pixel data as a flat byte array, 3 bytes (R, G, B) per grid point, same layout as a decoded `BufferedImage`'s raster in `grib2_solarchvision`'s own Java port this was ported from. grib2class.js does not bundle a PNG decoder itself (same division of labor as `jpeg2000decoder` above, and for the same reason - keeping this package's own bundle small); any PNG decoder that returns bytes in that layout works (e.g. Node's `pngjs`, or the browser's own `<canvas>`/`ImageData` for a page already rendering the GRIB2 file's embedded PNG). |
+
+## Bundled third-party code
+
+`jpeg2000decoder.js` - a real, ready-to-use `jpeg2000decoder` option (see
+the table above) - is built on
+[OHIF's image-JPEG2000](https://github.com/OHIF/image-JPEG2000), a JPX
+codec derived from Mozilla's pdf.js. It's vendored unminified at
+`vendor/jpeg2000/jpx.js` and published as part of this package (not just
+used for this repo's own tests), because that decoder is not itself
+published to npm - without it, anyone decoding a real
+JPEG2000-packed GRIB2 file would have to go find and vendor a working
+decoder themselves, exactly as this package now does for you.
+
+```js
+var grib2class = require("grib2class");
+var jpeg2000decoder = require("grib2class/jpeg2000decoder");
+var fs = require("fs");
+
+var myGrid = new grib2class({ numMembers: 1, jpeg2000decoder: jpeg2000decoder });
+myGrid.parse(fs.readFileSync("GDPS.grib2"));
+```
+
+`vendor/jpeg2000/jpx.js` is Copyright 2012 Mozilla Foundation, licensed
+under the Apache License, Version 2.0 (full text in that file's own
+header) - a different license than the MIT license covering the rest of
+this package; see `license.md`.
 
 ## Supported GRIB2 formats
 

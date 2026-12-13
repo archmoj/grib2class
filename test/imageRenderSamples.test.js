@@ -9,9 +9,9 @@
 // dtype but scrambles the spatial layout would still pass a purely
 // numeric check, but would visibly show up here), just run against real
 // producer data instead of small hand-built fixtures - and, for the 13
-// JPEG2000-packed domains, the first real exercise in this repo of
-// test-support/jpeg2000Decoder.js (see its own header comment for how it
-// makes OHIF's image-JPEG2000 usable from plain Node, and for the
+// JPEG2000-packed domains, the first real exercise in this repo of the
+// package's own bundled ../jpeg2000decoder.js (see its header comment for
+// how it makes OHIF's image-JPEG2000 usable from plain Node, and for the
 // eccodes cross-check that confirmed it decodes correctly).
 //
 // Each domain's own real packing template decides which decoder option
@@ -47,7 +47,7 @@ var path = require("path");
 var createCanvas = require("canvas").createCanvas;
 var grib2class = require("../grib2class.js");
 var basicPlotRender = require("../test-support/basicPlotRender.js");
-var jpeg2000Decoder = require("../test-support/jpeg2000Decoder.js");
+var jpeg2000Decoder = require("../jpeg2000decoder.js");
 var pngjsDecoder = require("../test-support/pngjsDecoder.js");
 
 var noopCall = { before: function () {}, after: function () {} };

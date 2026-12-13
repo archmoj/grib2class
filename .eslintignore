@@ -1,2 +1,2 @@
 node_modules
-test-support/jpeg2000/jpx.min.js
+vendor/jpeg2000/jpx.js

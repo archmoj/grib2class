@@ -8,7 +8,9 @@
     "nf0.js",
     "info.js",
     "logger.js",
-    "license.md"
+    "license.md",
+    "jpeg2000decoder.js",
+    "vendor/jpeg2000/jpx.js"
   ],
   "scripts": {
     "test": "node --test",

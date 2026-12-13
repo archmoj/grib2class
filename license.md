@@ -6,6 +6,16 @@ which is part of Environment and Climate Change Canada (ECCC), 2019, Montréal, 
 ## Programming languages
 JavaScript and node.js
 
+## Third-party code
+
+`vendor/jpeg2000/jpx.js`, bundled with this package to provide
+`jpeg2000decoder.js`, is [OHIF's image-JPEG2000](https://github.com/OHIF/image-JPEG2000)
+(a JPX codec derived from Mozilla's pdf.js), Copyright 2012 Mozilla
+Foundation, licensed under the
+[Apache License, Version 2.0](http://www.apache.org/licenses/LICENSE-2.0).
+That file's own header carries the full license text unmodified; it is
+not covered by the MIT license above.
+
 ## Licence
 MIT License
 
