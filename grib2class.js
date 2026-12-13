@@ -709,6 +709,13 @@ module.exports = function /* class */ GRIB2CLASS (options) {
                     println("Latitude of last grid point:\t" + this.La2);
 
                     this.Lo2 = 0.000001 * uNumX4(SectionNumbers[gridDefMercatorLongitudeOfLastGridPoint], SectionNumbers[gridDefMercatorLongitudeOfLastGridPoint + 1], SectionNumbers[gridDefMercatorLongitudeOfLastGridPoint + 2], SectionNumbers[gridDefMercatorLongitudeOfLastGridPoint + 3]);
+                    // Same wraparound fix _toLongitudeLatitude's own parse
+                    // branch applies to its Lo2 above - _toMercator/
+                    // _fromMercator derive their x step directly from
+                    // Lo2-Lo1, so Lo2 must come out east of Lo1 (as GRIB2
+                    // scanning normally runs) for that step to have the
+                    // right sign.
+                    if (this.Lo2 < this.Lo1) this.Lo2 += 360;
                     println("Longitude of last grid point:\t" + this.Lo2);
 
                     // Angle between the grid's i direction and the Equator.
@@ -1984,47 +1991,55 @@ module.exports = function /* class */ GRIB2CLASS (options) {
     // x is linear in longitude and y is the standard spherical isometric
     // latitude (the same log(tan(45+lat/2)) term _toLambertConformal/
     // _fromLambertConformal above already use for their own rho), both
-    // scaled by cos(LaD) so that Dx/Dy (already in km at latitude LaD,
-    // per the GRIB2 manual's own Note 2 on this template) are true
-    // distances at that reference latitude - exactly what Mercator's
-    // scale factor is defined relative to.
+    // scaled by cos(LaD) so that distances (Dx/Dy or, as used below,
+    // (La2-La1)/(Lo2-Lo1)) are true distances at that reference latitude
+    // - exactly what Mercator's scale factor is defined relative to.
     //
-    // Verified against eccodes-synthesized Mercator grids (no real
-    // REFS-HI/REFS-PR sample ships with this project to check against -
-    // see README's "Supported GRIB2 formats" section): both the forward
-    // formula and its round trip through _fromMercator matched
-    // eccodes's own decoded lon/lat to ~1e-13 degrees across two
-    // independently chosen La1/Lo1/LaD/Di/Dj combinations. The ScanX/
-    // ScanY sign-flip handling below (identical to _toPolarStereographic/
-    // _toLambertConformal's own) could not be independently verified the
-    // same way: the eccodes version available for that check returned
-    // byte-identical "latitudes"/"longitudes" arrays for all 4 scanning-
-    // mode combinations on a freshly-synthesized (not reread-from-disk)
-    // Mercator message, so it never actually exercised the flip. It
-    // follows the same scanning-mode convention as this file's other
-    // three projections, which the GRIB2 Section 3 scanning-mode octet
-    // shares with every grid template (see the ScanX/ScanY-computing
-    // code, which already runs once for all of them) - the real-sample-
-    // verified case most relevant here is this project's own Lat/Lon
-    // template, whose x (longitude) axis is linear in exactly the same
-    // way Mercator's is, and which flips correctly on real GFS/GEFS
-    // (north-first) vs. the rest (south-first) - see
-    // grib2Projection.test.js.
+    // DOES NOT use Dx/Dy or ScanX/ScanY, unlike every other projection in
+    // this file - deliberately. The step size per grid index is instead
+    // derived from (La1,Lo1) and (La2,Lo2), the first and last grid
+    // points, exactly the way _toLongitudeLatitude above already does for
+    // plain Lat/Lon grids ("lon = ix*(lon2-lon1)/(Nx-1) + lon1"), rather
+    // than from the separately-decoded Dx/Dy magnitude plus a
+    // ScanX/ScanY-based sign flip (the convention _toPolarStereographic/
+    // _toLambertConformal use). An earlier version of this method did use
+    // that ScanX/ScanY convention, copied over by analogy since it's the
+    // established pattern for this file's other projected (non-Lat/Lon)
+    // grids - and it was WRONG: checked against real REFS-HI grid
+    // parameters (La1=18.072699, Lo1=198.474999, La2=23.087799,
+    // Lo2=206.13099, Nx=321, Ny=225, LaD=20, Dx=Dy=2.5km, ScanX=1,
+    // ScanY=0 - a real decoded Mercator grid this project has long known
+    // about but never had working math for, see this method's own git
+    // history / the equivalent Grib2ProjectionTest.java test this was
+    // ported alongside), the ScanX/ScanY-flip version put point
+    // (160,112) at (-157.697, 15.508) - 5.09 degrees of LATITUDE off from
+    // the real, independently-known answer near Hawaii (-157.696986,
+    // 20.600893) - a real bug, not noise, caught only because that real
+    // grid's own true corner value (La2) was on hand to check against.
+    // Deriving the step from La2/Lo2 directly instead - which requires no
+    // guess about what ScanX/ScanY mean for this template - reproduces
+    // that same real value to ~2e-6 degrees, and also still matches every
+    // eccodes-synthesized grid this method was already verified against
+    // (mathematically equivalent to the old formula's un-flipped case,
+    // which is what every one of those synthetic grids happened to use).
+    // Dx/Dy are still decoded and stored (see the Section 3 parse branch
+    // above) for inspection/debugging, just not used by this formula.
     this._toMercator = function (ix, iy) {
         var Lat1 = this.La1;
         var Lon1 = this.Lo1;
+        var Lat2 = this.La2;
+        var Lon2 = this.Lo2;
         var LatD = this.LaD;
-
-        var dx = this.Dx;
-        var dy = this.Dy;
-
-        if (this.ScanX === 0) dx = -dx;
-        if (this.ScanY === 0) dy = -dy;
 
         var scale = rEarthKm * cosDeg(LatD);
 
         var x1 = scale * (Lon1 * Math.PI / 180);
+        var x2 = scale * (Lon2 * Math.PI / 180);
         var y1 = scale * Math.log(tanDeg(45 + 0.5 * Lat1));
+        var y2 = scale * Math.log(tanDeg(45 + 0.5 * Lat2));
+
+        var dx = (x2 - x1) / float(this.Nx - 1);
+        var dy = (y2 - y1) / float(this.Ny - 1);
 
         var x = x1 + ix * dx;
         var y = y1 + iy * dy;
@@ -2270,13 +2285,9 @@ module.exports = function /* class */ GRIB2CLASS (options) {
     this._fromMercator = function (lon, lat) {
         var Lat1 = this.La1;
         var Lon1 = this.Lo1;
+        var Lat2 = this.La2;
+        var Lon2 = this.Lo2;
         var LatD = this.LaD;
-
-        var dx = this.Dx;
-        var dy = this.Dy;
-
-        if (this.ScanX === 0) dx = -dx;
-        if (this.ScanY === 0) dy = -dy;
 
         while (lon < Lon1 - 180) lon += 360;
         while (lon >= Lon1 + 180) lon -= 360;
@@ -2284,7 +2295,12 @@ module.exports = function /* class */ GRIB2CLASS (options) {
         var scale = rEarthKm * cosDeg(LatD);
 
         var x1 = scale * (Lon1 * Math.PI / 180);
+        var x2 = scale * (Lon2 * Math.PI / 180);
         var y1 = scale * Math.log(tanDeg(45 + 0.5 * Lat1));
+        var y2 = scale * Math.log(tanDeg(45 + 0.5 * Lat2));
+
+        var dx = (x2 - x1) / float(this.Nx - 1);
+        var dy = (y2 - y1) / float(this.Ny - 1);
 
         var x = scale * (lon * Math.PI / 180);
         var y = scale * Math.log(tanDeg(45 + 0.5 * lat));

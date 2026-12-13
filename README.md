@@ -154,13 +154,20 @@ code's own supported/unsupported list above.
 Mercator (3.10) support, unlike the other four grid types above, could
 not be checked against a real downloaded GRIB2 file - no REFS-HI or
 REFS-PR sample (the domains that would need it) ships with this repo.
-It was verified instead against eccodes-synthesized Mercator grids (see
-`test/grib2MercatorProjection.test.js`), and only implements the
-`Orientation = 0` case (the grid's i axis running due east-west), which
-is what every real Mercator GRIB2 product checked while building this
-(regional marine/wave models) actually uses - `grib2_solarchvision`'s
-own Java port doesn't implement Mercator at all, so there was no
-existing behavior to match here either.
+It was checked two ways instead (see
+`test/grib2MercatorProjection.test.js`): against eccodes-synthesized
+Mercator grids, and against REFS-HI's own real, independently-known grid
+parameters and a real-world reference point near Hawaii. That second
+check caught a real bug an eccodes-only check had missed (eccodes'
+Mercator geoiterator ignores scanning-mode flags for freshly-synthesized
+grids, so it never exercised REFS-HI's actual ScanX/ScanY combination):
+an earlier version of this projection's math put that same real point
+5 degrees of latitude off. It only implements the `Orientation = 0`
+case (the grid's i axis running due east-west), which is what every
+real Mercator GRIB2 product checked while building this (regional
+marine/wave models) actually uses - `grib2_solarchvision`'s own Java
+port doesn't implement Mercator at all, so there was no existing
+behavior to match here either.
 
 ## Example renders
 

@@ -4,32 +4,37 @@
 // 3.10) support in _toMercator/_fromMercator - see their own doc
 // comments in grib2class.js for the formula and how it was derived.
 //
-// No real Mercator sample ships with this project (the only domains
-// that would need it, REFS-HI and REFS-PR, have no fixture here - see
-// README's "Supported GRIB2 formats" section), so this uses the same
-// real-geometry discipline grib2Projection.test.js's own corner checks
-// use for the other four projections, but against eccodes-synthesized
-// Mercator grids instead of a real downloaded file: a synthetic GRIB2
-// message was built with Python's eccodes bindings
-// (codes_grib_new_from_samples("GRIB2") + codes_set(gridType="mercator")
-// + explicit La1/Lo1/LaD/Ni/Nj/Di/Dj), and codes_get_array("latitudes"/
-// "longitudes") read back as ground truth - not hand-derived.
+// No real Mercator .grib2 sample file ships with this project (the only
+// domains that would need one, REFS-HI and REFS-PR, have no fixture here
+// - see README's "Supported GRIB2 formats" section), so this leans on two
+// independent kinds of ground truth instead:
 //
-// Two independently chosen grids are checked, both matching to ~1e-13
-// degrees - see EXPECTED_A/EXPECTED_B below for their exact parameters.
-// A round trip through getIxIy() is checked too.
+//   1. Two eccodes-synthesized Mercator grids (built with Python's
+//      eccodes bindings: codes_grib_new_from_samples("GRIB2") +
+//      codes_set(gridType="mercator") + explicit La1/Lo1/LaD/Ni/Nj/Di/Dj,
+//      then codes_get_array("latitudes"/"longitudes") read back as ground
+//      truth - not hand-derived), matching to ~1e-13 degrees.
+//   2. REFS-HI's own real, decoded Section 3 grid parameters (recovered
+//      from grib2_solarchvision's own test suite, where they'd been
+//      sitting in a long-@Disabled test documenting this exact projection
+//      as unsupported - see mercator_getLonLat_realRefsHiGridParameters
+//      below), checked against a real-world known point near Hawaii.
 //
-// One real limitation surfaced while building this: the eccodes
-// installation used here returned byte-identical "latitudes"/
-// "longitudes" arrays for all 4 scanning-mode (ScanX/ScanY) combinations
-// on a freshly-synthesized (not written-to-disk-and-reread) Mercator
-// message - i.e. it never actually exercised the scan-direction flip for
-// this projection in this environment. So only the default/unflipped
-// case (ScanX=1, ScanY=1, matching GRIB2 scanning-mode byte 0) is
-// checked against eccodes below; the ScanX/ScanY flip logic itself
-// follows the same already-real-sample-verified convention
-// _toPolarStereographic/_toLambertConformal use (see _toMercator's own
-// comment for the fuller reasoning).
+// That second case is what actually caught a real bug in an earlier
+// version of _toMercator/_fromMercator: this test file's own eccodes
+// grids all used ScanX=1/ScanY=1 (eccodes' Mercator geoiterator ignores
+// scanning-mode flags for freshly-synthesized grids - see this file's old
+// comment, preserved in git history, for that limitation), so they never
+// exercised the ScanX=1/ScanY=0 combination REFS-HI's real grid actually
+// uses. An earlier _toMercator ported the ScanX/ScanY sign-flip
+// convention from _toPolarStereographic/_toLambertConformal by analogy;
+// against REFS-HI's real parameters that put point (160,112) 5.09 degrees
+// of latitude away from its real, known answer near Hawaii. The fix
+// (see grib2class.js's own comment) derives the per-step size from
+// (La1,Lo1)/(La2,Lo2) directly, the same way _toLongitudeLatitude already
+// does for plain Lat/Lon grids, rather than from Dx/Dy + a ScanX/ScanY
+// flip - no scanning-mode guesswork needed, and it matches both this
+// file's eccodes grids (unchanged) and REFS-HI's real parameters.
 
 var test = require("node:test");
 var assert = require("node:assert/strict");
@@ -44,10 +49,12 @@ function makeMercatorGrid (params) {
     g.Ny = params.Ny;
     g.La1 = params.La1;
     g.Lo1 = params.Lo1;
+    g.La2 = params.La2;
+    g.Lo2 = params.Lo2;
     g.LaD = params.LaD;
     g.Dx = params.D;
     g.Dy = params.D;
-    g.ScanX = 1; // scanningMode byte 0 - the only case checked against eccodes, see this file's own header comment
+    g.ScanX = 1;
     g.ScanY = 1;
     return g;
 }
@@ -61,8 +68,15 @@ function normalizeLon360 (lon) {
 // longitudeOfFirstGridPointInDegrees=280, LaDInDegrees=20,
 // DiInMetres=DjInMetres=50000, orientationOfTheGridInDegrees=0,
 // iScansNegatively=0, jScansPositively=0 or 1 - both gave this same
-// result, per this file's own header comment).
-var GRID_A = { Nx: 10, Ny: 8, La1: 10.0, Lo1: 280.0, LaD: 20.0, D: 50.0 };
+// result, per this file's own header comment). La2/Lo2 are the (9,7)
+// corner's own eccodes-decoded value - the real "last grid point" a
+// self-consistent GRIB2 message would declare for this grid.
+var GRID_A = {
+    Nx: 10, Ny: 8,
+    La1: 10.0, Lo1: 280.0,
+    La2: 13.280141951859228, Lo2: 284.30651649101395,
+    LaD: 20.0, D: 50.0
+};
 var EXPECTED_A = {
     "0,0": [280.0, 10.000000000000002],
     "1,0": [280.47850183233487, 10.000000000000002],
@@ -74,8 +88,14 @@ var EXPECTED_A = {
 // eccodes ground truth: a second, independently chosen grid -
 // latitudeOfFirstGridPointInDegrees=40, longitudeOfFirstGridPointInDegrees=10,
 // LaDInDegrees=35, DiInMetres=DjInMetres=30000, same Ni/Nj/orientation/
-// shapeOfTheEarth as GRID_A.
-var GRID_B = { Nx: 10, Ny: 8, La1: 40.0, Lo1: 10.0, LaD: 35.0, D: 30.0 };
+// shapeOfTheEarth as GRID_A. La2/Lo2 likewise the (9,7) corner's own
+// eccodes-decoded value.
+var GRID_B = {
+    Nx: 10, Ny: 8,
+    La1: 40.0, Lo1: 10.0,
+    La2: 41.7431569100998, Lo2: 12.964139658403354,
+    LaD: 35.0, D: 30.0
+};
 var EXPECTED_B = {
     "0,0": [10.0, 40.0],
     "1,0": [10.329348850933707, 40.0],
@@ -135,4 +155,38 @@ test("getIxIy(): Mercator handles a longitude given across the antimeridian from
     var back = g.getIxIy(asNegative, lonLat[1]);
     assert.ok(Math.abs(back[0] - 1) < 1e-6);
     assert.ok(Math.abs(back[1] - 0) < 1e-6);
+});
+
+test("getLonLat(): Mercator matches REFS-HI's real decoded grid near Hawaii", function () {
+    // REFS-HI's own real Section 3 Mercator parameters - recovered from
+    // grib2_solarchvision's test suite (a long-@Disabled test there,
+    // written when Mercator was unsupported in both repos, documenting
+    // what a real decode of this domain's grid definition looks like).
+    // ScanX=1/ScanY=0 here is this project's own already-inverted
+    // convention for "iScansNegatively=0, jScansPositively=1" (see
+    // readGrib2Members's own Mode_BitNumbers block) - exactly the
+    // combination this file's eccodes-synthesized grids above never
+    // exercised, and the one that caught the real ScanX/ScanY-based bug
+    // this method used to have (see this file's own header comment).
+    var g = makeMercatorGrid({
+        Nx: 321, Ny: 225,
+        La1: 18.072699, Lo1: 198.474999,
+        La2: 23.087799, Lo2: 206.13099,
+        LaD: 20.0, D: 2.5
+    });
+    g.ScanX = 1;
+    g.ScanY = 0;
+
+    var ll = g.getLonLat(160, 112);
+    var lon = ll[0] > 180 ? ll[0] - 360 : ll[0];
+    // 0.001 degree tolerance: La1/Lo1/La2/Lo2 above are themselves only
+    // given to 6 decimal places, and the real-world reference point
+    // (-157.696986, 20.600893) was independently known to that same
+    // precision, not re-derived from this formula.
+    assert.ok(Math.abs(lon - -157.696986) < 0.001, "lon: got " + lon);
+    assert.ok(Math.abs(ll[1] - 20.600893) < 0.001, "lat: got " + ll[1]);
+
+    var back = g.getIxIy(lon, ll[1]);
+    assert.ok(Math.abs(back[0] - 160) < 1e-3, "ix round trip: got " + back[0]);
+    assert.ok(Math.abs(back[1] - 112) < 1e-3, "iy round trip: got " + back[1]);
 });
