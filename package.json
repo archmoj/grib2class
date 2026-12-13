@@ -3,6 +3,13 @@
   "version": "1.0.9",
   "description": "grib2 reader in pure JavaScript",
   "main": "grib2class.js",
+  "files": [
+    "grib2class.js",
+    "nf0.js",
+    "info.js",
+    "logger.js",
+    "license.md"
+  ],
   "scripts": {
     "test": "node --test",
     "lint": "eslint --version && eslint .",
