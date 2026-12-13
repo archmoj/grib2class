@@ -14,9 +14,58 @@ GRIB2 refered to the second edition of GRIB which is a file format for the stora
 
 ## Installation
 
+### As a dependency
+
 ```sh
 npm install grib2class
 ```
+
+### From source (for development)
+
+#### Clone using SSH
+
+```sh
+git clone git@github.com:archmoj/grib2class.git
+```
+
+or
+
+```sh
+git clone git@github.com:archmoj/grib2class.git --depth 1
+```
+
+#### Clone using HTTPS
+
+```sh
+git clone https://github.com/archmoj/grib2class.git
+```
+
+or
+
+```sh
+git clone https://github.com/archmoj/grib2class.git --depth 1
+```
+
+#### Install dependencies
+
+```sh
+npm install
+```
+
+#### Lint
+
+```sh
+npm run lint
+```
+
+#### Run tests
+
+```sh
+npm test
+```
+
+(No separate build step - this is plain JavaScript, nothing to compile.
+See "Testing" below for what `npm test` runs.)
 
 ## Usage
 
