@@ -157,20 +157,22 @@ Real output from `test/imageRenderSamples.test.js` (see "Testing"
 below) - each domain's own real sample file in `test/grib2_samples/`,
 decoded with this library and plotted with `test-support/basicPlotRender.js`'s
 small red/white/blue colorscale, one pixel per grid point, at full
-native resolution. Click a thumbnail for the full-size original.
+native resolution. Click a thumbnail for the full-size original. Each
+one also doubles as a pixel-perfect regression baseline - see
+[`test/image/README.md`](test/image/README.md).
 
 ### Global models
 
 <table>
 <tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GDPS.render.png" width="260"></a><br><sub>GDPS</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GDWPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GDWPS.render.png" width="260"></a><br><sub>GDWPS</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GEFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GEFS.render.png" width="260"></a><br><sub>GEFS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GDPS.render.png" width="260"></a><br><sub>GDPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GDWPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GDWPS.render.png" width="260"></a><br><sub>GDWPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GEFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GEFS.render.png" width="260"></a><br><sub>GEFS</sub></td>
 </tr>
 <tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GEPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GEPS.render.png" width="260"></a><br><sub>GEPS</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GFS.render.png" width="260"></a><br><sub>GFS</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GLWU.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GLWU.render.png" width="260"></a><br><sub>GLWU</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GEPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GEPS.render.png" width="260"></a><br><sub>GEPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GFS.render.png" width="260"></a><br><sub>GFS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GLWU.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GLWU.render.png" width="260"></a><br><sub>GLWU</sub></td>
 </tr>
 </table>
 
@@ -178,14 +180,14 @@ native resolution. Click a thumbnail for the full-size original.
 
 <table>
 <tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/HRDPA.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/HRDPA.render.png" width="260"></a><br><sub>HRDPA</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/HRDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/HRDPS.render.png" width="260"></a><br><sub>HRDPS</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RDPA.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RDPA.render.png" width="260"></a><br><sub>RDPA</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRDPA.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRDPA.render.png" width="260"></a><br><sub>HRDPA</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRDPS.render.png" width="260"></a><br><sub>HRDPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDPA.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDPA.render.png" width="260"></a><br><sub>RDPA</sub></td>
 </tr>
 <tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RDPS.render.png" width="260"></a><br><sub>RDPS</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RDWPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RDWPS.render.png" width="260"></a><br><sub>RDWPS</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/REPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/REPS.render.png" width="260"></a><br><sub>REPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDPS.render.png" width="260"></a><br><sub>RDPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDWPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDWPS.render.png" width="260"></a><br><sub>RDWPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REPS.render.png" width="260"></a><br><sub>REPS</sub></td>
 </tr>
 </table>
 
@@ -193,13 +195,13 @@ native resolution. Click a thumbnail for the full-size original.
 
 <table>
 <tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/HRRR.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/HRRR.render.png" width="260"></a><br><sub>HRRR</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RAP.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RAP.render.png" width="260"></a><br><sub>RAP</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/REFS-AK.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/REFS-AK.render.png" width="260"></a><br><sub>REFS-AK</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRRR.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRRR.render.png" width="260"></a><br><sub>HRRR</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RAP.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RAP.render.png" width="260"></a><br><sub>RAP</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REFS-AK.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REFS-AK.render.png" width="260"></a><br><sub>REFS-AK</sub></td>
 </tr>
 <tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/REFS-CONUS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/REFS-CONUS.render.png" width="260"></a><br><sub>REFS-CONUS</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RRFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RRFS.render.png" width="260"></a><br><sub>RRFS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REFS-CONUS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REFS-CONUS.render.png" width="260"></a><br><sub>REFS-CONUS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RRFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RRFS.render.png" width="260"></a><br><sub>RRFS</sub></td>
 <td></td>
 </tr>
 </table>
@@ -208,12 +210,12 @@ native resolution. Click a thumbnail for the full-size original.
 
 <table>
 <tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Erie.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Erie.render.png" width="260"></a><br><sub>Lake Erie</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Huron-Michigan.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Huron-Michigan.render.png" width="260"></a><br><sub>Lake Huron-Michigan</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Ontario.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Ontario.render.png" width="260"></a><br><sub>Lake Ontario</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Erie.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Erie.render.png" width="260"></a><br><sub>Lake Erie</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Huron-Michigan.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Huron-Michigan.render.png" width="260"></a><br><sub>Lake Huron-Michigan</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Ontario.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Ontario.render.png" width="260"></a><br><sub>Lake Ontario</sub></td>
 </tr>
 <tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Superior.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Superior.render.png" width="260"></a><br><sub>Lake Superior</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Superior.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Superior.render.png" width="260"></a><br><sub>Lake Superior</sub></td>
 <td></td>
 <td></td>
 </tr>
@@ -231,8 +233,10 @@ test runner (`node --test` - no external test framework dependency).
 command (plus `npm run lint`) on every push and pull request.
 [`.github/workflows/image-tests.yml`](.github/workflows/image-tests.yml)
 runs the same suite again and uploads the 21 real-sample renders from
-`test/imageRenderSamples.test.js` as a downloadable `grib2_samples-renders`
-artifact on the run's own Summary page.
+`test/image/baseline/` (see `test/image/README.md`) as a downloadable
+`grib2_samples-renders` artifact on the run's own Summary page - and, on
+a failure, the mismatched renders and their diffs as a separate
+`grib2_samples-diffs` artifact for review.
 
 - `test/numericDecodeHelpers.test.js` covers the small byte/bit-level
   decode helpers (`uNumX2`/`sNumX2`/`uNumX4`/... - the same functions,

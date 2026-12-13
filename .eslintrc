@@ -15,6 +15,7 @@
     "BigInt": true,
     "console": true,
     "__dirname": true,
+    "process": true,
     "Float32Array": true,
     "Float64Array": true,
     "Uint8Array": true,
@@ -68,5 +69,15 @@
     "func-name-matching": ["error", "always"],
     "no-prototype-builtins": [0],
     "object-curly-spacing": ["error", "always"]
-  }
+  },
+  "overrides": [
+    {
+      // Only this file needs dynamic import() (to load pixelmatch, an
+      // ESM-only package - see its own header comment) and async
+      // functions; every other file, production code included, stays
+      // ES5-only under the base config above.
+      "files": ["test/imageRenderSamples.test.js"],
+      "parserOptions": { "ecmaVersion": 2020 }
+    }
+  ]
 }

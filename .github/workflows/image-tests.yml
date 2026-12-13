@@ -25,24 +25,38 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      # Runs the full suite, not just imageRenderSamples.test.js: the
-      # rendered images this workflow uploads are only worth looking at
-      # if the decoder itself is known-good, so this is a real gate, not
-      # just a way to produce the artifact below.
+      # Runs the full suite, which now includes test/imageRenderSamples.test.js
+      # comparing every real sample's render against its committed
+      # baseline in test/image/baseline/ (see test/image/README.md) -
+      # a real regression gate, not just a way to produce the artifact
+      # below.
       - name: Run tests
         run: npm test
 
-      # test/imageRenderSamples.test.js (see its own header comment)
-      # renders all 21 real sample domains in test/grib2_samples/ and
-      # writes a downscaled reference PNG per domain into this folder -
-      # the "Run tests" step above already generated these as a side
-      # effect; this just surfaces them as a downloadable artifact on
-      # the run's own Summary page, same convention as
-      # solarchvision_bim's own image-tests.yml.
-      - name: Upload rendered sample images
+      # test/image/baseline/ (see test/image/README.md) is already
+      # committed, so this isn't generating anything new - it just
+      # surfaces the 21 real-sample renders as a downloadable artifact
+      # on the run's own Summary page without needing to clone the repo,
+      # same convention as solarchvision_bim's own image-tests.yml.
+      - name: Upload baseline sample images
         uses: actions/upload-artifact@v4
         with:
           name: grib2_samples-renders
-          path: test/resources/grib2_samples_renders
+          path: test/image/baseline
           if-no-files-found: error
           retention-days: 30
+
+      # Only populated when a render didn't match its baseline (see
+      # compareAgainstBaseline in test/imageRenderSamples.test.js) - the
+      # review-ready pair to look at, same role as solarchvision_bim's
+      # own "Upload new/changed baseline candidates" step.
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grib2_samples-diffs
+          path: |
+            test/image/actual
+            test/image/diff
+          if-no-files-found: warn
+          retention-days: 3

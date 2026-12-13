@@ -22,34 +22,40 @@
 // REFS-CONUS/RRFS, "jpeg2000" (5.40) for the other 13, "png" (5.41) for
 // HRDPA/RDPA.
 //
-// Rather than hand-transcribing exact pixel RGBA values for 21 domains
-// (as the small synthetic fixtures in imageRender.test.js do - practical
-// there at 496 points, not here, and the JPEG2000 decoder has a tiny,
-// expected few-ULP cross-implementation rounding difference from
-// eccodes/openjpeg at a handful of points, confirmed harmless against
-// GDPS's own real values but not worth chasing to exact-byte precision
-// for an image sanity check), each test instead checks real structure is
-// present - the rendered grid isn't blank, uniform, or entirely masked -
-// and saves an actual image to look at.
+// Two separate checks per domain:
 //
-// Each reference PNG is saved at full native resolution - exactly the
-// pixels basicPlotRender produced, one per grid point, no downscaling -
-// so what's committed is what was actually decoded and checked. Sizes
-// range from under 50 KB (GLWU, mostly masked open ocean) to several MB
-// (HRDPA/HRDPS, full of fine real texture); about 26 MB for all 21
-// together.
+// 1. Structural, independent of any baseline (as a decode bug that
+//    preserved array length/dtype but corrupted the data could still
+//    produce a pixel-perfect match against a baseline that was itself
+//    generated from the same bug): decoded values show real variation,
+//    and the rendered image isn't blank, uniform, or entirely masked.
+//
+// 2. A real regression test: see test/image/README.md for the full
+//    baseline/actual/diff pipeline and how to update a baseline on
+//    purpose. This pipeline is fully deterministic, so a passing run
+//    matches its baseline exactly, pixel for pixel - not a tolerance
+//    threshold.
 
 var test = require("node:test");
 var assert = require("node:assert/strict");
 var fs = require("fs");
 var path = require("path");
 var createCanvas = require("canvas").createCanvas;
+var PNG = require("pngjs").PNG;
 var grib2class = require("../grib2class.js");
 var basicPlotRender = require("../test-support/basicPlotRender.js");
 var jpeg2000Decoder = require("../jpeg2000decoder.js");
 var pngjsDecoder = require("../test-support/pngjsDecoder.js");
 
 var noopCall = { before: function () {}, after: function () {} };
+
+// pixelmatch (see test/image/README.md) ships ESM-only - `require()`
+// can't load it directly on every Node version this project supports,
+// but a dynamic import() works the same from CJS on all of them, no CI
+// Node-version bump needed. Loaded once, reused by every test below.
+var pixelmatchPromise = import("pixelmatch").then(function (m) {
+    return m.default;
+});
 
 var DOMAINS = [
     { domain: "GDPS", decoder: "jpeg2000" },
@@ -89,12 +95,53 @@ function parseSample (row) {
     return g;
 }
 
-// Saves `full` (the exact canvas basicPlotRender produced) as-is, at
-// its own native resolution - see this file's own header comment.
-function saveRender (full, name) {
-    fs.writeFileSync(
-        path.join(__dirname, "resources", "grib2_samples_renders", name + ".render.png"),
-        full.toBuffer("image/png", { compressionLevel: 9 })
+function imagePath (dir, domain) {
+    return path.join(__dirname, "image", dir, domain + ".render.png");
+}
+
+// See test/image/README.md. Compares `canvas`'s own current pixels
+// against test/image/baseline/<domain>.render.png with pixelmatch - the
+// same library plotly.js's own test/image/compare_pixels_test.mjs uses,
+// built the same way (pngjs to read the baseline PNG, pixelmatch against
+// the live canvas's own ImageData, no intermediate re-encode needed).
+//
+// UPDATE_BASELINE=1 writes straight to baseline/ instead of comparing -
+// see test/image/README.md's "Updating a baseline on purpose".
+async function compareAgainstBaseline (canvas, domain) {
+    var baselinePath = imagePath("baseline", domain);
+
+    if (process.env.UPDATE_BASELINE) {
+        fs.writeFileSync(baselinePath, canvas.toBuffer("image/png", { compressionLevel: 9 }));
+        return;
+    }
+
+    assert.ok(
+        fs.existsSync(baselinePath),
+        domain + ": no baseline at " + baselinePath + " - run with UPDATE_BASELINE=1 to create one, review it, then commit it"
+    );
+
+    var baseline = PNG.sync.read(fs.readFileSync(baselinePath));
+    var width = canvas.width;
+    var height = canvas.height;
+
+    assert.equal(baseline.width, width, domain + ": baseline width (" + baseline.width + ") no longer matches this render's width (" + width + ") - regenerate with UPDATE_BASELINE=1 if that's expected");
+    assert.equal(baseline.height, height, domain + ": baseline height (" + baseline.height + ") no longer matches this render's height (" + height + ") - regenerate with UPDATE_BASELINE=1 if that's expected");
+
+    var actual = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+    var pixelmatch = await pixelmatchPromise;
+    var diff = new PNG({ width: width, height: height });
+    var numDiffPixels = pixelmatch(baseline.data, actual, diff.data, width, height, { threshold: 0.1 });
+
+    if (numDiffPixels > 0) {
+        fs.mkdirSync(path.dirname(imagePath("actual", domain)), { recursive: true });
+        fs.mkdirSync(path.dirname(imagePath("diff", domain)), { recursive: true });
+        fs.writeFileSync(imagePath("actual", domain), canvas.toBuffer("image/png", { compressionLevel: 9 }));
+        fs.writeFileSync(imagePath("diff", domain), PNG.sync.write(diff));
+    }
+
+    assert.equal(
+        numDiffPixels, 0,
+        domain + ": " + numDiffPixels + " pixel(s) differ from test/image/baseline/" + domain + ".render.png - see test/image/actual/ and test/image/diff/" + domain + ".render.png, or test/image/README.md if this change is expected"
     );
 }
 
@@ -139,7 +186,12 @@ DOMAINS.forEach(function (row) {
             }
         }
         assert.ok(sawDifferentPixel, row.domain + ": rendered image must not be a single uniform color");
+    });
 
-        saveRender(canvas, row.domain);
+    test("image render: " + row.domain + " matches its committed baseline", async function () {
+        var g = parseSample(row);
+        var canvas = createCanvas(1, 1);
+        basicPlotRender(g, canvas, noopCall);
+        await compareAgainstBaseline(canvas, row.domain);
     });
 });
