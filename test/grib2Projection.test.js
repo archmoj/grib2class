@@ -3,11 +3,18 @@
 // Real-geometry corner tests for getLonLat(), across every one of this
 // project's 21 real sample domains (test/grib2_samples/*.grib2 - the same
 // fixtures grib2_solarchvision's own Grib2ProjectionTest.java uses, copied
-// over unchanged). Three domains are deliberately excluded: IFS (Data
+// over unchanged). One domain is deliberately excluded: IFS (Data
 // Representation Template 5.42, CCSDS - not a packing this project
-// implements), REFS-HI and REFS-PR (Grid Definition Template 3.10,
-// Mercator - not a grid this project implements). See README.md's
-// "Supported GRIB2 formats" table.
+// implements). See README.md's "Supported GRIB2 formats" table.
+// REFS-HI and REFS-PR (Grid Definition Template 3.10, Mercator) aren't in
+// the 21 either, since no real sample of either ships with this repo -
+// but Mercator itself is implemented; see this file's own Mercator test
+// further down, against a synthesized fixture.
+//
+// Mercator (REFS-HI/REFS-PR's own Grid Definition Template 3.10) has its
+// own end-to-end byte-parsing test further down this file, against an
+// eccodes-synthesized fixture - see that test's own comment for why
+// (no real REFS-HI/REFS-PR sample ships with this repo either).
 //
 // Each domain's 4 real corners (TL=(0,0), TR=(Nx-1,0), BL=(0,Ny-1),
 // BR=(Nx-1,Ny-1) in row-major scan order) are checked against real
@@ -135,4 +142,67 @@ REAL_CORNERS.forEach(function (row) {
             );
         });
     });
+});
+
+// Mercator (Grid Definition Template 3.10) end-to-end byte-parsing check.
+// Every Mercator test elsewhere in this project (grib2MercatorProjection
+// .test.js here, and Grib2ProjectionTest.java's own) sets La1/Lo1/La2/
+// Lo2/LaD/Nx/Ny directly on a hand-built grid object and exercises only
+// the projection math in isolation - never the real Section 3 octet
+// offsets this project derived from the GRIB2 manual (gridDefMercator*,
+// readGrib2Members) and never actually decoded a byte. test/grib2_samples/
+// synthetic_mercator.grib2 closes that gap: no real REFS-HI/REFS-PR
+// sample exists to parse (see this file's own header comment and
+// README's "Supported GRIB2 formats" note), so this one was synthesized
+// with eccodes (codes_grib_new_from_samples("GRIB2") +
+// codes_set(gridType="mercator", shapeOfTheEarth=6, Ni=10, Nj=8,
+// latitudeOfFirstGridPointInDegrees=18.072699,
+// longitudeOfFirstGridPointInDegrees=198.474999, LaDInDegrees=20,
+// DiInMetres=DjInMetres=2500, latitudeOfLastGridPointInDegrees/
+// longitudeOfLastGridPointInDegrees set to that grid's own eccodes-
+// computed corner, orientationOfTheGridInDegrees=0,
+// jScansPositively=1) - the same REFS-HI-like La1/Lo1/LaD this project's
+// other Mercator tests already use, at a REFS-HI-like scanning mode
+// (jScansPositively=1, i.e. this project's own gridScanY=0 - the exact
+// combination that caught the real ScanX/ScanY sign-flip bug _toMercator
+// used to have, see its own doc comment), just a 10x8 grid instead of
+// REFS-HI's real 321x225 for a small test fixture. codes_get(gid,
+// "scanningMode") on the written file reads back 64 (binary 01000000,
+// bit 1 set - "j scans positively"), confirming the byte was actually
+// written this way, not merely requested of the API.
+test("parse(): synthetic Mercator file - Section 3 byte offsets decode correctly", function () {
+    var g = parseSample("synthetic_mercator");
+
+    assert.equal(g.TypeOfProjection, 10, "TypeOfProjection byte (octet 15) decoded as Mercator");
+    assert.equal(g.Nx, 10, "Nx parsed from the real file");
+    assert.equal(g.Ny, 8, "Ny parsed from the real file");
+
+    // Values below are eccodes' own decode of the same written file
+    // (codes_get on latitudeOfFirstGridPointInDegrees etc, not re-derived
+    // from this project's own offset constants) - ground truth for
+    // whether gridDefMercatorLatitudeOfFirstGridPoint etc. (readGrib2Members)
+    // point at the right octets.
+    assert.ok(Math.abs(g.La1 - 18.072699) < 1e-5, "La1 (octets 39-42)");
+    assert.ok(Math.abs(g.Lo1 - 198.474999) < 1e-5, "Lo1 (octets 43-46)");
+    assert.ok(Math.abs(g.LaD - 20.0) < 1e-5, "LaD (octets 48-51)");
+    assert.ok(Math.abs(g.La2 - 18.23184) < 1e-5, "La2 (octets 52-55)");
+    assert.ok(Math.abs(g.Lo2 - 198.690325) < 1e-5, "Lo2 (octets 56-59)");
+    assert.ok(Math.abs(g.Orientation - 0) < 1e-5, "Orientation (octets 61-64)");
+    assert.ok(Math.abs(g.Dx - 2.5) < 1e-5, "Dx (octets 65-68)");
+    assert.ok(Math.abs(g.Dy - 2.5) < 1e-5, "Dy (octets 69-72)");
+    assert.equal(g.ScanY, 0, "jScansPositively=1 decoded as this project's own ScanY=0 convention");
+
+    // And that the real parsed fields feed correctly into getLonLat/
+    // getIxIy end to end - not just that the raw fields are right.
+    var tl = g.getLonLat(0, 0);
+    assert.ok(Math.abs(normalizeLon(tl[0]) - normalizeLon(198.474999)) < EPS, "TL(0,0) lon");
+    assert.ok(Math.abs(tl[1] - 18.072699) < EPS, "TL(0,0) lat");
+
+    var br = g.getLonLat(g.Nx - 1, g.Ny - 1);
+    assert.ok(Math.abs(normalizeLon(br[0]) - normalizeLon(198.690325)) < EPS, "BR(Nx-1,Ny-1) lon");
+    assert.ok(Math.abs(br[1] - 18.23184) < EPS, "BR(Nx-1,Ny-1) lat");
+
+    var back = g.getIxIy(br[0], br[1]);
+    assert.ok(Math.abs(back[0] - (g.Nx - 1)) < 1e-3, "BR round trip ix");
+    assert.ok(Math.abs(back[1] - (g.Ny - 1)) < 1e-3, "BR round trip iy");
 });
