@@ -12,7 +12,9 @@
     "ACKNOWLEDGEMENTS.md",
     "jpeg2000decoder.js",
     "vendor/jpeg2000/jpx.js",
-    "ringSamples.js"
+    "ringSamples.js",
+    "stationDocument.js",
+    "stationDocumentFile.js"
   ],
   "scripts": {
     "test": "node --test",
