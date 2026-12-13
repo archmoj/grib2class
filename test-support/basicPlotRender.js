@@ -27,6 +27,24 @@
 // ratio is colored via a small red/white/blue diverging colorscale and
 // written into the canvas as image data, one pixel per grid point. A
 // missing value (NaN) is drawn as mid-gray.
+//
+// GRIB2's own i/j scanning direction (Section 3's scanning mode flags)
+// decides whether row 0 of DataValues is the grid's northern or
+// southern edge - confirmed against real samples: GFS/GEFS/GLWU scan
+// north-to-south (row 0 = north, jScansPositively=0), but most CMC/MSC
+// products (GDPS, RDPS, RDPA, REPS, HRDPA, HRRR, the Lakes, and more)
+// scan south-to-north (row 0 = south, jScansPositively=1) - grib2class.js
+// itself handles this correctly already (its own La1/La2 interpolation
+// in _toLongitudeLatitude etc. is scan-direction-agnostic by
+// construction, confirmed by test/grib2Projection.test.js's real-corner
+// checks against eccodes for all 21 domains), but this renderer, left
+// alone, would draw DataValues row 0 at the canvas's own top row
+// regardless - rendering roughly 18 of those 21 domains upside down
+// (south at the top). Comparing the already-validated getLonLat's own
+// latitude at row 0 against row Ny-1 (rather than re-reading the raw
+// scanning-mode bits here) decides whether to flip, so this stays
+// correct for every grid type getLonLat supports, not just plain
+// lat/lon.
 module.exports = function basicPlotRender (grid, canvas, call) {
     call.before();
 
@@ -64,21 +82,32 @@ module.exports = function basicPlotRender (grid, canvas, call) {
     var ctx = canvas.getContext("2d");
     var img = ctx.createImageData(nx, ny);
 
-    var p = 0;
-    for (i = 0; i < nPoints; i++) {
-        var z = ratios[i];
-        var q = 4 * (p++);
-        if (z === undefined) {
-            img.data[q + 0] = 127;
-            img.data[q + 1] = 127;
-            img.data[q + 2] = 127;
-            img.data[q + 3] = 127;
-        } else {
-            var c = colorscale(z);
-            img.data[q + 0] = 255 * c.r;
-            img.data[q + 1] = 255 * c.g;
-            img.data[q + 2] = 255 * c.b;
-            img.data[q + 3] = 255 * c.a;
+    // See this file's own header comment: decide, from the decoder's own
+    // getLonLat, whether DataValues row 0 is north or south of row
+    // Ny - 1, and flip rows on the way into the canvas if needed so the
+    // image always comes out north-up.
+    var midIx = Math.floor((nx - 1) / 2);
+    var latAtRow0 = grid.getLonLat(midIx, 0)[1];
+    var latAtLastRow = grid.getLonLat(midIx, ny - 1)[1];
+    var flipRows = latAtRow0 < latAtLastRow;
+
+    for (var destRow = 0; destRow < ny; destRow++) {
+        var srcRow = flipRows ? (ny - 1 - destRow) : destRow;
+        for (var col = 0; col < nx; col++) {
+            var z = ratios[srcRow * nx + col];
+            var q = 4 * (destRow * nx + col);
+            if (z === undefined) {
+                img.data[q + 0] = 127;
+                img.data[q + 1] = 127;
+                img.data[q + 2] = 127;
+                img.data[q + 3] = 127;
+            } else {
+                var c = colorscale(z);
+                img.data[q + 0] = 255 * c.r;
+                img.data[q + 1] = 255 * c.g;
+                img.data[q + 2] = 255 * c.b;
+                img.data[q + 3] = 255 * c.a;
+            }
         }
     }
 
