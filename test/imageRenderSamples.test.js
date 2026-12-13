@@ -32,13 +32,12 @@
 // present - the rendered grid isn't blank, uniform, or entirely masked -
 // and saves an actual image to look at.
 //
-// Full-resolution canvases range from under 50 KB (GLWU, mostly masked
-// open ocean) to several MB (HRDPA/HRRR, full of fine real texture) once
-// PNG-encoded - too large to commit 21 of as reference images. Each
-// render is still produced and checked at full native resolution; only
-// the committed reference PNG is downscaled (longest side capped at 200
-// px, aspect ratio preserved) purely to keep this repository's own size
-// reasonable - this has no effect on what's decoded or asserted.
+// Each reference PNG is saved at full native resolution - exactly the
+// pixels basicPlotRender produced, one per grid point, no downscaling -
+// so what's committed is what was actually decoded and checked. Sizes
+// range from under 50 KB (GLWU, mostly masked open ocean) to several MB
+// (HRDPA/HRDPS, full of fine real texture); about 26 MB for all 21
+// together.
 
 var test = require("node:test");
 var assert = require("node:assert/strict");
@@ -51,8 +50,6 @@ var jpeg2000Decoder = require("../jpeg2000decoder.js");
 var pngjsDecoder = require("../test-support/pngjsDecoder.js");
 
 var noopCall = { before: function () {}, after: function () {} };
-
-var MAX_SAVED_DIMENSION = 200;
 
 var DOMAINS = [
     { domain: "GDPS", decoder: "jpeg2000" },
@@ -92,20 +89,12 @@ function parseSample (row) {
     return g;
 }
 
-// Saves a copy of `full` scaled down so neither dimension exceeds
-// MAX_SAVED_DIMENSION, preserving aspect ratio - see this file's own
-// header comment for why (repository size, not correctness).
-function saveDownscaledRender (full, name) {
-    var scale = Math.min(1, MAX_SAVED_DIMENSION / Math.max(full.width, full.height));
-    var w = Math.max(1, Math.round(full.width * scale));
-    var h = Math.max(1, Math.round(full.height * scale));
-
-    var small = createCanvas(w, h);
-    small.getContext("2d").drawImage(full, 0, 0, full.width, full.height, 0, 0, w, h);
-
+// Saves `full` (the exact canvas basicPlotRender produced) as-is, at
+// its own native resolution - see this file's own header comment.
+function saveRender (full, name) {
     fs.writeFileSync(
         path.join(__dirname, "resources", "grib2_samples_renders", name + ".render.png"),
-        small.toBuffer("image/png", { compressionLevel: 9 })
+        full.toBuffer("image/png", { compressionLevel: 9 })
     );
 }
 
@@ -151,6 +140,6 @@ DOMAINS.forEach(function (row) {
         }
         assert.ok(sawDifferentPixel, row.domain + ": rendered image must not be a single uniform color");
 
-        saveDownscaledRender(canvas, row.domain);
+        saveRender(canvas, row.domain);
     });
 });
