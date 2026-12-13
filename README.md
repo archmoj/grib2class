@@ -161,6 +161,10 @@ runs the unit test suite (`test/*.test.js`) with Node's own built-in
 test runner (`node --test` - no external test framework dependency).
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs this same
 command (plus `npm run lint`) on every push and pull request.
+[`.github/workflows/image-tests.yml`](.github/workflows/image-tests.yml)
+runs the same suite again and uploads the 21 real-sample renders from
+`test/imageRenderSamples.test.js` as a downloadable `grib2_samples-renders`
+artifact on the run's own Summary page.
 
 - `test/numericDecodeHelpers.test.js` covers the small byte/bit-level
   decode helpers (`uNumX2`/`sNumX2`/`uNumX4`/... - the same functions,

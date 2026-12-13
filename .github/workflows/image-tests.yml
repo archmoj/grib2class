@@ -1,0 +1,48 @@
+name: Image tests
+
+on:
+  push:
+    branches: '**'
+  pull_request:
+    branches: '**'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install
+
+      # Runs the full suite, not just imageRenderSamples.test.js: the
+      # rendered images this workflow uploads are only worth looking at
+      # if the decoder itself is known-good, so this is a real gate, not
+      # just a way to produce the artifact below.
+      - name: Run tests
+        run: npm test
+
+      # test/imageRenderSamples.test.js (see its own header comment)
+      # renders all 21 real sample domains in test/grib2_samples/ and
+      # writes a downscaled reference PNG per domain into this folder -
+      # the "Run tests" step above already generated these as a side
+      # effect; this just surfaces them as a downloadable artifact on
+      # the run's own Summary page, same convention as
+      # solarchvision_bim's own image-tests.yml.
+      - name: Upload rendered sample images
+        uses: actions/upload-artifact@v4
+        with:
+          name: grib2_samples-renders
+          path: test/resources/grib2_samples_renders
+          if-no-files-found: error
+          retention-days: 30
