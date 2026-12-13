@@ -2134,23 +2134,93 @@ module.exports = function /* class */ GRIB2CLASS (options) {
     };
 
     this.getIxIy = function (lon, lat) {
-        if (this.gridTypeOfProjection === 0) { // Latitude/longitude
+        // This used to read `this.gridTypeOfProjection`, a field this
+        // class never sets anywhere (only `this.TypeOfProjection` is -
+        // see the Section 3 parse above and getLonLat just above this
+        // method, which already reads the right field). That meant every
+        // one of the four branches below was dead code and getIxIy
+        // always fell through to [undefined, undefined], for every grid,
+        // regardless of projection. Separately, the Polar Stereographic
+        // branch (type 20) called `_fromLambertConformal` instead of the
+        // already-implemented `_fromPolarStereographic` just above it -
+        // so even with the field name fixed, type 20 would have computed
+        // the wrong indices. Both are fixed here.
+        if (this.TypeOfProjection === 0) { // Latitude/longitude
             return this._fromLongitudeLatitude(lon, lat);
         }
 
-        if (this.gridTypeOfProjection === 1) { // Rotated latitude/longitude
+        if (this.TypeOfProjection === 1) { // Rotated latitude/longitude
             return this._fromRotatedLongitudeLatitude(lon, lat);
         }
 
-        if (this.gridTypeOfProjection === 20) { // Polar Stereographic Projection
-            return this._fromLambertConformal(lon, lat);
+        if (this.TypeOfProjection === 20) { // Polar Stereographic Projection
+            return this._fromPolarStereographic(lon, lat);
         }
 
-        if (this.gridTypeOfProjection === 30) { // Lambert Conformal Projection
+        if (this.TypeOfProjection === 30) { // Lambert Conformal Projection
             return this._fromLambertConformal(lon, lat);
         }
 
         return [undefined, undefined];
+    };
+
+    // Looks up the decoded value at a lon/lat, going through getIxIy to
+    // reach fractional grid indices and then either rounding to the
+    // nearest grid vertex or bilinearly interpolating the 4 vertices
+    // surrounding the point - the two standard ways to turn a
+    // (generally non-integer) grid-index position into a single value.
+    //
+    // options:
+    //   member - which entry of DataValues to read (default 0, the only
+    //            member on a non-ensemble grid).
+    //   method - "bilinear" (default) or "nearest".
+    //
+    // Returns undefined when: the projection isn't one getIxIy supports,
+    // the point falls outside the grid, DataValues hasn't been decoded
+    // yet, or the only value(s) available are masked/undefined (e.g. a
+    // land/sea bitmap boundary) - bilinear does not interpolate across
+    // such a boundary, same policy grib2_solarchvision's own station
+    // export uses (see buildInterpolatedSampleXML there).
+    this.getValue = function (lon, lat, options) {
+        options = options || {};
+        var member = (options.member === undefined) ? 0 : options.member;
+        var method = options.method || "bilinear";
+
+        if (!this.DataValues || !this.DataValues[member]) return undefined;
+
+        var values = this.DataValues[member];
+        var ixiy = this.getIxIy(lon, lat);
+        var fx = ixiy[0];
+        var fy = ixiy[1];
+        if (fx === undefined || fy === undefined || isNaN(fx) || isNaN(fy)) return undefined;
+
+        if (method === "nearest") {
+            var ix = Math.round(fx);
+            var iy = Math.round(fy);
+            if (ix < 0 || ix >= this.Nx || iy < 0 || iy >= this.Ny) return undefined;
+            var v = values[iy * this.Nx + ix];
+            return isNaN(v) ? undefined : v;
+        }
+
+        var ix0 = Math.floor(fx);
+        var iy0 = Math.floor(fy);
+        var ix1 = ix0 + 1;
+        var iy1 = iy0 + 1;
+        if (ix0 < 0 || ix1 >= this.Nx || iy0 < 0 || iy1 >= this.Ny) return undefined;
+
+        var fracX = fx - ix0;
+        var fracY = fy - iy0;
+
+        var v00 = values[iy0 * this.Nx + ix0];
+        var v10 = values[iy0 * this.Nx + ix1];
+        var v01 = values[iy1 * this.Nx + ix0];
+        var v11 = values[iy1 * this.Nx + ix1];
+        if (isNaN(v00) || isNaN(v10) || isNaN(v01) || isNaN(v11)) return undefined;
+
+        return v00 * (1 - fracX) * (1 - fracY) +
+            v10 * fracX * (1 - fracY) +
+            v01 * (1 - fracX) * fracY +
+            v11 * fracX * fracY;
     };
 };
 

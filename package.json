@@ -11,7 +11,8 @@
     "license.md",
     "ACKNOWLEDGEMENTS.md",
     "jpeg2000decoder.js",
-    "vendor/jpeg2000/jpx.js"
+    "vendor/jpeg2000/jpx.js",
+    "ringSamples.js"
   ],
   "scripts": {
     "test": "node --test",
