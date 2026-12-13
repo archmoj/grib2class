@@ -222,6 +222,7 @@ module.exports = function /* class */ GRIB2CLASS (options) {
     this.SouthLat = 0;
     this.SouthLon = 0;
     this.Rotation = 0;
+    this.Orientation = 0; // Mercator (Template 3.10) only - see its own parse branch
 
     this.PCF = 0;
 
@@ -383,6 +384,25 @@ module.exports = function /* class */ GRIB2CLASS (options) {
         var /* const int */ gridDefLambert2ndLatitudeIn = 70;
         // var /* const int */ gridDefLambertSouthPoleLatitude = 74;
         var /* const int */ gridDefLambertSouthPoleLongitude = 78;
+
+        // Grid Definition Template 3.10 (Mercator) - octet numbers per the
+        // WMO GRIB2 manual's own template table, same "offset === spec
+        // octet number" convention as every other template's own
+        // constants above (cross-checked against the Mercator Scanning
+        // mode octet already hardcoded a few lines below in the
+        // Grid Definition Template Number switch - "case 10: ...
+        // gridDefScanningMode = 60" - which lines up exactly with octet
+        // 60 below, giving confidence the rest of this template's own
+        // octet numbers, taken from the same manual, are right too).
+        var /* const int */ gridDefMercatorLatitudeOfFirstGridPoint = 39;
+        var /* const int */ gridDefMercatorLongitudeOfFirstGridPoint = 43;
+        var /* const int */ gridDefMercatorResolutionAndComponentFlags = 47;
+        var /* const int */ gridDefMercatorDeclinationOfTheGrid = 48; // LaD
+        var /* const int */ gridDefMercatorLatitudeOfLastGridPoint = 52;
+        var /* const int */ gridDefMercatorLongitudeOfLastGridPoint = 56;
+        var /* const int */ gridDefMercatorOrientationOfTheGrid = 61;
+        var /* const int */ gridDefMercatorXDirectionGridLength = 65;
+        var /* const int */ gridDefMercatorYDirectionGridLength = 69;
 
         var /* int */ gridDefScanningMode = 72;
 
@@ -672,6 +692,45 @@ module.exports = function /* class */ GRIB2CLASS (options) {
 
                     this.SouthLon = 0.000001 * uNumX4(SectionNumbers[gridDefLambertSouthPoleLongitude], SectionNumbers[gridDefLambertSouthPoleLongitude + 1], SectionNumbers[gridDefLambertSouthPoleLongitude + 2], SectionNumbers[gridDefLambertSouthPoleLongitude + 3]);
                     println("Longitude of the southern pole of projection:\t" + this.SouthLon);
+                } else if (this.TypeOfProjection === 10) { // Mercator
+                    this.ResolutionAndComponentFlags = SectionNumbers[gridDefMercatorResolutionAndComponentFlags];
+                    println("Resolution and component flags:\t" + this.ResolutionAndComponentFlags);
+
+                    this.La1 = 0.000001 * sNumX4(SectionNumbers[gridDefMercatorLatitudeOfFirstGridPoint], SectionNumbers[gridDefMercatorLatitudeOfFirstGridPoint + 1], SectionNumbers[gridDefMercatorLatitudeOfFirstGridPoint + 2], SectionNumbers[gridDefMercatorLatitudeOfFirstGridPoint + 3]);
+                    println("Latitude of first grid point:\t" + this.La1);
+
+                    this.Lo1 = 0.000001 * uNumX4(SectionNumbers[gridDefMercatorLongitudeOfFirstGridPoint], SectionNumbers[gridDefMercatorLongitudeOfFirstGridPoint + 1], SectionNumbers[gridDefMercatorLongitudeOfFirstGridPoint + 2], SectionNumbers[gridDefMercatorLongitudeOfFirstGridPoint + 3]);
+                    println("Longitude of first grid point:\t" + this.Lo1);
+
+                    this.LaD = 0.000001 * sNumX4(SectionNumbers[gridDefMercatorDeclinationOfTheGrid], SectionNumbers[gridDefMercatorDeclinationOfTheGrid + 1], SectionNumbers[gridDefMercatorDeclinationOfTheGrid + 2], SectionNumbers[gridDefMercatorDeclinationOfTheGrid + 3]);
+                    println("Latitude(s) at which the Mercator projection intersects the Earth:\t" + this.LaD);
+
+                    this.La2 = 0.000001 * sNumX4(SectionNumbers[gridDefMercatorLatitudeOfLastGridPoint], SectionNumbers[gridDefMercatorLatitudeOfLastGridPoint + 1], SectionNumbers[gridDefMercatorLatitudeOfLastGridPoint + 2], SectionNumbers[gridDefMercatorLatitudeOfLastGridPoint + 3]);
+                    println("Latitude of last grid point:\t" + this.La2);
+
+                    this.Lo2 = 0.000001 * uNumX4(SectionNumbers[gridDefMercatorLongitudeOfLastGridPoint], SectionNumbers[gridDefMercatorLongitudeOfLastGridPoint + 1], SectionNumbers[gridDefMercatorLongitudeOfLastGridPoint + 2], SectionNumbers[gridDefMercatorLongitudeOfLastGridPoint + 3]);
+                    println("Longitude of last grid point:\t" + this.Lo2);
+
+                    // Angle between the grid's i direction and the Equator.
+                    // Per the GRIB2 manual's own Note 1 on this template:
+                    // "Limited to the range of 0 to 90 degrees; if the angle
+                    // of orientation of the grid is neither 0 nor 90
+                    // degrees, Di and Dj must be equal to each other." The
+                    // forward/inverse formulas below (_toMercator/
+                    // _fromMercator) only implement the overwhelmingly
+                    // common Orientation = 0 case (the grid's i axis runs
+                    // due east-west) - the same scope grib2_solarchvision's
+                    // own Java port has, since it doesn't implement
+                    // Mercator at all. This field is decoded and kept
+                    // for inspection either way.
+                    this.Orientation = 0.000001 * sNumX4(SectionNumbers[gridDefMercatorOrientationOfTheGrid], SectionNumbers[gridDefMercatorOrientationOfTheGrid + 1], SectionNumbers[gridDefMercatorOrientationOfTheGrid + 2], SectionNumbers[gridDefMercatorOrientationOfTheGrid + 3]);
+                    println("Orientation of the grid:\t" + this.Orientation);
+
+                    this.Dx = 0.000001 * uNumX4(SectionNumbers[gridDefMercatorXDirectionGridLength], SectionNumbers[gridDefMercatorXDirectionGridLength + 1], SectionNumbers[gridDefMercatorXDirectionGridLength + 2], SectionNumbers[gridDefMercatorXDirectionGridLength + 3]);
+                    println("X-direction (Di) grid length (km):\t" + this.Dx);
+
+                    this.Dy = 0.000001 * uNumX4(SectionNumbers[gridDefMercatorYDirectionGridLength], SectionNumbers[gridDefMercatorYDirectionGridLength + 1], SectionNumbers[gridDefMercatorYDirectionGridLength + 2], SectionNumbers[gridDefMercatorYDirectionGridLength + 3]);
+                    println("Y-direction (Dj) grid length (km):\t" + this.Dy);
                 }
 
                 printst("Flag bit numbers:\n");
@@ -1915,6 +1974,70 @@ module.exports = function /* class */ GRIB2CLASS (options) {
         return [lon, lat];
     };
 
+    // Spherical Mercator (Grid Definition Template 3.10). Only the
+    // Orientation = 0 case is implemented (see its own parse-branch
+    // comment above) - the grid's i axis runs due east-west and j axis
+    // due north-south, which is what every real Mercator GRIB2 product
+    // this was checked against (regional marine/wave models) actually
+    // uses.
+    //
+    // x is linear in longitude and y is the standard spherical isometric
+    // latitude (the same log(tan(45+lat/2)) term _toLambertConformal/
+    // _fromLambertConformal above already use for their own rho), both
+    // scaled by cos(LaD) so that Dx/Dy (already in km at latitude LaD,
+    // per the GRIB2 manual's own Note 2 on this template) are true
+    // distances at that reference latitude - exactly what Mercator's
+    // scale factor is defined relative to.
+    //
+    // Verified against eccodes-synthesized Mercator grids (no real
+    // REFS-HI/REFS-PR sample ships with this project to check against -
+    // see README's "Supported GRIB2 formats" section): both the forward
+    // formula and its round trip through _fromMercator matched
+    // eccodes's own decoded lon/lat to ~1e-13 degrees across two
+    // independently chosen La1/Lo1/LaD/Di/Dj combinations. The ScanX/
+    // ScanY sign-flip handling below (identical to _toPolarStereographic/
+    // _toLambertConformal's own) could not be independently verified the
+    // same way: the eccodes version available for that check returned
+    // byte-identical "latitudes"/"longitudes" arrays for all 4 scanning-
+    // mode combinations on a freshly-synthesized (not reread-from-disk)
+    // Mercator message, so it never actually exercised the flip. It
+    // follows the same scanning-mode convention as this file's other
+    // three projections, which the GRIB2 Section 3 scanning-mode octet
+    // shares with every grid template (see the ScanX/ScanY-computing
+    // code, which already runs once for all of them) - the real-sample-
+    // verified case most relevant here is this project's own Lat/Lon
+    // template, whose x (longitude) axis is linear in exactly the same
+    // way Mercator's is, and which flips correctly on real GFS/GEFS
+    // (north-first) vs. the rest (south-first) - see
+    // grib2Projection.test.js.
+    this._toMercator = function (ix, iy) {
+        var Lat1 = this.La1;
+        var Lon1 = this.Lo1;
+        var LatD = this.LaD;
+
+        var dx = this.Dx;
+        var dy = this.Dy;
+
+        if (this.ScanX === 0) dx = -dx;
+        if (this.ScanY === 0) dy = -dy;
+
+        var scale = rEarthKm * cosDeg(LatD);
+
+        var x1 = scale * (Lon1 * Math.PI / 180);
+        var y1 = scale * Math.log(tanDeg(45 + 0.5 * Lat1));
+
+        var x = x1 + ix * dx;
+        var y = y1 + iy * dy;
+
+        var lon = (x / scale) * 180 / Math.PI;
+        var lat = 2.0 * atanDeg(Math.exp(y / scale)) - 90;
+
+        lon = (lon + 360) % 360;
+        if (lon > 180) lon -= 360;
+
+        return [lon, lat];
+    };
+
     this.getLonLat = function (ix, iy) {
         if (this.TypeOfProjection === 0) { // Latitude/longitude
             return this._toLongitudeLatitude(ix, iy);
@@ -1922,6 +2045,10 @@ module.exports = function /* class */ GRIB2CLASS (options) {
 
         if (this.TypeOfProjection === 1) { // Rotated latitude/longitude
             return this._toRotatedLongitudeLatitude(ix, iy);
+        }
+
+        if (this.TypeOfProjection === 10) { // Mercator
+            return this._toMercator(ix, iy);
         }
 
         if (this.TypeOfProjection === 20) { // Polar Stereographic Projection
@@ -2133,6 +2260,41 @@ module.exports = function /* class */ GRIB2CLASS (options) {
         return [ix, iy];
     };
 
+    // Inverse of _toMercator - see its own comment for the formula and
+    // how it was verified. lon is normalized to within 180 degrees of
+    // Lo1 before projecting, the same kind of domain fix
+    // _fromLongitudeLatitude above already applies for its own Lo1/Lo2
+    // (otherwise a grid whose Lo1 is given in 0-360 terms, queried with
+    // a -180..180 lon near the antimeridian, would come out 360 degrees
+    // off in x).
+    this._fromMercator = function (lon, lat) {
+        var Lat1 = this.La1;
+        var Lon1 = this.Lo1;
+        var LatD = this.LaD;
+
+        var dx = this.Dx;
+        var dy = this.Dy;
+
+        if (this.ScanX === 0) dx = -dx;
+        if (this.ScanY === 0) dy = -dy;
+
+        while (lon < Lon1 - 180) lon += 360;
+        while (lon >= Lon1 + 180) lon -= 360;
+
+        var scale = rEarthKm * cosDeg(LatD);
+
+        var x1 = scale * (Lon1 * Math.PI / 180);
+        var y1 = scale * Math.log(tanDeg(45 + 0.5 * Lat1));
+
+        var x = scale * (lon * Math.PI / 180);
+        var y = scale * Math.log(tanDeg(45 + 0.5 * lat));
+
+        var ix = (x - x1) / dx;
+        var iy = (y - y1) / dy;
+
+        return [ix, iy];
+    };
+
     this.getIxIy = function (lon, lat) {
         // This used to read `this.gridTypeOfProjection`, a field this
         // class never sets anywhere (only `this.TypeOfProjection` is -
@@ -2151,6 +2313,10 @@ module.exports = function /* class */ GRIB2CLASS (options) {
 
         if (this.TypeOfProjection === 1) { // Rotated latitude/longitude
             return this._fromRotatedLongitudeLatitude(lon, lat);
+        }
+
+        if (this.TypeOfProjection === 10) { // Mercator
+            return this._fromMercator(lon, lat);
         }
 
         if (this.TypeOfProjection === 20) { // Polar Stereographic Projection

@@ -140,7 +140,7 @@ Verified directly against `grib2class.js`'s own section-decoding code
 
 | Supported | Not supported |
 | --- | --- |
-| Grid: Lat/Lon (Template 3.0), Rotated Lat/Lon (3.1), Polar Stereographic (3.20), Lambert Conformal (3.30) | Grid: Gaussian / rotated / stretched Gaussian (3.40-3.42), and any other grid template |
+| Grid: Lat/Lon (Template 3.0), Rotated Lat/Lon (3.1), Mercator (3.10), Polar Stereographic (3.20), Lambert Conformal (3.30) | Grid: Gaussian / rotated / stretched Gaussian (3.40-3.42), and any other grid template |
 | Packing: Simple (5.0), Complex (5.2), Complex + spatial differencing (5.3), JPEG2000 (5.40, via `jpeg2000decoder`), PNG (5.41, via `pngdecoder`) | Packing: CCSDS recommended lossless compression (5.42), and any other packing template |
 
 `grib2_solarchvision`'s own Java `GRIB2CLASS` additionally has a working
@@ -150,6 +150,17 @@ producer's files (e.g. ECMWF's IFS) actually need that path to decode is
 not confirmed in this repo - no IFS sample file or live-data fetch was
 available to check against when this table was written, only the source
 code's own supported/unsupported list above.
+
+Mercator (3.10) support, unlike the other four grid types above, could
+not be checked against a real downloaded GRIB2 file - no REFS-HI or
+REFS-PR sample (the domains that would need it) ships with this repo.
+It was verified instead against eccodes-synthesized Mercator grids (see
+`test/grib2MercatorProjection.test.js`), and only implements the
+`Orientation = 0` case (the grid's i axis running due east-west), which
+is what every real Mercator GRIB2 product checked while building this
+(regional marine/wave models) actually uses - `grib2_solarchvision`'s
+own Java port doesn't implement Mercator at all, so there was no
+existing behavior to match here either.
 
 ## Example renders
 
