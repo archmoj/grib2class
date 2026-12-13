@@ -151,6 +151,74 @@ not confirmed in this repo - no IFS sample file or live-data fetch was
 available to check against when this table was written, only the source
 code's own supported/unsupported list above.
 
+## Example renders
+
+Real output from `test/imageRenderSamples.test.js` (see "Testing"
+below) - each domain's own real sample file in `test/grib2_samples/`,
+decoded with this library and plotted with `test-support/basicPlotRender.js`'s
+small red/white/blue colorscale, one pixel per grid point, at full
+native resolution. Click a thumbnail for the full-size original.
+
+### Global models
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GDPS.render.png" width="260"></a><br><sub>GDPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GDWPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GDWPS.render.png" width="260"></a><br><sub>GDWPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GEFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GEFS.render.png" width="260"></a><br><sub>GEFS</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GEPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GEPS.render.png" width="260"></a><br><sub>GEPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GFS.render.png" width="260"></a><br><sub>GFS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GLWU.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/GLWU.render.png" width="260"></a><br><sub>GLWU</sub></td>
+</tr>
+</table>
+
+### CMC regional models
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/HRDPA.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/HRDPA.render.png" width="260"></a><br><sub>HRDPA</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/HRDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/HRDPS.render.png" width="260"></a><br><sub>HRDPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RDPA.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RDPA.render.png" width="260"></a><br><sub>RDPA</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RDPS.render.png" width="260"></a><br><sub>RDPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RDWPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RDWPS.render.png" width="260"></a><br><sub>RDWPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/REPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/REPS.render.png" width="260"></a><br><sub>REPS</sub></td>
+</tr>
+</table>
+
+### NOAA/NCEP regional models
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/HRRR.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/HRRR.render.png" width="260"></a><br><sub>HRRR</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RAP.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RAP.render.png" width="260"></a><br><sub>RAP</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/REFS-AK.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/REFS-AK.render.png" width="260"></a><br><sub>REFS-AK</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/REFS-CONUS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/REFS-CONUS.render.png" width="260"></a><br><sub>REFS-CONUS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RRFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/RRFS.render.png" width="260"></a><br><sub>RRFS</sub></td>
+<td></td>
+</tr>
+</table>
+
+### Great Lakes wave models
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Erie.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Erie.render.png" width="260"></a><br><sub>Lake Erie</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Huron-Michigan.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Huron-Michigan.render.png" width="260"></a><br><sub>Lake Huron-Michigan</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Ontario.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Ontario.render.png" width="260"></a><br><sub>Lake Ontario</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Superior.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/resources/grib2_samples_renders/Lake-Superior.render.png" width="260"></a><br><sub>Lake Superior</sub></td>
+<td></td>
+<td></td>
+</tr>
+</table>
+
 ## Testing
 
 ```sh
