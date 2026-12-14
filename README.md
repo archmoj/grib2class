@@ -194,7 +194,7 @@ one also doubles as a pixel-perfect regression baseline - see
 </tr>
 <tr>
 <td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GFS.render.png" width="390"></a><br><sub>GFS</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GLWU.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GLWU.render.png" width="390"></a><br><sub>GLWU</sub></td>
+<td></td>
 </tr>
 </table>
 
