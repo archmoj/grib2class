@@ -26,18 +26,17 @@ function colorscale (ratio) { // 0 to 1
     };
 }
 
-// grid is a decoded grib2class instance (Nx, Ny, DataValues, getLonLat -
-// see README.md's "Browser usage" section); canvas is a page <canvas>
-// element. Draws grid point i to pixel i in the grid's own row-major
-// order, one real pixel per grid point - the canvas is then scaled up
-// for display via CSS (image-rendering: pixelated), not by rendering at
-// a larger resolution, so what's on screen is still exactly what was
-// decoded.
-function renderGridToCanvas (grid, canvas) {
+// grid is a decoded grib2class instance (Nx, Ny, DataValues - see
+// README.md's "Browser usage" section). Returns one 0..1 ratio per grid
+// point (same index order as DataValues itself), shared by both
+// renderers below so a grid with millions of points only gets this pass
+// done once. Exactly test-support/basicPlotRender.js's own normalization
+// (see that file's header comment): each ensemble member is normalized
+// by its own min/max first, then averaged, so members are comparable
+// before combining.
+function computeRatios (grid) {
     var i, v;
-    var nx = grid.Nx;
-    var ny = grid.Ny;
-    var nPoints = nx * ny;
+    var nPoints = grid.Nx * grid.Ny;
     var nMembers = grid.DataValues.length;
 
     var ratios = [];
@@ -62,6 +61,19 @@ function renderGridToCanvas (grid, canvas) {
             ratios[i] += (v - min) / (max - min) / nMembers;
         }
     }
+
+    return ratios;
+}
+
+// canvas is a page <canvas> element; ratios is computeRatios(grid)'s
+// output. Draws grid point i to pixel i in the grid's own row-major
+// order, one real pixel per grid point - the canvas is then scaled up
+// for display via CSS (image-rendering: pixelated), not by rendering at
+// a larger resolution, so what's on screen is still exactly what was
+// decoded.
+function renderGridToCanvas (grid, ratios, canvas) {
+    var nx = grid.Nx;
+    var ny = grid.Ny;
 
     canvas.width = nx;
     canvas.height = ny;
@@ -96,6 +108,121 @@ function renderGridToCanvas (grid, canvas) {
     ctx.putImageData(img, 0, 0);
 }
 
+// Second view of the same data: an orthographic ("the Earth seen from
+// space") projection, centered on the grid's own middle point, drawn
+// with plain 2D canvas math - no WebGL/three.js, no map library. This
+// is deliberately an illustration, not a georeferenced product: a
+// regional domain (RAP, HRRR, a Lake) only fills in a small patch of
+// the disc; a global domain (GFS, GDPS, ...) fills most of the visible
+// hemisphere. Points on the far side of the sphere are simply not
+// plotted, same idea as a real globe only showing one side at a time.
+//
+// Source grid points are splatted onto the destination canvas (forward
+// projection, point by point) rather than the destination canvas
+// sampling the source grid (inverse projection, pixel by pixel):
+// inverse projection would need to invert getLonLat's own interpolation
+// for whatever projection the grid uses, which varies by domain, while
+// every grid already answers getLonLat(ix, iy) directly - so forward
+// projection is the one approach that works unchanged for all of them.
+// Each point is drawn as a small block, not a single pixel, so a
+// coarse/regional grid still reads as a filled patch rather than
+// scattered dots once projected onto a canvas much larger than the
+// grid's own point count.
+function renderGridToGlobeCanvas (grid, ratios, canvas) {
+    var size = canvas.width; // caller sets a fixed square size
+    var cx = size / 2;
+    var cy = size / 2;
+    var radius = size / 2 - 2;
+    var pointSize = 2; // half-width of each splatted block, in pixels
+
+    var ctx = canvas.getContext("2d");
+    var img = ctx.createImageData(size, size);
+
+    // Ocean/background fill: opaque light blue inside the disc (so a
+    // domain with gaps or no data still reads as a sphere), fully
+    // transparent outside it (so the disc shows as a circle on the
+    // page, not a square).
+    var oceanR = 208, oceanG = 227, oceanB = 243;
+    for (var py = 0; py < size; py++) {
+        for (var px = 0; px < size; px++) {
+            var q0 = 4 * (py * size + px);
+            var inside = (px - cx) * (px - cx) + (py - cy) * (py - cy) <= radius * radius;
+            img.data[q0 + 0] = oceanR;
+            img.data[q0 + 1] = oceanG;
+            img.data[q0 + 2] = oceanB;
+            img.data[q0 + 3] = inside ? 255 : 0;
+        }
+    }
+
+    var nx = grid.Nx;
+    var ny = grid.Ny;
+    var midLonLat = grid.getLonLat(Math.floor((nx - 1) / 2), Math.floor((ny - 1) / 2));
+    var lon0 = midLonLat[0] * Math.PI / 180;
+    var lat0 = midLonLat[1] * Math.PI / 180;
+    var sinLat0 = Math.sin(lat0);
+    var cosLat0 = Math.cos(lat0);
+
+    function plotBlock (sx, sy, r, g, b, a) {
+        var x0 = Math.max(0, Math.round(sx) - pointSize);
+        var x1 = Math.min(size - 1, Math.round(sx) + pointSize);
+        var y0 = Math.max(0, Math.round(sy) - pointSize);
+        var y1 = Math.min(size - 1, Math.round(sy) + pointSize);
+        for (var y = y0; y <= y1; y++) {
+            for (var x = x0; x <= x1; x++) {
+                var q = 4 * (y * size + x);
+                // Alpha-blend the data color over whatever is already
+                // there (ocean fill, or an earlier point's color), so
+                // colorscale's own partial alpha near the middle of the
+                // range still shows the ocean/previous color through it
+                // instead of just overwriting with a half-transparent
+                // value (putImageData itself never blends).
+                img.data[q + 0] = r * a + img.data[q + 0] * (1 - a);
+                img.data[q + 1] = g * a + img.data[q + 1] * (1 - a);
+                img.data[q + 2] = b * a + img.data[q + 2] * (1 - a);
+                img.data[q + 3] = 255;
+            }
+        }
+    }
+
+    // The destination disc only has on the order of pi*radius^2 pixels
+    // (~250000 at this canvas size) - visiting every one of a multi-
+    // million-point global grid (GDPS, HRDPS, RDWPS, ... are all over
+    // 2.8 million points) just to re-stamp the same handful of
+    // destination pixels repeatedly is pure waste, and was the
+    // dominant cost of this function before this stride was added.
+    // Capping the total points visited to a fixed budget, regardless
+    // of source resolution, keeps every domain's cost similar; the
+    // block-stamping above (pointSize) keeps coverage solid even at
+    // the resulting stride. Small/regional grids are already under the
+    // budget, so stride stays 1 and nothing changes for them.
+    var targetVisitBudget = 200000;
+    var stride = Math.max(1, Math.ceil(Math.sqrt((nx * ny) / targetVisitBudget)));
+
+    for (var iy = 0; iy < ny; iy += stride) {
+        for (var ix = 0; ix < nx; ix += stride) {
+            var i = iy * nx + ix;
+            var z = ratios[i];
+            if (z === undefined) continue; // NaN source value - leave as ocean, not a gray marker
+
+            var lonLat = grid.getLonLat(ix, iy);
+            var lon = lonLat[0] * Math.PI / 180;
+            var lat = lonLat[1] * Math.PI / 180;
+            var dLon = lon - lon0;
+
+            var cosc = sinLat0 * Math.sin(lat) + cosLat0 * Math.cos(lat) * Math.cos(dLon);
+            if (cosc < 0) continue; // far side of the sphere - not visible from here
+
+            var x = radius * Math.cos(lat) * Math.sin(dLon);
+            var y = radius * (cosLat0 * Math.sin(lat) - sinLat0 * Math.cos(lat) * Math.cos(dLon));
+
+            var c = colorscale(z);
+            plotBlock(cx + x, cy - y, 255 * c.r, 255 * c.g, 255 * c.b, c.a);
+        }
+    }
+
+    ctx.putImageData(img, 0, 0);
+}
+
 // Everything below is page wiring, not decoder logic: load bytes (either
 // a bundled sample under samples/, fetched relative to this page, or a
 // user-picked file via <input type="file">), decode with grib2class the
@@ -104,10 +231,17 @@ function renderGridToCanvas (grid, canvas) {
 // isn't the only thing on the page.
 (function () {
     var canvas = document.getElementById("plot");
+    var globeCanvas = document.getElementById("globe");
     var info = document.getElementById("info");
     var errorBox = document.getElementById("error");
     var sampleSelect = document.getElementById("sampleSelect");
     var fileInput = document.getElementById("fileInput");
+
+    // Fixed square resolution, independent of the grid's own size -
+    // this is a projection, not a 1:1 raster of the source like the
+    // flat canvas above.
+    globeCanvas.width = 600;
+    globeCanvas.height = 600;
 
     function showError (message) {
         errorBox.textContent = message;
@@ -126,7 +260,9 @@ function renderGridToCanvas (grid, canvas) {
             });
             grid.parse(new Uint8Array(bytes));
 
-            renderGridToCanvas(grid, canvas);
+            var ratios = computeRatios(grid);
+            renderGridToCanvas(grid, ratios, canvas);
+            renderGridToGlobeCanvas(grid, ratios, globeCanvas);
 
             var corner0 = grid.getLonLat(0, 0);
             var cornerN = grid.getLonLat(grid.Nx - 1, grid.Ny - 1);

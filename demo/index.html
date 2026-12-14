@@ -28,16 +28,35 @@
         flex-wrap: wrap;
         margin: 1rem 0;
     }
+    .plots {
+        display: flex;
+        gap: 1rem;
+        flex-wrap: wrap;
+        align-items: flex-start;
+    }
+    .plot-col {
+        flex: 1 1 500px;
+        min-width: 280px;
+    }
+    .plot-col h2 {
+        font-size: 0.95rem;
+        font-weight: 600;
+        margin: 0 0 0.35rem;
+        color: #444;
+    }
     canvas {
         display: block;
         width: 100%;
-        max-width: 1280px;
+        max-width: 600px;
         height: auto;
         background: #fff;
         border: 1px solid #ccc;
-        /* Internal resolution is one pixel per grid point (set in
-           render.js) - this keeps those pixels sharp on upscale instead
-           of blurring them together. */
+    }
+    /* #plot is one real pixel per grid point (set in render.js) - this
+       keeps those pixels sharp on upscale instead of blurring them
+       together. #globe is a fixed-resolution projection, not a 1:1
+       raster of the source grid, so it's left to scale smoothly. */
+    #plot {
         image-rendering: pixelated;
     }
     #info {
@@ -96,14 +115,28 @@
     </label>
 </div>
 
-<canvas id="plot"></canvas>
+<div class="plots">
+    <div class="plot-col">
+        <h2>Flat (grid-indexed)</h2>
+        <canvas id="plot"></canvas>
+    </div>
+    <div class="plot-col">
+        <h2>Globe (orthographic)</h2>
+        <canvas id="globe"></canvas>
+    </div>
+</div>
 <pre id="info"></pre>
 <p id="error" hidden></p>
 
 <p>
     Color is a red/white/blue diverging scale over each file's own
     min/max (not a shared physical scale across files); a mid-gray pixel
-    is a missing value. These are the same fixtures grib2class's own
+    in the flat view is a missing value (the globe view just leaves
+    those as open ocean). The globe view is centered on each domain's
+    own middle point and only plots the side of the sphere facing the
+    viewer - a regional domain (RAP, HRRR, a Lake) fills in a small
+    patch of it, a global domain (GFS, GDPS, GEFS, ...) fills most of
+    the visible hemisphere. These are the same fixtures grib2class's own
     test suite decodes, served as-is - a couple (REPS, HRDPS) are
     several megabytes, so give those a moment to fetch and decode. Two
     domains aren't offered here: HRDPA and RDPA are packed with PNG
