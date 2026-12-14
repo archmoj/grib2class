@@ -59,16 +59,8 @@ function /* long */ uNumX8 (/* int */ m8, /* int */ m7, /* int */ m6, /* int */ 
     return Number(big);
 }
 
-function /* int */ png24BitValue (/* byte[] */ data, /* int */ pos) { // packs 3 bytes (PNG-decoded R,G,B, in that byte order) into one big-endian 24-bit sample, per Template 5.41: R is the most-significant byte, B the least-significant.
-    // NOTE: this used to read `(data[pos+2]<<16)|(data[pos+1]<<8)|data[pos]` (B high, R low), copied
-    // verbatim from grib2_solarchvision's App.java. That expression is only correct in App.java because
-    // Java's BufferedImage/TYPE_3BYTE_BGR raster stores each decoded pixel's bytes as B,G,R in memory -
-    // so there, data[pos]=B and data[pos+2]=R, and the "swapped-looking" expression actually computes
-    // (R<<16)|(G<<8)|B. Here, `data` holds genuine R,G,B order (as any standard PNG decoder, including
-    // pngjs via test-support/pngjsDecoder.js, naturally returns), so the same expression silently swapped
-    // the R and B channels. Confirmed against RDPA.grib2's real Section 7 PNG payload: the true pixel
-    // bytes at grid point (ix=379, iy=490) are R=0, G=0, B=6, which must decode to a raw sample of 6
-    // (0.0006 mm after scaling) - the old expression gave 393216 (39.32) instead.
+function /* int */ png24BitValue (/* byte[] */ data, /* int */ pos) { // packs 3 bytes (PNG-decoded R,G,B) into one big-endian 24-bit sample, per Template 5.41 - R most-significant, B least.
+    // (was B-high/R-low, copied from App.java without its BufferedImage/BGR raster context - see git history)
     return ((data[pos] & 0xFF) << 16) | ((data[pos + 1] & 0xFF) << 8) | (data[pos + 2] & 0xFF);
 }
 

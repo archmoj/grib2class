@@ -153,7 +153,9 @@ test(".parse(): PNG packing (Template 5.41) hands Section 7 to options.pngdecode
     // as the simple-packing test above.
     var decoded = g.DataValues[0];
     for (var i = 0; i < Npts; i++) {
-        var r = (i * 3 + 7) % 256, g2 = (i * 5 + 11) % 256, b = (i * 2 + 13) % 256;
+        var r = (i * 3 + 7) % 256;
+        var g2 = (i * 5 + 11) % 256;
+        var b = (i * 2 + 13) % 256;
         var expected = r * 65536 + g2 * 256 + b;
         assert.equal(decoded[i], expected, "mismatch at grid point " + i);
     }
@@ -183,7 +185,9 @@ test(".parse(): PNG packing (Template 5.41) - R and B channels are not swapped (
     var g = new grib2class({
         numMembers: 1,
         log: false,
-        pngdecoder: function () { return rgb; }
+        pngdecoder: function () {
+            return rgb;
+        }
     });
     g.parse(loadFixture("png-template41-synthetic-496pts.grib2"));
 
