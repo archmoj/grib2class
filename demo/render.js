@@ -336,11 +336,9 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, size) {
     var errorBox = document.getElementById("error");
     var sampleSelect = document.getElementById("sampleSelect");
     var fileInput = document.getElementById("fileInput");
-    var aaToggle = document.getElementById("aaToggle");
 
-    // The currently-decoded grid, cached so toggling "High-quality
-    // globe" can redraw the globe alone (no re-fetch/re-decode) and a
-    // window resize can redraw it at the new size.
+    // The currently-decoded grid, cached so a window resize can redraw
+    // the globe alone (no re-fetch/re-decode) at the new size.
     var currentGrid = null;
     var currentRatios = null;
 
@@ -362,25 +360,25 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, size) {
     // Backing-store resolution is tied directly to the current display
     // size (not a fixed constant) so the supersample ratio stays the
     // same regardless of how big #plot - and so #globe - happens to be
-    // for the current domain. aaToggle off (the default - this used to
-    // always be on, but doubling the pixels the per-point splat loop in
-    // renderGridToGlobeCanvas has to touch is real, visible extra time
-    // on the larger global domains) means 1x: the backing store exactly
-    // matches the display size, no supersampling, fastest. Checking it
-    // trades that speed for smoother edges on the next redraw.
+    // for the current domain. This was briefly a user-facing toggle
+    // (1x, the fastest option, vs. 2x supersampled for smoother edges);
+    // measuring both across every bundled domain showed the gap between
+    // them was small (resolution isn't the dominant cost here - the
+    // per-source-point visit loop in renderGridToGlobeCanvas, capped by
+    // its own fixed budget regardless of resolution, is), so 2x is worth
+    // keeping always rather than asking anyone to choose.
+    var GLOBE_SUPERSAMPLE = 2;
+
     function renderGlobe () {
         if (!currentGrid) return;
         var displaySize = syncGlobeDisplaySize();
         if (displaySize <= 0) return;
 
-        var scale = aaToggle.checked ? 2 : 1;
-        var backingSize = Math.round(displaySize * scale);
+        var backingSize = Math.round(displaySize * GLOBE_SUPERSAMPLE);
         globeCanvas.width = backingSize;
         globeCanvas.height = backingSize;
         renderGridToGlobeCanvas(currentGrid, currentRatios, globeCanvas);
     }
-
-    aaToggle.addEventListener("change", renderGlobe);
 
     // Re-syncs and redraws on every domain switch (different grids have
     // different native sizes, so #plot's height changes) and on window

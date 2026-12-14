@@ -125,10 +125,6 @@
         or upload your own:
         <input type="file" id="fileInput" accept=".grib2">
     </label>
-    <label>
-        <input type="checkbox" id="aaToggle">
-        High-quality globe (slower)
-    </label>
 </div>
 
 <div class="plots">
@@ -153,12 +149,9 @@
     viewer, with a 30-degree latitude/longitude grid for reference - a
     regional domain (RAP, HRRR, a Lake) fills in a small patch of it, a
     global domain (GFS, GDPS, GEFS, ...) fills most of the visible
-    hemisphere. By default the globe renders at the same resolution it's
-    displayed at; "High-quality globe" renders at 2x that and lets the
-    browser downscale it, smoothing the hard pixel edges at some real
-    cost to how fast it redraws - off unless you turn it on, since most
-    domains don't need it to look right. These are the same fixtures
-    grib2class's own
+    hemisphere. The globe renders at 2x the resolution it's displayed
+    at and lets the browser downscale it, smoothing the hard pixel edges
+    from its data points. These are the same fixtures grib2class's own
     test suite decodes, served as-is - a couple (REPS, HRDPS) are
     several megabytes, so give those a moment to fetch and decode. Two
     domains aren't offered here: HRDPA and RDPA are packed with PNG
