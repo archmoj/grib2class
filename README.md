@@ -104,7 +104,13 @@ a browser-bundle change locally.
 Every CI run also builds this and uploads it as a downloadable artifact
 (`grib2class-browser-bundle`, see the "Node.js CI" workflow's Summary
 page) - a way to QA the actual bundle from any branch or PR before a
-release, without a local clone/build or a real `npm publish`.
+release, without a local clone/build or a real `npm publish`. CI then
+downloads that same artifact and runs
+[`test-support/smokeCheckBundle.js`](test-support/smokeCheckBundle.js)
+against it, to catch problems in the upload/download round trip itself
+(a wrong path, a corrupted zip) - [`test/browserBundle.test.js`](test/README.md)
+already covers the bundle's actual decoding correctness, more
+thoroughly, against its own in-memory build.
 
 ## Usage
 

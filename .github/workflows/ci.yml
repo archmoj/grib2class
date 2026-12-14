@@ -75,3 +75,22 @@ jobs:
           path: dist
           if-no-files-found: error
           retention-days: 14
+
+      # Downloads the artifact just uploaded above - a separate directory,
+      # so this can't accidentally read back the local dist/ build output
+      # instead of the real round-tripped file - and smoke-checks it with
+      # test-support/smokeCheckBundle.js. This is the one thing
+      # test/browserBundle.test.js's own in-memory esbuild build can't
+      # catch: a wrong upload-artifact path, a corrupted zip, or some
+      # other problem in the upload/download round trip itself, as
+      # opposed to grib2class.js's own logic (which browserBundle.test.js
+      # already covers more thoroughly, by decoding a real GRIB2 file and
+      # comparing the result to the unbundled source).
+      - name: Download browser bundle (artifact round-trip check)
+        uses: actions/download-artifact@v4
+        with:
+          name: grib2class-browser-bundle
+          path: dist-artifact-check
+
+      - name: Smoke-check downloaded browser bundle
+        run: node test-support/smokeCheckBundle.js dist-artifact-check

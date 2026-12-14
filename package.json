@@ -25,6 +25,7 @@
     "build:browser": "esbuild grib2class.js --bundle --format=iife --global-name=grib2class --outfile=dist/grib2class.browser.js",
     "build:browser:min": "esbuild grib2class.js --bundle --minify --format=iife --global-name=grib2class --outfile=dist/grib2class.browser.min.js",
     "build": "npm run build:browser && npm run build:browser:min",
+    "smoke-check-bundle": "node test-support/smokeCheckBundle.js",
     "prepublishOnly": "npm run build"
   },
   "repository": {
