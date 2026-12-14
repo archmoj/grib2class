@@ -128,7 +128,50 @@ function renderGridToCanvas (grid, ratios, canvas) {
 // coarse/regional grid still reads as a filled patch rather than
 // scattered dots once projected onto a canvas much larger than the
 // grid's own point count.
-function renderGridToGlobeCanvas (grid, ratios, canvas) {
+// Projects one (lonDeg, latDeg) point to a screen position, or returns
+// null if it's facing away from the viewer. First centers on (lon0,
+// lat0) exactly like the plain orthographic projection this started as
+// (that alone gives a unit view-space vector (vx, vy, vz), vz being
+// depth toward the viewer); then applies two further view-space
+// rotations on top of that, in order: roll (about the Z axis - the
+// axis pointing at the viewer, so this spins the rendered circle in
+// its own plane) and pitch (about the X axis - the horizontal screen
+// axis, so this tilts the sphere toward or away from the viewer).
+// There is deliberately no yaw (Y axis, the vertical screen axis)
+// control here - that would just change which longitude faces the
+// viewer, which is already what lon0 (and so picking a different
+// sample) does; dragging the globe is meant to tilt/roll it, not spin
+// it to the far side.
+function projectToScreen (lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy) {
+    var lon = lonDeg * Math.PI / 180;
+    var lat = latDeg * Math.PI / 180;
+    var dLon = lon - lon0;
+    var cosLat = Math.cos(lat);
+
+    // Unit view-space vector, centered on (lon0, lat0), before any
+    // pitch/roll - vz is depth (this is exactly the old `cosc`, vx/vy
+    // are the old `x`/`y` divided by radius).
+    var vx = cosLat * Math.sin(dLon);
+    var vz = sinLat0 * Math.sin(lat) + cosLat0 * cosLat * Math.cos(dLon);
+    var vy = cosLat0 * Math.sin(lat) - sinLat0 * cosLat * Math.cos(dLon);
+
+    // Roll: rotate (vx, vy) in the screen plane; depth (vz) is
+    // untouched by a rotation about the axis pointing at the viewer.
+    var rx = vx * cosRoll - vy * sinRoll;
+    var ry = vx * sinRoll + vy * cosRoll;
+
+    // Pitch: rotate (ry, vz) - tilts the already-rolled point toward or
+    // away from the viewer; the horizontal screen axis (rx) is
+    // untouched by a rotation about it.
+    var py = ry * cosPitch - vz * sinPitch;
+    var pz = ry * sinPitch + vz * cosPitch;
+
+    if (pz < 0) return null; // facing away from the viewer after the full rotation
+
+    return [cx + radius * rx, cy - radius * py];
+}
+
+function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll) {
     // size is deliberately larger than this canvas's own CSS display
     // size (see the caller, which sets canvas.width/height well above
     // the on-page box the shared `canvas { max-width }` rule gives it) -
@@ -173,6 +216,10 @@ function renderGridToGlobeCanvas (grid, ratios, canvas) {
     var lat0 = midLonLat[1] * Math.PI / 180;
     var sinLat0 = Math.sin(lat0);
     var cosLat0 = Math.cos(lat0);
+    var cosRoll = Math.cos(roll);
+    var sinRoll = Math.sin(roll);
+    var cosPitch = Math.cos(pitch);
+    var sinPitch = Math.sin(pitch);
 
     function plotBlock (sx, sy, r, g, b, a) {
         var x0 = Math.max(0, Math.round(sx) - pointSize);
@@ -228,24 +275,17 @@ function renderGridToGlobeCanvas (grid, ratios, canvas) {
             if (z === undefined) continue; // NaN source value - leave as ocean, not a gray marker
 
             var lonLat = grid.getLonLat(ix, iy);
-            var lon = lonLat[0] * Math.PI / 180;
-            var lat = lonLat[1] * Math.PI / 180;
-            var dLon = lon - lon0;
-
-            var cosc = sinLat0 * Math.sin(lat) + cosLat0 * Math.cos(lat) * Math.cos(dLon);
-            if (cosc < 0) continue; // far side of the sphere - not visible from here
-
-            var x = radius * Math.cos(lat) * Math.sin(dLon);
-            var y = radius * (cosLat0 * Math.sin(lat) - sinLat0 * Math.cos(lat) * Math.cos(dLon));
+            var screen = projectToScreen(lonLat[0], lonLat[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+            if (screen === null) continue; // facing away from the viewer
 
             var c = colorscale(z);
-            plotBlock(cx + x, cy - y, 255 * c.r, 255 * c.g, 255 * c.b, c.a);
+            plotBlock(screen[0], screen[1], 255 * c.r, 255 * c.g, 255 * c.b, c.a);
         }
     }
 
     ctx.putImageData(img, 0, 0);
 
-    drawGraticule(ctx, cx, cy, radius, lon0, sinLat0, cosLat0, size);
+    drawGraticule(ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, size);
 }
 
 // Lines of constant latitude (parallels) and longitude (meridians),
@@ -257,21 +297,13 @@ function renderGridToGlobeCanvas (grid, ratios, canvas) {
 // loop above: a line crossing the horizon is split into separate
 // subpaths (moveTo wherever it re-enters visibility) rather than drawn
 // straight across the back of the sphere.
-function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, size) {
+function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, size) {
     ctx.save();
     ctx.strokeStyle = "rgba(0, 0, 0, 0.25)";
     ctx.lineWidth = Math.max(1, size / 600);
 
     function project (lonDeg, latDeg) {
-        var lon = lonDeg * Math.PI / 180;
-        var lat = latDeg * Math.PI / 180;
-        var dLon = lon - lon0;
-        var cosc = sinLat0 * Math.sin(lat) + cosLat0 * Math.cos(lat) * Math.cos(dLon);
-        if (cosc < 0) return null; // far side - not visible from here
-
-        var x = radius * Math.cos(lat) * Math.sin(dLon);
-        var y = radius * (cosLat0 * Math.sin(lat) - sinLat0 * Math.cos(lat) * Math.cos(dLon));
-        return [cx + x, cy - y];
+        return projectToScreen(lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
     }
 
     function drawLine (points) {
@@ -337,10 +369,18 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, size) {
     var sampleSelect = document.getElementById("sampleSelect");
     var fileInput = document.getElementById("fileInput");
 
-    // The currently-decoded grid, cached so a window resize can redraw
-    // the globe alone (no re-fetch/re-decode) at the new size.
+    // The currently-decoded grid, cached so a window resize - or a
+    // drag, see below - can redraw the globe alone (no re-fetch/re-
+    // decode) rather than needing the source file again.
     var currentGrid = null;
     var currentRatios = null;
+
+    // Current view orientation, in radians - persists across domain
+    // switches (dragging is a camera setting, not something tied to
+    // whatever happens to be loaded). See projectToScreen's own comment
+    // for why these are the only two rotation axes offered.
+    var pitch = 0;
+    var roll = 0;
 
     // #globe is square, #plot usually isn't (its own height follows the
     // grid's own size - #plot is shown at native resolution, see
@@ -377,8 +417,46 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, size) {
         var backingSize = Math.round(displaySize * GLOBE_SUPERSAMPLE);
         globeCanvas.width = backingSize;
         globeCanvas.height = backingSize;
-        renderGridToGlobeCanvas(currentGrid, currentRatios, globeCanvas);
+        renderGridToGlobeCanvas(currentGrid, currentRatios, globeCanvas, pitch, roll);
     }
+
+    // Dragging the globe tilts (pitch) and rolls it, but never spins it
+    // (yaw) - see projectToScreen's own comment for why. Pointer events
+    // cover mouse, touch and pen with one code path; #globe's own
+    // touch-action: none (demo/index.html) keeps a touch-drag here from
+    // also scrolling the page.
+    var dragging = false;
+    var lastPointerX = 0;
+    var lastPointerY = 0;
+    var DRAG_SENSITIVITY = 0.01; // radians per CSS pixel dragged
+
+    globeCanvas.addEventListener("pointerdown", function (e) {
+        dragging = true;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        globeCanvas.setPointerCapture(e.pointerId);
+    });
+
+    globeCanvas.addEventListener("pointermove", function (e) {
+        if (!dragging) return;
+        var dx = e.clientX - lastPointerX;
+        var dy = e.clientY - lastPointerY;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+
+        // Horizontal drag rolls (Z axis); vertical drag pitches (X
+        // axis). Re-renders directly from the cached grid/ratios, no
+        // re-fetch or re-decode.
+        roll += dx * DRAG_SENSITIVITY;
+        pitch += dy * DRAG_SENSITIVITY;
+        renderGlobe();
+    });
+
+    function endGlobeDrag () {
+        dragging = false;
+    }
+    globeCanvas.addEventListener("pointerup", endGlobeDrag);
+    globeCanvas.addEventListener("pointercancel", endGlobeDrag);
 
     // Re-syncs and redraws on every domain switch (different grids have
     // different native sizes, so #plot's height changes) and on window
