@@ -1810,6 +1810,15 @@ module.exports = function /* class */ GRIB2CLASS (options) {
         lon = ix * (lon2 - lon1) / float(this.Nx - 1) + lon1;
         lat = iy * (lat2 - lat1) / float(this.Ny - 1) + lat1;
 
+        // Same -180..180 fold _toMercator/_toPolarStereographic/
+        // _toLambertConformal below already use, applied here too for
+        // consistency across every projection type - a globally-spanning
+        // domain's own Lo1/Lo2 (e.g. GFS: 0 to 359.75) would otherwise
+        // come straight through in native 0-360 form instead. Mirrors
+        // grib2_solarchvision's own Grib2Projection.java.
+        lon = (lon + 360) % 360;
+        if (lon > 180) lon -= 360;
+
         return [lon, lat];
     };
 
@@ -1873,8 +1882,15 @@ module.exports = function /* class */ GRIB2CLASS (options) {
         lat = asinDeg(z);
         lon = atan2Deg(y, x);
 
-        if (lon < lon1) lon += 360;
-        else if (lon > lon2) lon -= 360;
+        // atan2Deg already returns a value in (-180,180], so this
+        // -180..180 fold is a no-op here in practice, not new correction
+        // - it replaces an earlier version of this function that instead
+        // folded into a window around lon1/lon2 (this grid's own
+        // native-ish range), which disagreed with every other
+        // projection's -180..180 convention. Mirrors
+        // grib2_solarchvision's own Grib2Projection.java.
+        lon = (lon + 360) % 360;
+        if (lon > 180) lon -= 360;
 
         return [lon, lat];
     };

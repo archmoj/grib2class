@@ -155,18 +155,21 @@ internally (the same `(lon + 180) % 360 + 180`-style domain fix
 the Toronto example above can pass a plain -79.630833 straight in even
 though HRRR's own `Lo1`/`Lo2` are stored in 0-360.
 
-`getLonLat`'s *output* convention is not uniform across projection
-types, though, so don't assume one: plain Lat/Lon (`TypeOfProjection
-0`) returns whatever convention `Lo1`/`Lo2` were stored in, unchanged;
-Mercator (`10`), Polar Stereographic (`20`), and Lambert Conformal
-(`30`) all end with an explicit `lon = (lon + 360) % 360; if (lon >
-180) lon -= 360;`, so they always come back folded into -180..180;
-Rotated Lat/Lon (`1`) folds into a window around the grid's own
-`Lo1`/`Lo2` instead, which is native-ish but not guaranteed to be
-either -180..180 or 0-360. If your own code needs one specific
-convention, fold defensively on the way out
-(`lon > 180 ? lon - 360 : lon`) rather than relying on which one a
-given grid's projection happens to produce.
+`getLonLat`'s *output* convention is uniform across every projection
+type: always -180..180, regardless of what convention a grid's own
+`Lo1`/`Lo2` happen to be stored in. Plain Lat/Lon (`TypeOfProjection
+0`), Rotated Lat/Lon (`1`), Mercator (`10`), Polar Stereographic
+(`20`), and Lambert Conformal (`30`) all end with the same explicit
+`lon = (lon + 360) % 360; if (lon > 180) lon -= 360;` fold (plain
+Lat/Lon and Rotated Lat/Lon used to differ here - see
+`grib2_solarchvision`'s own
+[`test/grib2_cross_decoder_agreement.md`](https://github.com/archmoj/grib2_solarchvision/blob/master/test/grib2_cross_decoder_agreement.md)
+and
+[`Grib2ProjectionTest.java`](https://github.com/archmoj/grib2_solarchvision/blob/master/app/src/test/java/grib2_solarchvision/Grib2ProjectionTest.java)
+for why -180..180 was picked as the one convention for both). One
+exact-boundary case worth knowing: the fold maps both +180 and -180
+input to +180 output, never -180, since `(lon + 360) % 360` sends -180
+to 180 and the `lon > 180` test then leaves it there.
 
 ## Station sampling (`ringSamples`)
 
