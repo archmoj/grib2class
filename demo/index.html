@@ -65,8 +65,27 @@
     <label>
         Sample:
         <select id="sampleSelect">
-            <option value="RAP.grib2">RAP (NOAA, 451x337)</option>
-            <option value="Lake-Ontario.grib2">Lake Ontario (348x158)</option>
+            <option value="GDPS.grib2">GDPS</option>
+            <option value="GDWPS.grib2">GDWPS</option>
+            <option value="GEFS.grib2">GEFS</option>
+            <option value="GEPS.grib2">GEPS</option>
+            <option value="GFS.grib2">GFS</option>
+            <option value="GLWU.grib2">GLWU</option>
+            <option value="HRDPS.grib2">HRDPS</option>
+            <option value="HRRR.grib2">HRRR</option>
+            <option value="Lake-Erie.grib2">Lake Erie</option>
+            <option value="Lake-Huron-Michigan.grib2">Lake Huron-Michigan</option>
+            <option value="Lake-Ontario.grib2">Lake Ontario</option>
+            <option value="Lake-Superior.grib2">Lake Superior</option>
+            <option value="RAP.grib2" selected>RAP</option>
+            <option value="RDPS.grib2">RDPS</option>
+            <option value="RDWPS.grib2">RDWPS</option>
+            <option value="REFS-AK.grib2">REFS-AK</option>
+            <option value="REFS-CONUS.grib2">REFS-CONUS</option>
+            <option value="REFS-HI.grib2">REFS-HI</option>
+            <option value="REFS-PR.grib2">REFS-PR</option>
+            <option value="REPS.grib2">REPS</option>
+            <option value="RRFS.grib2">RRFS</option>
         </select>
     </label>
     <label>
@@ -82,10 +101,13 @@
 <p>
     Color is a red/white/blue diverging scale over each file's own
     min/max (not a shared physical scale across files); a mid-gray pixel
-    is a missing value. This page can only decode files packed with
-    simple or JPEG2000 packing - PNG-packed files (e.g. CMC's
-    precipitation-analysis products) aren't wired up here, see
-    grib2class's own README for why.
+    is a missing value. These are the same fixtures grib2class's own
+    test suite decodes, served as-is - a couple (REPS, HRDPS) are
+    several megabytes, so give those a moment to fetch and decode. Two
+    domains aren't offered here: HRDPA and RDPA are packed with PNG
+    (Template 5.41) rather than simple or JPEG2000 packing, and this
+    page doesn't wire up a PNG decoder - see grib2class's own README for
+    why that one, unlike JPEG2000, isn't bundled.
 </p>
 
 <!-- Built fresh from this repo's own grib2class.js by the Pages deploy

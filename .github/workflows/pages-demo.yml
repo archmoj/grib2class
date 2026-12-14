@@ -16,6 +16,18 @@ name: Deploy demo to GitHub Pages
 # actually in this repo, not a possibly-older published release - see
 # demo/index.html's own comment on this.
 #
+# demo/samples/ is populated the same way, from test/grib2_samples/ -
+# those ~30MB of fixtures are already committed once for the test suite;
+# copying them into demo/ at build time instead of also committing them
+# under demo/samples/ keeps every domain available to the demo without
+# doubling the repo's binary weight. The list below is every real model
+# domain that decodes with just the bundled jpeg2000decoder (see
+# demo/index.html's own note): HRDPA.grib2 and RDPA.grib2 are PNG-packed
+# (Template 5.41) and left out for that reason; synthetic_mercator.grib2
+# decodes fine too, but its data is all zero (it exists only to test
+# Mercator projection math, not real values), which would render as an
+# all-transparent blank canvas - left out as not a real domain to demo.
+#
 # One-time manual step this workflow can't do for you: in this repo's
 # Settings -> Pages, set "Source" to "GitHub Actions" (the default is
 # "Deploy from a branch", which would ignore this workflow entirely).
@@ -57,6 +69,34 @@ jobs:
 
       - name: Copy browser bundle into demo
         run: cp dist/grib2class.browser.min.js demo/
+
+      - name: Copy sample fixtures into demo
+        run: |
+          mkdir -p demo/samples
+          cd test/grib2_samples
+          cp \
+            GDPS.grib2 \
+            GDWPS.grib2 \
+            GEFS.grib2 \
+            GEPS.grib2 \
+            GFS.grib2 \
+            GLWU.grib2 \
+            HRDPS.grib2 \
+            HRRR.grib2 \
+            Lake-Erie.grib2 \
+            Lake-Huron-Michigan.grib2 \
+            Lake-Ontario.grib2 \
+            Lake-Superior.grib2 \
+            RAP.grib2 \
+            RDPS.grib2 \
+            RDWPS.grib2 \
+            REFS-AK.grib2 \
+            REFS-CONUS.grib2 \
+            REFS-HI.grib2 \
+            REFS-PR.grib2 \
+            REPS.grib2 \
+            RRFS.grib2 \
+            ../../demo/samples/
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
