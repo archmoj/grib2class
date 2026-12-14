@@ -5,6 +5,10 @@ browser. It's a direct port of
 own `GRIB2CLASS` GRIB2 decoder (Processing/Java) to plain JavaScript - see
 `grib2class.js`'s own header comment.
 
+**[Live demo](https://archmoj.github.io/grib2class/)** - decodes and
+renders a real GRIB2 file entirely client-side, no server or build step;
+pick from 21 bundled model domains or upload your own `.grib2` file.
+
 See [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) for acknowledgements and
 thanks.
 
