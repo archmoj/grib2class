@@ -151,23 +151,25 @@ not confirmed in this repo - no IFS sample file or live-data fetch was
 available to check against when this table was written, only the source
 code's own supported/unsupported list above.
 
-Mercator (3.10) support, unlike the other four grid types above, could
-not be checked against a real downloaded GRIB2 file - no REFS-HI or
-REFS-PR sample (the domains that would need it) ships with this repo.
-It was checked two ways instead (see
-`test/grib2MercatorProjection.test.js`): against eccodes-synthesized
-Mercator grids, and against REFS-HI's own real, independently-known grid
-parameters and a real-world reference point near Hawaii. That second
-check caught a real bug an eccodes-only check had missed (eccodes'
-Mercator geoiterator ignores scanning-mode flags for freshly-synthesized
-grids, so it never exercised REFS-HI's actual ScanX/ScanY combination):
-an earlier version of this projection's math put that same real point
-5 degrees of latitude off. It only implements the `Orientation = 0`
-case (the grid's i axis running due east-west), which is what every
-real Mercator GRIB2 product checked while building this (regional
-marine/wave models) actually uses - `grib2_solarchvision`'s own Java
-port doesn't implement Mercator at all, so there was no existing
-behavior to match here either.
+Mercator (3.10) support is checked three ways. `test/grib2Projection.test.js`'s
+`REAL_CORNERS` table includes REFS-HI (321x225) and REFS-PR (544x310),
+real downloaded GRIB2 files (`test/download_grib2_samples.sh` in
+`grib2_solarchvision`, 2026-12-13 runs) - the same real-geometry corner
+check every other supported grid type gets. Mercator also has its own
+focused byte-offset unit test (`test/grib2Projection.test.js`, against a
+small eccodes-synthesized 10x8 fixture) and a real-world-point check
+(`test/grib2MercatorProjection.test.js`, against REFS-HI's own
+independently-known grid parameters and a reference point near Hawaii).
+That last one caught a real bug an eccodes-only check had missed
+(eccodes' Mercator geoiterator ignores scanning-mode flags for
+freshly-synthesized grids, so it never exercised REFS-HI's actual
+ScanX/ScanY combination): an earlier version of this projection's math
+put that same real point 5 degrees of latitude off. It only implements
+the `Orientation = 0` case (the grid's i axis running due east-west),
+which is what every real Mercator GRIB2 product checked while building
+this (regional marine/wave models) actually uses.
+`grib2_solarchvision`'s own Java port implements the same Mercator
+support, validated the same way.
 
 ## Example renders
 

@@ -28,12 +28,15 @@ function parseGfs () {
 
 // GFS's own decoded Section 1/4 fields (see getValueAndIxIy.test.js's
 // own comment on why GFS is convenient: no jpeg2000/png decoder needed,
-// fully populated DataValues): Year/Month/Day/Hour = 2026-12-11 00Z,
+// fully populated DataValues): Year/Month/Day/Hour = 2026-12-13 00Z,
 // ForecastConvertedTime = 6 (hours) - verified directly against the real
 // parsed file before writing these expectations, not hand-derived.
+// (test/grib2_samples/GFS.grib2 was refreshed to the 2026-12-13 00Z run;
+// these two expected strings track whatever run that fixture holds, not
+// a fixed calendar date - re-verify against the file if it moves again.)
 var EXPECTED_PARAM_ID = "0|0|0|103";
-var EXPECTED_RUN_TIME = "2026121100";
-var EXPECTED_VALID_TIME = "2026121106";
+var EXPECTED_RUN_TIME = "2026121300";
+var EXPECTED_VALID_TIME = "2026121306";
 
 test("buildStationDocument(): derives param id, run time and valid time straight from decoded grid fields", function () {
     var g = parseGfs();

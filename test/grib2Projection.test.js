@@ -1,20 +1,41 @@
 "use strict";
 
 // Real-geometry corner tests for getLonLat(), across every one of this
-// project's 21 real sample domains (test/grib2_samples/*.grib2 - the same
+// project's 23 real sample domains (test/grib2_samples/*.grib2 - the same
 // fixtures grib2_solarchvision's own Grib2ProjectionTest.java uses, copied
 // over unchanged). One domain is deliberately excluded: IFS (Data
 // Representation Template 5.42, CCSDS - not a packing this project
 // implements). See README.md's "Supported GRIB2 formats" table.
-// REFS-HI and REFS-PR (Grid Definition Template 3.10, Mercator) aren't in
-// the 21 either, since no real sample of either ships with this repo -
-// but Mercator itself is implemented; see this file's own Mercator test
-// further down, against a synthesized fixture.
 //
-// Mercator (REFS-HI/REFS-PR's own Grid Definition Template 3.10) has its
-// own end-to-end byte-parsing test further down this file, against an
-// eccodes-synthesized fixture - see that test's own comment for why
-// (no real REFS-HI/REFS-PR sample ships with this repo either).
+// REFS-HI and REFS-PR (Grid Definition Template 3.10, Mercator) are
+// included here too, now that real samples of both ship with this repo
+// (test/download_grib2_samples.sh in grib2_solarchvision, 2026-12-13
+// REFS-* runs). They also keep their own separate, eccodes-synthesized
+// byte-offset unit test further down this file - that one is a small,
+// exact 10x8 fixture checking the raw Section 3 octets one field at a
+// time; these two rows are the real, full-size (321x225 / 544x310)
+// production files, checked end to end the same way every other domain
+// here is.
+//
+// REFS-HI/REFS-PR's eps override (see the loop below): Mercator's Grid
+// Definition Template 3.10 carries explicit La2/Lo2 ("last grid point")
+// octets, and _toMercator deliberately derives its per-step size from
+// the file's own stored La1/Lo1/La2/Lo2 (not from Dx/Dy + ScanX/ScanY) -
+// see _toMercator's own doc comment for why: that sidesteps a real sign-
+// flip bug the Dx/Dy-based approach used to have. One consequence: at
+// the far corner (ix=Nx-1/iy=Ny-1), this project's own output is
+// anchored to the file's *published* La2/Lo2 octets, while eccodes'
+// geoiterator instead recomputes that same corner by stepping Dx/Dy
+// forward from La1/Lo1 - and the two don't quite agree, because La2/Lo2
+// is itself encoded to limited decimal precision (REFS-PR's to just 3
+// decimal places) relative to the true continuously-projected point.
+// Measured directly against eccodes (not assumed): up to 3.60e-4 degrees
+// (REFS-PR, BR latitude) - about 40 m at this grid's 2.5 km resolution,
+// under 2% of one grid cell, and nowhere near enough to matter for any
+// real use, but well above the ~1e-5 floor every other (non-La2/Lo2-
+// bearing) projection in this file hits. TL/BL match the usual EPS
+// exactly, since those start from La1/Lo1 directly with no step-size
+// division involved.
 //
 // Each domain's 4 real corners (TL=(0,0), TR=(Nx-1,0), BL=(0,Ny-1),
 // BR=(Nx-1,Ny-1) in row-major scan order) are checked against real
@@ -75,15 +96,19 @@ function normalizeLon (lon) {
 
 // EPS: tolerance for a single forward getLonLat() call against a real,
 // independently-sourced (eccodes) expected value - no composition, no
-// round trip. Measured worst-case residual across all 21 domains below,
-// post-fix, is 5.93e-6 degrees (HRDPS, bottom-left corner's longitude) -
-// set just above that measured floor, not padded further. Despite
-// JavaScript's plain doubles (no float32 rounding the way
-// grib2_solarchvision's Java port has), the rotated-lat/lon domains'
+// round trip. Measured worst-case residual across the 21 non-Mercator
+// domains below, post-fix, is 5.93e-6 degrees (HRDPS, bottom-left
+// corner's longitude) - set just above that measured floor, not padded
+// further. Despite JavaScript's plain doubles (no float32 rounding the
+// way grib2_solarchvision's Java port has), the rotated-lat/lon domains'
 // spherical-rotation formula still accumulates some real floating-point
 // error through 3 chained rotations plus 2 trig round trips
 // (cos/sin -> asin/atan2); this EPS covers that honestly rather than
 // assuming doubles give exact results for free.
+//
+// REFS-HI/REFS-PR (Mercator) use a wider, row-specific "eps" override
+// instead of this shared EPS - see their own REAL_CORNERS comment above
+// for why (published La2/Lo2 decimal precision, not a formula error).
 var EPS = 1e-5;
 
 var REAL_CORNERS = [
@@ -106,6 +131,8 @@ var REAL_CORNERS = [
     { domain: "RDWPS", Nx: 2536, Ny: 1286, TL: { lon: -133.590768, lat: 39.681048 }, TR: { lon: -66.974992, lat: 27.347388 }, BL: { lon: -152.580336, lat: 66.5522 }, BR: { lon: -40.800996, lat: 47.885432 } },
     { domain: "REFS-AK", Nx: 1649, Ny: 1105, TL: { lon: 181.429, lat: 40.53 }, TR: { lon: 235.41017677818357, lat: 41.74279374450186 }, BL: { lon: 150.20121547781864, lat: 61.396873191625865 }, BR: { lon: 266.2885648167854, lat: 63.979770154975306 } },
     { domain: "REFS-CONUS", Nx: 1799, Ny: 1059, TL: { lon: 237.28047200000003, lat: 21.138123000000004 }, TR: { lon: 287.71028150897075, lat: 21.140546625419148 }, BL: { lon: 225.90452026573686, lat: 47.83862349881542 }, BR: { lon: 299.0828072281622, lat: 47.84219502248866 } },
+    { domain: "REFS-HI", Nx: 321, Ny: 225, eps: 4e-4, TL: { lon: 198.47499899999997, lat: 18.072699000000007 }, TR: { lon: 206.1310283173581, lat: 18.072699000000007 }, BL: { lon: 198.47499899999997, lat: 23.087843547725136 }, BR: { lon: 206.1310283173581, lat: 23.087843547725136 } },
+    { domain: "REFS-PR", Nx: 544, Ny: 310, eps: 4e-4, TL: { lon: 284.5, lat: 14.999999999999996 }, TR: { lon: 297.4913247478921, lat: 14.999999999999996 }, BL: { lon: 284.5, lat: 22.00536022105125 }, BR: { lon: 297.4913247478921, lat: 22.00536022105125 } },
     { domain: "REPS", Nx: 908, Ny: 960, TL: { lon: -118.38128, lat: 2.778652 }, TR: { lon: -69.565184, lat: 7.930714 }, BL: { lon: 154.04808, lat: 48.173972 }, BR: { lon: 26.612812, lat: 59.34858 } },
     { domain: "RRFS", Nx: 1799, Ny: 1059, TL: { lon: 237.28047200000003, lat: 21.138123000000004 }, TR: { lon: 287.71028150897075, lat: 21.140546625419148 }, BL: { lon: 225.90452026573686, lat: 47.83862349881542 }, BR: { lon: 299.0828072281622, lat: 47.84219502248866 } }
 ];
@@ -113,6 +140,7 @@ var REAL_CORNERS = [
 REAL_CORNERS.forEach(function (row) {
     test("getLonLat(): " + row.domain + " - all 4 real corners match eccodes-decoded geography", function () {
         var g = parseSample(row.domain);
+        var eps = row.eps || EPS;
 
         assert.equal(g.Nx, row.Nx, row.domain + ": Nx parsed from the real file");
         assert.equal(g.Ny, row.Ny, row.domain + ": Ny parsed from the real file");
@@ -133,11 +161,11 @@ REAL_CORNERS.forEach(function (row) {
             var expectedLon = normalizeLon(expected.lon);
 
             assert.ok(
-                Math.abs(actualLon - expectedLon) <= EPS,
+                Math.abs(actualLon - expectedLon) <= eps,
                 row.domain + " " + label + " lon: expected " + expectedLon + ", got " + actualLon
             );
             assert.ok(
-                Math.abs(actual[1] - expected.lat) <= EPS,
+                Math.abs(actual[1] - expected.lat) <= eps,
                 row.domain + " " + label + " lat: expected " + expected.lat + ", got " + actual[1]
             );
         });
