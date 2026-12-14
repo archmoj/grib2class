@@ -106,6 +106,91 @@ The object passed to `new grib2class(options)`:
 | `jpeg2000decoder` | *(none)* | Needed whenever the GRIB2 file uses JPEG2000 compression (Data Representation Template 5.40) - which, in practice, is most of CMC/MSC's own published grids (confirmed directly: every sample file in `opengrib2`'s own `grib2/` folder needs it; `.parse()` throws without it on those). A function taking the raw JPEG2000 image bytes and returning decoded pixel data. This package bundles a ready-to-use one (see "Bundled third-party code" below) built on [OHIF's image-JPEG2000](https://github.com/OHIF/image-JPEG2000), because that decoder is not itself published to npm. |
 | `pngdecoder` | *(none)* | Needed whenever the GRIB2 file uses PNG packing (Data Representation Template 5.41) - e.g. CMC's HRDPA/RDPA precipitation-analysis products. A function taking the raw PNG image bytes (Section 7's payload) and returning the decoded pixel data as a flat byte array, 3 bytes (R, G, B) per grid point, same layout as a decoded `BufferedImage`'s raster in `grib2_solarchvision`'s own Java port this was ported from. grib2class.js does not bundle a PNG decoder itself (same division of labor as `jpeg2000decoder` above, and for the same reason - keeping this package's own bundle small); any PNG decoder that returns bytes in that layout works (e.g. Node's `pngjs`, or the browser's own `<canvas>`/`ImageData` for a page already rendering the GRIB2 file's embedded PNG). |
 
+## Station sampling (`ringSamples`)
+
+Decoding a grid is step one; most real uses actually want the forecast
+*at a named place* - a city, an airport, a project site - not the raw
+grid. `ringSamples()` is a direct JSON port of `grib2_solarchvision`'s
+own station-sampling export (`App.exportRunSamplesXML` /
+`Grib2RingSelection` / `Grib2Geodesy` - see
+[`ringSamples.js`](ringSamples.js)'s own header comment for the full
+provenance), scoped to one already-parsed grid:
+
+```js
+var grib2class = require("grib2class");
+var ringSamples = require("grib2class/ringSamples");
+var fs = require("fs");
+
+var myGrid = new grib2class({ numMembers: 1 });
+myGrid.parse(fs.readFileSync("./HRRR.grib2"));
+
+var result = ringSamples(myGrid, {
+    name: "Toronto Pearson",
+    lat: 43.676667,
+    lon: -79.630833,
+    km: -1 // 0 = nearest/interpolated point only; -1 = that plus its
+            // 4 real grid-adjacent neighbors; >0 = also a true circle
+            // of 8 points at that km radius (deterministic grids only)
+});
+
+console.log(result.samples); // [{ lon, lat, distKm, distRing, member, value, ... }, ...]
+```
+
+### Why `distRing=0`/`1`/`2` instead of a plain nearest point
+
+Point queries against a raw GRIB2 file - `codes_grib_find_nearest` in
+eccodes, `gdallocationinfo` in GDAL, `wgrib2 -lon` - all default to a
+single nearest-grid-point lookup, not an interpolated estimate. That's
+the right default *for them*: a format-agnostic tool has to stay
+correct for grids this package never has to worry about (reduced
+Gaussian grids, unstructured meshes, dozens of projections), where "the
+4 corners surrounding this point" isn't always even well-defined, and
+for fields where interpolation is actively wrong - a precipitation-type
+code, a land/sea mask, anything with a bitmap marking real gaps in
+coverage, where blending a real value into a masked or categorical
+neighbor produces a number that was never meaningful. All three *can*
+interpolate (eccodes' `npoints=4`, GDAL's `gdalwarp` resampling,
+wgrib2's regridding modes) - it's just opt-in, not the default, because
+none of them can assume it's correct for whatever grid or field happens
+to be at hand.
+
+`ringSamples()` takes the opposite, narrower-is-safer bet, and can:
+this package (like the Java decoder it ports) only ever has to get
+bilinear-in-index-space interpolation right for the specific small set
+of projections `getLonLat`/`getIxIy` implement, so it's always
+well-defined for a station coordinate, and `distRing=0` can report it
+directly instead of leaving every caller to re-derive it from raw
+points themselves - without giving up the honest "real nearest value"
+the generic tools default to:
+
+- **`distRing: 0`** - the derived estimate at the requested coordinate:
+  the real snapped vertex when the station sits within
+  `GRID_SNAP_EPSILON_KM` (1 m) of one, or a bilinear blend of the 4
+  surrounding real grid points otherwise - never a blind average across
+  a masked/missing neighbor, since those 4 points are the same real,
+  in-bounds corners reported at `distRing: 1`.
+- **`distRing: 1`** - those same 4 real, un-interpolated corner values
+  (`km: -1` stops here) - the provenance for `distRing: 0`'s own
+  estimate, and, independently, an unambiguous value any other GRIB2
+  decoder can be checked against, since reading one real grid point
+  leaves nothing open to interpretation.
+- **`distRing: 2`** (deterministic grids only, `km > 0`) - the same idea
+  extended outward to the full requested-radius circle, for callers
+  wanting the local spread around a point rather than just its center.
+
+One call therefore returns both the number most callers actually want
+and the raw data it was built from, rather than forcing a choice
+between a single real value with no interpolation or an interpolated
+estimate with no record of what fed it. This is checked against
+reality, not just asserted: `grib2_solarchvision`'s own
+[`test/grib2_cross_decoder_agreement.md`](https://github.com/archmoj/grib2_solarchvision/blob/master/test/grib2_cross_decoder_agreement.md)
+runs this exact package (pinned at the version in this repo's own
+`package.json`) live against real `HRDPS.grib2`/`HRRR.grib2` files,
+confirming every `distRing: 1` corner it reports matches eccodes, GDAL,
+and wgrib2 independently decoding the same file, and that its
+`distRing: 0` bilinear estimate matches that same Java decoder's own,
+separately-written interpolation of those verified corners.
+
 ## Bundled third-party code
 
 `jpeg2000decoder.js` - a real, ready-to-use `jpeg2000decoder` option (see
