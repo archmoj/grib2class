@@ -119,10 +119,14 @@ test(".parse(): log: true decodes correctly and doesn't throw (regression - logg
 test(".parse(): PNG packing (Template 5.41) hands Section 7 to options.pngdecoder and assembles its RGB bytes correctly", function () {
     var Npts = 496;
     var rgb = Buffer.alloc(Npts * 3);
+    // R, G and B all vary independently (and are never 0 together) so this
+    // actually exercises png24BitValue()'s byte weighting, rather than
+    // masking a wrong channel order behind an always-0 byte - see the
+    // regression test right below this one for why that matters.
     for (var q = 0; q < Npts; q++) {
-        rgb[q * 3] = q % 256;                        // R (low byte)
-        rgb[q * 3 + 1] = Math.floor(q / 256) % 256;   // G (mid byte)
-        rgb[q * 3 + 2] = 0;                           // B (high byte)
+        rgb[q * 3] = (q * 3 + 7) % 256;        // R (most-significant byte)
+        rgb[q * 3 + 1] = (q * 5 + 11) % 256;   // G (middle byte)
+        rgb[q * 3 + 2] = (q * 2 + 13) % 256;   // B (least-significant byte)
     }
 
     var seenImageBytes = null;
@@ -143,13 +147,47 @@ test(".parse(): PNG packing (Template 5.41) hands Section 7 to options.pngdecode
     assert.equal(g.DataValues[0].length, Npts);
 
     // ReferenceValue/BinaryScaleFactor/DecimalScaleFactor are all zeroed in
-    // this fixture, so the decoded value is exactly the raw 24-bit R+G*256+B*65536
-    // sample - full-grid check, same discipline as the simple-packing test above.
+    // this fixture, so the decoded value is exactly the raw 24-bit
+    // R*65536+G*256+B sample (R most-significant, per Template 5.41 and
+    // png24BitValue()'s own doc comment) - full-grid check, same discipline
+    // as the simple-packing test above.
     var decoded = g.DataValues[0];
     for (var i = 0; i < Npts; i++) {
-        var expected = (i % 256) + (Math.floor(i / 256) % 256) * 256;
+        var r = (i * 3 + 7) % 256, g2 = (i * 5 + 11) % 256, b = (i * 2 + 13) % 256;
+        var expected = r * 65536 + g2 * 256 + b;
         assert.equal(decoded[i], expected, "mismatch at grid point " + i);
     }
+});
+
+test(".parse(): PNG packing (Template 5.41) - R and B channels are not swapped (regression - png24BitValue() used to pack B as the high byte and R as the low byte)", function () {
+    // Isolates exactly the bug fixed in png24BitValue(): a single pixel
+    // with distinct, nonzero R and B (G=0) decodes to R*65536+B, not
+    // B*65536+R. The two existing PNG tests in this file can't catch this
+    // on their own - the stub test above now varies all three channels,
+    // but png-template41-real-codec-496pts.grib2's embedded picture (used
+    // by the "real round trip" test further down) still bakes in B=0 for
+    // every pixel, which collapses the two byte orders onto formulas that
+    // merely look different but were never actually compared against a
+    // real nonzero-B, nonzero-R pixel until this test.
+    var Npts = 496;
+    var rgb = Buffer.alloc(Npts * 3);
+    rgb[0] = 0x12; // R
+    rgb[1] = 0x00; // G
+    rgb[2] = 0x34; // B
+    for (var q = 1; q < Npts; q++) {
+        rgb[q * 3] = 0;
+        rgb[q * 3 + 1] = 0;
+        rgb[q * 3 + 2] = 0;
+    }
+
+    var g = new grib2class({
+        numMembers: 1,
+        log: false,
+        pngdecoder: function () { return rgb; }
+    });
+    g.parse(loadFixture("png-template41-synthetic-496pts.grib2"));
+
+    assert.equal(g.DataValues[0][0], 0x120034, "R must be the high byte and B the low byte, not the reverse");
 });
 
 test(".parse(): PNG packing (Template 5.41) - real round trip through an actual PNG codec (pngjs), not a stub", function () {
@@ -162,13 +200,16 @@ test(".parse(): PNG packing (Template 5.41) - real round trip through an actual 
     assert.equal(g.Nx * g.Ny, Npts);
     assert.equal(g.DataValues[0].length, Npts);
 
-    // Same known R=i%256, G=floor(i/256), B=0 pattern as fixture 2's stub
-    // test above, but here it went through a real PNG encode (when the
-    // fixture itself was built) and a real PNG decode (right now, via
-    // pngjsDecoder) - an actual codec round trip, not a fixed stub return.
+    // This fixture's embedded picture was baked in with R=i%256,
+    // G=floor(i/256)%256, B=0 for every pixel (see imageRender.test.js,
+    // which builds the same picture) - so, same as before, it went through
+    // a real PNG encode (when the fixture itself was built) and a real PNG
+    // decode (right now, via pngjsDecoder), but with B always 0 this round
+    // trip alone can't distinguish R*65536+G*256+B from G*256+R: see the
+    // regression test above, which uses a genuinely nonzero B, for that.
     var decoded = g.DataValues[0];
     for (var i = 0; i < Npts; i++) {
-        var expected = (i % 256) + (Math.floor(i / 256) % 256) * 256;
+        var expected = (i % 256) * 65536 + (Math.floor(i / 256) % 256) * 256;
         assert.equal(decoded[i], expected, "mismatch at grid point " + i);
     }
 });

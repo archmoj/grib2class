@@ -101,7 +101,7 @@ test("image render: PNG packing (Template 5.41) - decodes through options.pngdec
     var img = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
 
     assert.deepEqual(Array.from(img.data.slice(0, 4)), [0, 0, 0, 255], "point 0 (the grid's own minimum value)");
-    assert.deepEqual(Array.from(img.data.slice(800, 804)), [0, 0, 140, 49], "point 200, a representative mid-grid value");
+    assert.deepEqual(Array.from(img.data.slice(800, 804)), [247, 0, 0, 145], "point 200, a representative mid-grid value");
 
     saveRender(canvas, "png-template41-synthetic-496pts.render.png");
 });
@@ -125,7 +125,7 @@ test("image render: PNG packing (Template 5.41) - real codec round trip (pngjs),
     // this fixture was built) and a real PNG decode (pngjsDecoder, right
     // here), not a fixed stub return.
     assert.deepEqual(Array.from(img.data.slice(0, 4)), [0, 0, 0, 255], "point 0 (the grid's own minimum value)");
-    assert.deepEqual(Array.from(img.data.slice(800, 804)), [0, 0, 140, 49], "point 200, a representative mid-grid value");
+    assert.deepEqual(Array.from(img.data.slice(800, 804)), [247, 0, 0, 145], "point 200, a representative mid-grid value");
 
     saveRender(canvas, "png-template41-real-codec-496pts.render.png");
 });
