@@ -7,7 +7,7 @@
 <style>
     body {
         font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-        max-width: 1280px;
+        max-width: 1920px;
         margin: 2rem auto;
         padding: 0 1rem;
         color: #222;
@@ -35,7 +35,7 @@
         align-items: flex-start;
     }
     .plot-col {
-        flex: 1 1 500px;
+        flex: 1 1 750px;
         min-width: 280px;
     }
     .plot-col h2 {
@@ -47,7 +47,7 @@
     canvas {
         display: block;
         width: 100%;
-        max-width: 600px;
+        max-width: 900px;
         height: auto;
         background: #fff;
         border: 1px solid #ccc;
@@ -58,6 +58,15 @@
        raster of the source grid, so it's left to scale smoothly. */
     #plot {
         image-rendering: pixelated;
+    }
+    /* #globe's displayed size is set directly in render.js (to match
+       #plot's own rendered height - see its own comment on why), so
+       the shared max-width above would just fight that: without this,
+       on a wide/short-aspect domain the matched height could call for
+       a width past 900px, and max-width would clip the width but not
+       the height, leaving it visibly non-square. */
+    #globe {
+        max-width: none;
     }
     #info {
         white-space: pre-wrap;
