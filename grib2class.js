@@ -110,7 +110,17 @@ function /* int */ getNthBit (/* Byte */ valByte, /* int */ posBit) {
 
 
 function hex (byte) {
-    return Buffer.from([byte]).toString("hex").toUpperCase();
+    // Was Buffer.from([byte]).toString("hex").toUpperCase() - identical
+    // output for every byte value (verified directly, all 256 of them),
+    // but Buffer is a Node global with no browser equivalent, and this
+    // runs unconditionally (debug-print helpers like this are passed as
+    // plain function-call arguments to println()/printst(), which
+    // JavaScript evaluates eagerly regardless of whether logger.js's own
+    // `log` flag is on) - so it crashed dist/grib2class.browser.js (see
+    // "Browser usage" in README.md) on every .parse() call, logging
+    // enabled or not, independent of any particular GRIB2 file's content.
+    var s = (byte & 0xFF).toString(16).toUpperCase();
+    return s.length < 2 ? "0" + s : s;
 }
 
 function binary (uint, n) {
@@ -2473,3 +2483,32 @@ module.exports.testHelpers = {
     cosDeg: cosDeg,
     tanDeg: tanDeg
 };
+
+// Unified access alongside the existing subpath requires
+// (require("grib2class/ringSamples")/require("grib2class/jpeg2000decoder"),
+// kept unchanged below for backward compatibility): require("grib2class")
+// .ringSamples/.jpeg2000decoder reach the same two functions without a
+// second require path to remember - the same shape dist/grib2class.browser.js
+// (see "Browser usage" in README.md) exposes under its one global, since a
+// <script> tag has no subpath requires to offer in the first place.
+//
+// Lazy getters, not a plain eager require() at module load - jpeg2000decoder
+// pulls in the ~4000-line vendored vendor/jpeg2000/jpx.js, and the whole
+// point of that file being its own subpath export (see "Bundled third-party
+// code" in README.md) is that a caller who never touches JPEG2000 never
+// pays to load it. A getter only requires its target the first time the
+// property is actually read; Node's own require() cache makes every access
+// after that free, in either direction (subpath-first or unified-first).
+Object.defineProperty(module.exports, "ringSamples", {
+    enumerable: true,
+    get: function () {
+        return require("./ringSamples.js");
+    }
+});
+
+Object.defineProperty(module.exports, "jpeg2000decoder", {
+    enumerable: true,
+    get: function () {
+        return require("./jpeg2000decoder.js");
+    }
+});

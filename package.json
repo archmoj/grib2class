@@ -14,12 +14,18 @@
     "vendor/jpeg2000/jpx.js",
     "ringSamples.js",
     "stationDocument.js",
-    "stationDocumentFile.js"
+    "stationDocumentFile.js",
+    "dist/grib2class.browser.js",
+    "dist/grib2class.browser.min.js"
   ],
   "scripts": {
     "test": "node --test",
     "lint": "eslint --version && eslint .",
-    "lint-fix": "eslint . --fix || true"
+    "lint-fix": "eslint . --fix || true",
+    "build:browser": "esbuild grib2class.js --bundle --format=iife --global-name=grib2class --outfile=dist/grib2class.browser.js",
+    "build:browser:min": "esbuild grib2class.js --bundle --minify --format=iife --global-name=grib2class --outfile=dist/grib2class.browser.min.js",
+    "build": "npm run build:browser && npm run build:browser:min",
+    "prepublishOnly": "npm run build"
   },
   "repository": {
     "type": "git",
@@ -43,6 +49,7 @@
   "homepage": "https://github.com/archmoj/grib2class#readme",
   "devDependencies": {
     "canvas": "^3.2.4",
+    "esbuild": "^0.28.2",
     "eslint": "^6.1.0",
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0"

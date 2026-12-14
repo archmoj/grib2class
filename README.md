@@ -87,8 +87,19 @@ npm run lint
 npm test
 ```
 
-(No separate build step - this is plain JavaScript, nothing to compile.
-See "Testing" below for what `npm test` runs.)
+See "Testing" below for what `npm test` runs.
+
+#### Build the browser bundle
+
+```sh
+npm run build
+```
+
+Only needed for [`dist/grib2class.browser.js`](#browser-usage) (and its
+minified counterpart) - `grib2class.js` itself is still plain JavaScript,
+nothing to compile, and this step is run automatically before every
+`npm publish` (`prepublishOnly`), so it's optional unless you're testing
+a browser-bundle change locally.
 
 ## Usage
 
@@ -124,30 +135,44 @@ parsing it with this exact API, and plotting the result with
 `.parse(bytes)` already takes anything indexable like a `Buffer`, which
 a browser `Uint8Array` satisfies - but it's published as plain
 CommonJS (`module.exports = function GRIB2CLASS (...)`, no UMD/global
-wrapper), so it needs a bundler (webpack, esbuild, Vite, browserify,
-...) to resolve `require`/`import` in a real browser; it isn't a
-drop-in `<script src="grib2class.js">`. `archmoj/opengrib2` is exactly
-this, bundled and served as a static page - its own `opengrib2.js`
-loads this package with a plain `require("grib2class")`, bundled into
-`build/bundle.js` at build time.
+wrapper), so it needs a bundler to resolve `require`/`import`, or a
+prebuilt bundle, to run in a real `<script>` tag.
+
+As of v2.0.0, this package ships exactly that prebuilt bundle, built at
+publish time with [esbuild](https://esbuild.github.io/) from
+`grib2class.js` and its existing `require()` chain - no separate
+`<script>` tags for `ringSamples`/`jpeg2000decoder`/their own
+dependencies, just one file and one global:
+
+```html
+<script src="https://unpkg.com/grib2class@2/dist/grib2class.browser.js"></script>
+```
+
+(`dist/grib2class.browser.min.js` alongside it is the minified build.
+Pin a specific version, e.g. `grib2class@2.0.0`, for anything other
+than local experimentation - `@2` always resolves to the newest 2.x.)
+
+`ringSamples`/`jpeg2000decoder` - published as their own
+`require("grib2class/ringSamples")`/`require("grib2class/jpeg2000decoder")`
+subpaths for Node, see "Options" and
+["Why `distRing=0`/`1`/`2`..."](#why-distring012-instead-of-a-plain-nearest-point)
+below - have no subpath to reach from a single `<script>`-tag global, so
+they're attached directly to the constructor instead, the same way in
+both environments: `grib2class.ringSamples`/`grib2class.jpeg2000decoder`.
+(Node gets this too, purely additively - `require("grib2class").ringSamples`
+works there as well, alongside the existing subpath require, not instead
+of it.)
 
 This fetches a real GDPS file straight from
 [CMC's MSC Datamart](https://eccc-msc.github.io/open-data/msc-data/nwp_gdps/readme_gdps-datamart_en/)
 (the same URL pattern `test/download_grib2_samples.sh` in
 `grib2_solarchvision` uses to pull this project's own GDPS test
-fixture) and decodes it client-side:
+fixture) and decodes it client-side, script tag only, no bundler, no
+build step of your own:
 
-```js
-import grib2class from "grib2class";
-import jpeg2000decoder from "grib2class/jpeg2000decoder";
-
-// jpeg2000decoder.js's own Node-style `global.window = global` shim
-// expects a `global`, which a bundler doesn't always provide in a
-// browser build (unlike Node, where it's already a given) - this is
-// the one-line fix, harmless whether or not a bundler already defined
-// `global` itself.
-window.global = window;
-
+```html
+<script src="https://unpkg.com/grib2class@2/dist/grib2class.browser.js"></script>
+<script>
 // GDPS publishes a new run at 00Z/12Z; forecast hour 000 of whichever
 // just-passed run is used here, same {YYYYMMDD}/WXO-DD/model_gdps/15km/
 // {HH}/{hhh}/{YYYYMMDD}T{HH}Z_MSC_GDPS_<param>_LatLon0.15_PT{hhh}H.grib2
@@ -164,16 +189,29 @@ function latestGdpsAirTempUrl () {
 fetch(latestGdpsAirTempUrl())
     .then(function (response) { return response.arrayBuffer(); })
     .then(function (arrayBuffer) {
-        var myGrid = new grib2class({ numMembers: 1, jpeg2000decoder: jpeg2000decoder });
+        var myGrid = new grib2class({ numMembers: 1, jpeg2000decoder: grib2class.jpeg2000decoder });
         myGrid.parse(new Uint8Array(arrayBuffer));
 
         console.log(myGrid.Nx, myGrid.Ny);   // grid dimensions
         console.log(myGrid.getLonLat(0, 0)); // [lon, lat] of grid point (0,0)
+
+        var samples = grib2class.ringSamples(myGrid, { lat: 43.6766, lon: -79.6306 }, 0);
+        console.log(samples);
     });
+</script>
 ```
 
+Already have your own bundler (webpack, esbuild, Vite, browserify, ...)
+instead of a plain `<script>` tag? `import`/`require` the package
+directly the same way Node does - `grib2class.js` bundles cleanly as
+part of your own app (`archmoj/opengrib2` does exactly this: its own
+`opengrib2.js` loads this package with a plain `require("grib2class")`,
+bundled into `build/bundle.js` at build time) - the prebuilt
+`dist/grib2class.browser.js` above is only needed for the no-bundler,
+plain-`<script>`-tag case.
+
 Two things worth knowing before reaching for this pattern in a real
-page:
+page, prebuilt bundle or your own:
 
 -   **Datamart doesn't set CORS headers**, so a plain cross-origin
     `fetch()` like the one above fails in a browser unless the page is

@@ -79,6 +79,23 @@ as a separate `grib2_samples-diffs` artifact for review.
   dtype and so would still pass a purely numeric check. Each test also
   writes its rendered PNG into [`resources/`](resources/) as a committed
   reference image, to actually look at.
+- `browserBundle.test.js` covers
+  [`dist/grib2class.browser.js`](../README.md#browser-usage) - the
+  esbuild bundle meant for a plain `<script>` tag, built at publish time
+  but never otherwise exercised by any test above, since every one of
+  them `require("../grib2class.js")`s the unbundled source directly, and
+  CI never runs `npm run build` before `npm test`. Builds the same
+  bundle esbuild would (via esbuild's own JS API, in memory - no
+  dependency on a pre-built `dist/` file existing on disk) for both the
+  readable and minified output, loads each into a Node `vm` context
+  shaped like a real browser global scope (`window` exists;
+  `require`/`module`/`Buffer` deliberately do not - two real,
+  previously-undetected bugs this test is written to catch depended on
+  exactly those being absent), and checks its real decode of a real
+  JPEG2000 file (GDPS) and a real `ringSamples()` call against the same
+  inputs decoded by the plain, unbundled source - not hardcoded expected
+  numbers, so this needs no update if the GDPS fixture is ever
+  refreshed.
 
 ```sh
 npm run lint
