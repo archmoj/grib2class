@@ -8,8 +8,30 @@ own `GRIB2CLASS` GRIB2 decoder (Processing/Java) to plain JavaScript - see
 See [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) for acknowledgements and
 thanks.
 
+# Table of contents
+
+-   [What is GRIB2?](#what-is-grib2)
+-   [Installation](#installation)
+    -   [As a dependency](#as-a-dependency)
+    -   [From source (for development)](#from-source-for-development)
+-   [Usage](#usage)
+    -   [Options](#options)
+    -   [Coordinate lookups (`getLonLat`/`getIxIy`)](#coordinate-lookups-getlonlatgetixiy)
+-   [Station sampling (`ringSamples`)](#station-sampling-ringsamples)
+    -   [Why `distRing=0`/`1`/`2` instead of a plain nearest point](#why-distring012-instead-of-a-plain-nearest-point)
+-   [Bundled third-party code](#bundled-third-party-code)
+-   [Supported GRIB2 formats](#supported-grib2-formats)
+-   [Example renders](#example-renders)
+    -   [Global models](#global-models)
+    -   [CMC regional models](#cmc-regional-models)
+    -   [NOAA/NCEP regional models](#noaancep-regional-models)
+    -   [Great Lakes wave models](#great-lakes-wave-models)
+-   [Testing](#testing)
+
+------------------------------------------------------------------------
+
 ## What is GRIB2?
-GRIB2 refered to the second edition of GRIB which is a file format for the storage and transport of gridded meteorological data, such as Numerical Weather Prediction model output. It is designed to be self-describing, compact and portable across computer architectures. The GRIB standard was designed and is maintained by the World Meteorological Organization.
+GRIB2 referred to the second edition of GRIB which is a file format for the storage and transport of gridded meteorological data, such as Numerical Weather Prediction model output. It is designed to be self-describing, compact and portable across computer architectures. The GRIB standard was designed and is maintained by the World Meteorological Organization.
 [More info](https://weather.gc.ca/grib/what_is_GRIB_e.html)
 
 ## Installation
@@ -106,6 +128,46 @@ The object passed to `new grib2class(options)`:
 | `jpeg2000decoder` | *(none)* | Needed whenever the GRIB2 file uses JPEG2000 compression (Data Representation Template 5.40) - which, in practice, is most of CMC/MSC's own published grids (confirmed directly: every sample file in `opengrib2`'s own `grib2/` folder needs it; `.parse()` throws without it on those). A function taking the raw JPEG2000 image bytes and returning decoded pixel data. This package bundles a ready-to-use one (see "Bundled third-party code" below) built on [OHIF's image-JPEG2000](https://github.com/OHIF/image-JPEG2000), because that decoder is not itself published to npm. |
 | `pngdecoder` | *(none)* | Needed whenever the GRIB2 file uses PNG packing (Data Representation Template 5.41) - e.g. CMC's HRDPA/RDPA precipitation-analysis products. A function taking the raw PNG image bytes (Section 7's payload) and returning the decoded pixel data as a flat byte array, 3 bytes (R, G, B) per grid point, same layout as a decoded `BufferedImage`'s raster in `grib2_solarchvision`'s own Java port this was ported from. grib2class.js does not bundle a PNG decoder itself (same division of labor as `jpeg2000decoder` above, and for the same reason - keeping this package's own bundle small); any PNG decoder that returns bytes in that layout works (e.g. Node's `pngjs`, or the browser's own `<canvas>`/`ImageData` for a page already rendering the GRIB2 file's embedded PNG). |
 
+### Coordinate lookups (`getLonLat`/`getIxIy`)
+
+`ringSamples()` (below) is the right tool whenever you want an estimate
+*at* an arbitrary coordinate, plus its real supporting grid points. For
+a lighter-weight ask - "what's the real lon/lat of grid point (ix,iy)"
+or "which grid index is closest to this coordinate," with no
+interpolation and no ring machinery - the grid's own coordinate
+transform is available directly:
+
+```js
+myGrid.parse(fs.readFileSync("./HRRR.grib2"));
+
+console.log(myGrid.getLonLat(0, 0));        // [lon, lat] of grid point (0,0)
+
+var ixIy = myGrid.getIxIy(-79.630833, 43.676667); // [ix, iy] (fractional - not rounded or snapped)
+var ix = Math.round(ixIy[0]);
+var iy = Math.round(ixIy[1]);
+console.log(myGrid.DataValues[0][iy * myGrid.Nx + ix]); // nearest grid point's raw value
+```
+
+`getIxIy`'s own input is forgiving regardless of projection - pass
+longitude in either -180..180 or native 0-360 and it normalizes
+internally (the same `(lon + 180) % 360 + 180`-style domain fix
+`grib2_solarchvision`'s own `Grib2Projection.java` uses), which is why
+the Toronto example above can pass a plain -79.630833 straight in even
+though HRRR's own `Lo1`/`Lo2` are stored in 0-360.
+
+`getLonLat`'s *output* convention is not uniform across projection
+types, though, so don't assume one: plain Lat/Lon (`TypeOfProjection
+0`) returns whatever convention `Lo1`/`Lo2` were stored in, unchanged;
+Mercator (`10`), Polar Stereographic (`20`), and Lambert Conformal
+(`30`) all end with an explicit `lon = (lon + 360) % 360; if (lon >
+180) lon -= 360;`, so they always come back folded into -180..180;
+Rotated Lat/Lon (`1`) folds into a window around the grid's own
+`Lo1`/`Lo2` instead, which is native-ish but not guaranteed to be
+either -180..180 or 0-360. If your own code needs one specific
+convention, fold defensively on the way out
+(`lon > 180 ? lon - 360 : lon`) rather than relying on which one a
+given grid's projection happens to produce.
+
 ## Station sampling (`ringSamples`)
 
 Decoding a grid is step one; most real uses actually want the forecast
@@ -135,6 +197,49 @@ var result = ringSamples(myGrid, {
 
 console.log(result.samples); // [{ lon, lat, distKm, distRing, member, value, ... }, ...]
 ```
+
+The first argument to `ringSamples()` is an already-parsed grid (just
+`myGrid` - no separate `options` object); the second is the station
+request, `{ name, lat, lon, km }`. A third, optional `options` argument
+takes `{ members: [...] }` to sample only specific ensemble member
+indices rather than every member `grid.DataValues` holds - useful for
+an ensemble product (GEPS/REPS) when you only want, say, the control
+member rather than all 21:
+
+```js
+ringSamples(myGrid, { name: "Toronto", lat: 43.676667, lon: -79.630833, km: 0 }, { members: [0] });
+```
+
+The full return shape:
+
+```js
+{
+    name: "Toronto Pearson",
+    latitude: 43.676667,
+    longitude: -79.630833,
+    notes: {
+        distAngle: "degrees clockwise from true north (N=0 E=90 S=180 W=270) - bearing from the requested point to this sample",
+        distRing: "0 = nearest/interpolated point, 1 = grid-adjacent, 2 = circle around the requested point at the requested km radius"
+    },
+    samples: [
+        { lon: -79.63, lat: 43.68, distKm: 0, distRing: 0, member: 0, value: 276.29 },
+        { lon: -79.64, lat: 43.66, distKm: 1.8, distRing: 1, member: 0, value: 275.88, distAngle: 214.3 },
+        // ... one entry per ring point actually inside the grid, per requested member
+    ]
+}
+```
+
+`notes` is the JSON analog of `grib2_solarchvision`'s own
+self-describing `<field>` elements in its XML output (see that
+project's own
+[Output format](https://github.com/archmoj/grib2_solarchvision#output-format)
+section) - so a consumer of `result.samples` never has to come back to
+this README to interpret `distAngle`/`distRing`. `distAngle` is present
+only on `distRing > 0` samples (ring0 has no meaningful bearing to
+report - it *is* the requested point), and `snapped: true` is present
+only on a `distRing: 0` sample that landed exactly on a real vertex
+(within `GRID_SNAP_EPSILON_KM`) rather than being bilinearly
+interpolated.
 
 ### Why `distRing=0`/`1`/`2` instead of a plain nearest point
 
@@ -357,6 +462,18 @@ a failure, the mismatched renders and their diffs as a separate
   length in Section 0, silently produced the wrong value for any message
   needing more than 32 bits to express its length, as this project
   re-published to npm, before this test's own write-up was added).
+- `test/ringSamples.test.js` covers `ringSamples()` (see
+  [Station sampling](#station-sampling-ringsamples) above) at three
+  levels: the geodesy helpers (`distanceKm`/`destinationPoint`/
+  `bearingBetween`), checked against the same independently-known
+  reference values `grib2_solarchvision`'s own `Grib2GeodesyTest.java`
+  uses rather than re-derived here, so the two stay numerically
+  comparable; `ringPointCount`/`wantsRing1`/`wantsRing2` against
+  `Grib2RingSelection.java`'s own doc-comment table; and a full
+  `ringSamples()` integration run against a real GFS sample file,
+  covering both the snapped (station exactly on a vertex) and
+  bilinear (station between vertices) branches across all three `km`
+  regimes (`0`, `-1`, `>0`).
 - `test/parseIntegration.test.js` covers the real public API,
   `new grib2class(options).parse(bytes)`, end to end, against three
   fixtures in `test/resources/`:
