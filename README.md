@@ -12,21 +12,20 @@ thanks.
 
 -   [What is GRIB2?](#what-is-grib2)
 -   [Installation](#installation)
-    -   [As a dependency](#as-a-dependency)
-    -   [From source (for development)](#from-source-for-development)
 -   [Usage](#usage)
     -   [Browser usage](#browser-usage)
     -   [Options](#options)
     -   [Coordinate lookups (`getLonLat`/`getIxIy`)](#coordinate-lookups-getlonlatgetixiy)
--   [Station sampling (`ringSamples`)](#station-sampling-ringsamples)
-    -   [Why `distRing=0`/`1`/`2` instead of a plain nearest point](#why-distring012-instead-of-a-plain-nearest-point)
--   [Bundled third-party code](#bundled-third-party-code)
--   [Supported GRIB2 formats](#supported-grib2-formats)
 -   [Example renders](#example-renders)
     -   [Global models](#global-models)
     -   [CMC regional models](#cmc-regional-models)
     -   [NOAA/NCEP regional models](#noaancep-regional-models)
     -   [Great Lakes wave models](#great-lakes-wave-models)
+-   [Station sampling (`ringSamples`)](#station-sampling-ringsamples)
+    -   [Why `distRing=0`/`1`/`2` instead of a plain nearest point](#why-distring012-instead-of-a-plain-nearest-point)
+-   [Bundled third-party code](#bundled-third-party-code)
+-   [Supported GRIB2 formats](#supported-grib2-formats)
+-   [From source (for development)](#from-source-for-development)
 -   [Testing](#testing)
 
 ------------------------------------------------------------------------
@@ -37,80 +36,9 @@ GRIB2 referred to the second edition of GRIB which is a file format for the stor
 
 ## Installation
 
-### As a dependency
-
 ```sh
 npm install grib2class
 ```
-
-### From source (for development)
-
-#### Clone using SSH
-
-```sh
-git clone git@github.com:archmoj/grib2class.git
-```
-
-or
-
-```sh
-git clone git@github.com:archmoj/grib2class.git --depth 1
-```
-
-#### Clone using HTTPS
-
-```sh
-git clone https://github.com/archmoj/grib2class.git
-```
-
-or
-
-```sh
-git clone https://github.com/archmoj/grib2class.git --depth 1
-```
-
-#### Install dependencies
-
-```sh
-npm install
-```
-
-#### Lint
-
-```sh
-npm run lint
-```
-
-#### Run tests
-
-```sh
-npm test
-```
-
-See "Testing" below for what `npm test` runs.
-
-#### Build the browser bundle
-
-```sh
-npm run build
-```
-
-Only needed for [`dist/grib2class.browser.js`](#browser-usage) (and its
-minified counterpart) - `grib2class.js` itself is still plain JavaScript,
-nothing to compile, and this step is run automatically before every
-`npm publish` (`prepublishOnly`), so it's optional unless you're testing
-a browser-bundle change locally.
-
-Every CI run also builds this and uploads it as a downloadable artifact
-(`grib2class-browser-bundle`, see the "Node.js CI" workflow's Summary
-page) - a way to QA the actual bundle from any branch or PR before a
-release, without a local clone/build or a real `npm publish`. CI then
-downloads that same artifact and runs
-[`test-support/smokeCheckBundle.js`](test-support/smokeCheckBundle.js)
-against it, to catch problems in the upload/download round trip itself
-(a wrong path, a corrupted zip) - [`test/browserBundle.test.js`](test/README.md)
-already covers the bundle's actual decoding correctness, more
-thoroughly, against its own in-memory build.
 
 ## Usage
 
@@ -293,6 +221,80 @@ for why -180..180 was picked as the one convention for both). One
 exact-boundary case worth knowing: the fold maps both +180 and -180
 input to +180 output, never -180, since `(lon + 360) % 360` sends -180
 to 180 and the `lon > 180` test then leaves it there.
+
+## Example renders
+
+Real output from `test/imageRenderSamples.test.js` (see "Testing"
+below) - each domain's own real sample file in `test/grib2_samples/`,
+decoded with this library and plotted with `test-support/basicPlotRender.js`'s
+small red/white/blue colorscale, one pixel per grid point, at full
+native resolution. Click a thumbnail for the full-size original. Each
+one also doubles as a pixel-perfect regression baseline - see
+[`test/image/README.md`](test/image/README.md).
+
+### Global models
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GDPS.render.png" width="390"></a><br><sub>GDPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GDWPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GDWPS.render.png" width="390"></a><br><sub>GDWPS</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GEFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GEFS.render.png" width="390"></a><br><sub>GEFS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GEPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GEPS.render.png" width="390"></a><br><sub>GEPS</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GFS.render.png" width="390"></a><br><sub>GFS</sub></td>
+<td></td>
+</tr>
+</table>
+
+### CMC regional models
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRDPA.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRDPA.render.png" width="390"></a><br><sub>HRDPA</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRDPS.render.png" width="390"></a><br><sub>HRDPS</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDPA.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDPA.render.png" width="390"></a><br><sub>RDPA</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDPS.render.png" width="390"></a><br><sub>RDPS</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDWPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDWPS.render.png" width="390"></a><br><sub>RDWPS</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REPS.render.png" width="390"></a><br><sub>REPS</sub></td>
+</tr>
+</table>
+
+### NOAA/NCEP regional models
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRRR.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRRR.render.png" width="390"></a><br><sub>HRRR</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RAP.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RAP.render.png" width="390"></a><br><sub>RAP</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REFS-AK.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REFS-AK.render.png" width="390"></a><br><sub>REFS-AK</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REFS-CONUS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REFS-CONUS.render.png" width="390"></a><br><sub>REFS-CONUS</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RRFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RRFS.render.png" width="390"></a><br><sub>RRFS</sub></td>
+<td></td>
+</tr>
+</table>
+
+### Great Lakes wave models
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Erie.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Erie.render.png" width="390"></a><br><sub>Lake Erie</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Huron-Michigan.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Huron-Michigan.render.png" width="390"></a><br><sub>Lake Huron-Michigan</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Ontario.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Ontario.render.png" width="390"></a><br><sub>Lake Ontario</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Superior.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Superior.render.png" width="390"></a><br><sub>Lake Superior</sub></td>
+</tr>
+</table>
 
 ## Station sampling (`ringSamples`)
 
@@ -487,79 +489,74 @@ this (regional marine/wave models) actually uses.
 `grib2_solarchvision`'s own Java port implements the same Mercator
 support, validated the same way.
 
-## Example renders
+## From source (for development)
 
-Real output from `test/imageRenderSamples.test.js` (see "Testing"
-below) - each domain's own real sample file in `test/grib2_samples/`,
-decoded with this library and plotted with `test-support/basicPlotRender.js`'s
-small red/white/blue colorscale, one pixel per grid point, at full
-native resolution. Click a thumbnail for the full-size original. Each
-one also doubles as a pixel-perfect regression baseline - see
-[`test/image/README.md`](test/image/README.md).
+### Clone using SSH
 
-### Global models
+```sh
+git clone git@github.com:archmoj/grib2class.git
+```
 
-<table>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GDPS.render.png" width="390"></a><br><sub>GDPS</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GDWPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GDWPS.render.png" width="390"></a><br><sub>GDWPS</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GEFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GEFS.render.png" width="390"></a><br><sub>GEFS</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GEPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GEPS.render.png" width="390"></a><br><sub>GEPS</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GFS.render.png" width="390"></a><br><sub>GFS</sub></td>
-<td></td>
-</tr>
-</table>
+or
 
-### CMC regional models
+```sh
+git clone git@github.com:archmoj/grib2class.git --depth 1
+```
 
-<table>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRDPA.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRDPA.render.png" width="390"></a><br><sub>HRDPA</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRDPS.render.png" width="390"></a><br><sub>HRDPS</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDPA.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDPA.render.png" width="390"></a><br><sub>RDPA</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDPS.render.png" width="390"></a><br><sub>RDPS</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDWPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RDWPS.render.png" width="390"></a><br><sub>RDWPS</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REPS.render.png" width="390"></a><br><sub>REPS</sub></td>
-</tr>
-</table>
+### Clone using HTTPS
 
-### NOAA/NCEP regional models
+```sh
+git clone https://github.com/archmoj/grib2class.git
+```
 
-<table>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRRR.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/HRRR.render.png" width="390"></a><br><sub>HRRR</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RAP.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RAP.render.png" width="390"></a><br><sub>RAP</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REFS-AK.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REFS-AK.render.png" width="390"></a><br><sub>REFS-AK</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REFS-CONUS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/REFS-CONUS.render.png" width="390"></a><br><sub>REFS-CONUS</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RRFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/RRFS.render.png" width="390"></a><br><sub>RRFS</sub></td>
-<td></td>
-</tr>
-</table>
+or
 
-### Great Lakes wave models
+```sh
+git clone https://github.com/archmoj/grib2class.git --depth 1
+```
 
-<table>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Erie.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Erie.render.png" width="390"></a><br><sub>Lake Erie</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Huron-Michigan.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Huron-Michigan.render.png" width="390"></a><br><sub>Lake Huron-Michigan</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Ontario.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Ontario.render.png" width="390"></a><br><sub>Lake Ontario</sub></td>
-<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Superior.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Superior.render.png" width="390"></a><br><sub>Lake Superior</sub></td>
-</tr>
-</table>
+### Install dependencies
+
+```sh
+npm install
+```
+
+### Lint
+
+```sh
+npm run lint
+```
+
+### Run tests
+
+```sh
+npm test
+```
+
+See "Testing" below for what `npm test` runs.
+
+### Build the browser bundle
+
+```sh
+npm run build
+```
+
+Only needed for [`dist/grib2class.browser.js`](#browser-usage) (and its
+minified counterpart) - `grib2class.js` itself is still plain JavaScript,
+nothing to compile, and this step is run automatically before every
+`npm publish` (`prepublishOnly`), so it's optional unless you're testing
+a browser-bundle change locally.
+
+Every CI run also builds this and uploads it as a downloadable artifact
+(`grib2class-browser-bundle`, see the "Node.js CI" workflow's Summary
+page) - a way to QA the actual bundle from any branch or PR before a
+release, without a local clone/build or a real `npm publish`. CI then
+downloads that same artifact and runs
+[`test-support/smokeCheckBundle.js`](test-support/smokeCheckBundle.js)
+against it, to catch problems in the upload/download round trip itself
+(a wrong path, a corrupted zip) - [`test/browserBundle.test.js`](test/README.md)
+already covers the bundle's actual decoding correctness, more
+thoroughly, against its own in-memory build.
 
 ## Testing
 
@@ -580,4 +577,3 @@ expressions, no arrow functions/`const`/`let`/template literals). See
 [`test/README.md`](test/README.md) for what each test file covers, the
 three real/synthetic fixtures `parseIntegration.test.js` and
 `imageRender.test.js` share, and what CI uploads on a run.
-
