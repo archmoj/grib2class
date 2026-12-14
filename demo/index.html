@@ -132,11 +132,12 @@
     Color is a red/white/blue diverging scale over each file's own
     min/max (not a shared physical scale across files); a mid-gray pixel
     in the flat view is a missing value (the globe view just leaves
-    those as open ocean). The globe view is centered on each domain's
-    own middle point and only plots the side of the sphere facing the
-    viewer - a regional domain (RAP, HRRR, a Lake) fills in a small
-    patch of it, a global domain (GFS, GDPS, GEFS, ...) fills most of
-    the visible hemisphere. These are the same fixtures grib2class's own
+    those untouched). The globe view is centered on each domain's own
+    middle point and only plots the side of the sphere facing the
+    viewer, with a 30-degree latitude/longitude grid for reference - a
+    regional domain (RAP, HRRR, a Lake) fills in a small patch of it, a
+    global domain (GFS, GDPS, GEFS, ...) fills most of the visible
+    hemisphere. These are the same fixtures grib2class's own
     test suite decodes, served as-is - a couple (REPS, HRDPS) are
     several megabytes, so give those a moment to fetch and decode. Two
     domains aren't offered here: HRDPA and RDPA are packed with PNG

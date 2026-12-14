@@ -129,28 +129,40 @@ function renderGridToCanvas (grid, ratios, canvas) {
 // scattered dots once projected onto a canvas much larger than the
 // grid's own point count.
 function renderGridToGlobeCanvas (grid, ratios, canvas) {
+    // size is deliberately larger than this canvas's own CSS display
+    // size (see the caller, which sets canvas.width/height well above
+    // the on-page box the shared `canvas { max-width }` rule gives it) -
+    // supersampling: the browser's own downscale when it paints this
+    // oversized backing store into a smaller CSS box is what anti-
+    // aliases the hard-edged pixel writes below, without this function
+    // needing to do any blending of its own at their boundaries.
+    // pointSize/margin/lineWidth all scale with size rather than being
+    // fixed pixel counts, so the drawing looks the same proportions at
+    // any resolution, not just the one this was tuned at.
     var size = canvas.width; // caller sets a fixed square size
     var cx = size / 2;
     var cy = size / 2;
-    var radius = size / 2 - 2;
-    var pointSize = 2; // half-width of each splatted block, in pixels
+    var margin = Math.max(2, Math.round(size / 300));
+    var radius = size / 2 - margin;
+    var pointSize = Math.max(1, Math.round(size / 300)); // half-width of each splatted block, in pixels
 
     var ctx = canvas.getContext("2d");
     var img = ctx.createImageData(size, size);
 
-    // Ocean/background fill: opaque light blue inside the disc (so a
-    // domain with gaps or no data still reads as a sphere), fully
-    // transparent outside it (so the disc shows as a circle on the
-    // page, not a square).
-    var oceanR = 208, oceanG = 227, oceanB = 243;
+    // Background fill: opaque white inside the disc (so a domain with
+    // gaps or no data still reads as a sphere, not holes punched in
+    // space), opaque black outside it (space), rather than leaving the
+    // outside transparent - the sphere should read as a sphere sitting
+    // in black space, not a circle cut out of the page.
+    var oceanR = 255, oceanG = 255, oceanB = 255;
     for (var py = 0; py < size; py++) {
         for (var px = 0; px < size; px++) {
             var q0 = 4 * (py * size + px);
             var inside = (px - cx) * (px - cx) + (py - cy) * (py - cy) <= radius * radius;
-            img.data[q0 + 0] = oceanR;
-            img.data[q0 + 1] = oceanG;
-            img.data[q0 + 2] = oceanB;
-            img.data[q0 + 3] = inside ? 255 : 0;
+            img.data[q0 + 0] = inside ? oceanR : 0;
+            img.data[q0 + 1] = inside ? oceanG : 0;
+            img.data[q0 + 2] = inside ? oceanB : 0;
+            img.data[q0 + 3] = 255;
         }
     }
 
@@ -221,6 +233,83 @@ function renderGridToGlobeCanvas (grid, ratios, canvas) {
     }
 
     ctx.putImageData(img, 0, 0);
+
+    drawGraticule(ctx, cx, cy, radius, lon0, sinLat0, cosLat0, size);
+}
+
+// Lines of constant latitude (parallels) and longitude (meridians),
+// every 30 degrees, plus the sphere's own outline - drawn as real
+// vector strokes with ctx.stroke() rather than written into the pixel
+// buffer above, so they come out properly anti-aliased at any
+// resolution instead of picking up the same hard pixel edges as the
+// block-stamped data. Visibility uses the same cosc test as the data
+// loop above: a line crossing the horizon is split into separate
+// subpaths (moveTo wherever it re-enters visibility) rather than drawn
+// straight across the back of the sphere.
+function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, size) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.25)";
+    ctx.lineWidth = Math.max(1, size / 600);
+
+    function project (lonDeg, latDeg) {
+        var lon = lonDeg * Math.PI / 180;
+        var lat = latDeg * Math.PI / 180;
+        var dLon = lon - lon0;
+        var cosc = sinLat0 * Math.sin(lat) + cosLat0 * Math.cos(lat) * Math.cos(dLon);
+        if (cosc < 0) return null; // far side - not visible from here
+
+        var x = radius * Math.cos(lat) * Math.sin(dLon);
+        var y = radius * (cosLat0 * Math.sin(lat) - sinLat0 * Math.cos(lat) * Math.cos(dLon));
+        return [cx + x, cy - y];
+    }
+
+    function drawLine (points) {
+        ctx.beginPath();
+        var drawing = false;
+        for (var i = 0; i < points.length; i++) {
+            if (points[i] === null) {
+                drawing = false;
+                continue;
+            }
+            if (drawing) {
+                ctx.lineTo(points[i][0], points[i][1]);
+            } else {
+                ctx.moveTo(points[i][0], points[i][1]);
+                drawing = true;
+            }
+        }
+        ctx.stroke();
+    }
+
+    var step = 2; // degrees per segment - fine enough for a smooth curve
+    var latDeg, lonDeg;
+
+    // Parallels: -60, -30, 0 (equator), 30, 60 - the poles are single
+    // points, not lines, so they're left out.
+    for (latDeg = -60; latDeg <= 60; latDeg += 30) {
+        var parallel = [];
+        for (lonDeg = 0; lonDeg <= 360; lonDeg += step) {
+            parallel.push(project(lonDeg, latDeg));
+        }
+        drawLine(parallel);
+    }
+
+    // Meridians every 30 degrees, pole to pole.
+    for (lonDeg = 0; lonDeg < 360; lonDeg += 30) {
+        var meridian = [];
+        for (latDeg = -90; latDeg <= 90; latDeg += step) {
+            meridian.push(project(lonDeg, latDeg));
+        }
+        drawLine(meridian);
+    }
+
+    // The sphere's own limb - always exactly a circle by construction
+    // of this projection, so no point-by-point visibility test needed.
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
+    ctx.stroke();
+
+    ctx.restore();
 }
 
 // Everything below is page wiring, not decoder logic: load bytes (either
@@ -239,9 +328,13 @@ function renderGridToGlobeCanvas (grid, ratios, canvas) {
 
     // Fixed square resolution, independent of the grid's own size -
     // this is a projection, not a 1:1 raster of the source like the
-    // flat canvas above.
-    globeCanvas.width = 600;
-    globeCanvas.height = 600;
+    // flat canvas above. Rendered at 2x the CSS box it's displayed in
+    // (demo/index.html's own canvas rule caps it at 600px) so the
+    // browser's own downscale anti-aliases the hard pixel edges from
+    // the block-stamped data below - plain supersampling, no extra
+    // library.
+    globeCanvas.width = 1200;
+    globeCanvas.height = 1200;
 
     function showError (message) {
         errorBox.textContent = message;
