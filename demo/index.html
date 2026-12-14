@@ -7,13 +7,16 @@
 <style>
     body {
         font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-        max-width: 40rem;
+        max-width: 1280px;
         margin: 2rem auto;
         padding: 0 1rem;
         color: #222;
     }
-    h1 {
-        font-size: 1.25rem;
+    /* Prose stays at a readable line length even though the page itself
+       is now wide enough for the (2x bigger) canvas below; the canvas
+       and its neighbours are left at the full body width. */
+    h1, p, .controls, #info {
+        max-width: 40rem;
     }
     p {
         line-height: 1.5;
@@ -28,7 +31,7 @@
     canvas {
         display: block;
         width: 100%;
-        max-width: 640px;
+        max-width: 1280px;
         height: auto;
         background: #fff;
         border: 1px solid #ccc;
