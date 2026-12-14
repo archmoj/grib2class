@@ -46,16 +46,22 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # Only populated when a render didn't match its baseline (see
-      # compareAgainstBaseline in test/imageRenderSamples.test.js) - the
-      # review-ready pair to look at, same role as solarchvision_bim's
-      # own "Upload new/changed baseline candidates" step.
-      - name: Upload failure diagnostics
+      # Only populated when a render didn't match its baseline, or had no
+      # baseline at all yet (see compareAgainstBaseline/
+      # writeNewBaselineCandidate in test/imageRenderSamples.test.js).
+      # new-baseline/ is the review-ready candidate set - only the failed
+      # domains, named to drop straight into test/image/baseline/ once
+      # looked at by eye; actual/ and diff/ (pixel mismatches only, not
+      # missing-baseline cases) still come along for full context. Same
+      # artifact name and role as solarchvision_bim's own "Upload
+      # new/changed baseline candidates" step.
+      - name: Upload new/changed baseline candidates
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: grib2_samples-diffs
+          name: new-baselines
           path: |
+            test/image/new-baseline
             test/image/actual
             test/image/diff
           if-no-files-found: warn

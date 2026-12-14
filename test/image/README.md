@@ -23,6 +23,12 @@ pipeline with no GPU/Xvfb/sharding concerns to work around.
 - **`diff/`** - not committed either. A `pixelmatch`-drawn image
   highlighting exactly which pixels differed, written alongside
   `actual/` on the same mismatch.
+- **`new-baseline/`** - not committed either. The review-ready candidate
+  set: exactly the domains that failed (a real pixel mismatch *or* no
+  baseline existing yet), each written under the same
+  `<domain>.render.png` name `baseline/` itself uses, so the ones worth
+  a look drop straight in - same convention as `solarchvision_bim`'s own
+  `test/image/new-baseline/`. See "Reviewing a failure" below.
 
 This pipeline is fully deterministic (no fonts, no antialiasing, no
 GPU-dependent rasterization - just a numeric decode and a fixed
@@ -32,12 +38,35 @@ expected to match its baseline **exactly**, pixel for pixel - the
 default comparison asserts zero differing pixels, not a tolerance
 threshold.
 
+## Reviewing a failure
+
+There's no separate "update baselines" job in CI - a missing baseline
+(a brand new domain) and a notable diff (a real regression, *or* a
+rendering change that's actually fine) both make
+`imageRenderSamples.test.js` fail, which is exactly when there's
+something worth a human looking at. When that happens, the same test
+also writes that domain's fresh render into
+`test/image/new-baseline/<domain>.render.png` - named to drop straight
+into `test/image/baseline/` once reviewed, so you're not hunting
+through every domain's image to find the handful that actually failed.
+In CI, the `image-tests.yml` workflow uploads `new-baseline/` + `actual/`
++ `diff/` together as the `new-baselines` artifact only `if: failure()`:
+download it, start with `new-baseline/`, look at the images (and their
+diffs against whatever baseline did exist, if any - `actual/`/`diff/`
+are still there for that context), and commit the ones that are
+actually correct into `test/image/baseline/` - a bug would otherwise get
+silently baked in as "correct" if this weren't reviewed by eye first.
+Same convention, same artifact name, as `solarchvision_bim`'s own
+`test/image/` pipeline.
+
 ## Updating a baseline on purpose
 
-When a change is expected to change these renders (a real decode fix,
-like the scan-direction one above), review the new output in `actual/`
-and `diff/` from a normal run first, then regenerate every baseline in
-one go:
+When a change is expected to change every (or most) render - a real
+decode fix, like the scan-direction one above - reviewing one
+`new-baseline/` candidate at a time is more friction than this
+pipeline's full determinism calls for. Review the new output in
+`actual/`/`diff/`/`new-baseline/` from a normal run first, then
+regenerate every baseline in one go instead:
 
 ```sh
 UPDATE_BASELINE=1 npm test

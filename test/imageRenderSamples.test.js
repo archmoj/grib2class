@@ -107,6 +107,20 @@ function imagePath (dir, domain) {
 //
 // UPDATE_BASELINE=1 writes straight to baseline/ instead of comparing -
 // see test/image/README.md's "Updating a baseline on purpose".
+// Writes canvas's current PNG bytes into test/image/new-baseline/, the
+// review-ready candidate set - same role, same filename convention, and
+// same "drop straight into baseline/ once reviewed" intent as
+// solarchvision_bim's own test/image/new-baseline/ (see that project's
+// compare_pixels.py and test/image/README.md's "Baselines" section).
+// Called for every failure below (missing baseline or a real pixel
+// mismatch) - never for a passing domain, so this directory only ever
+// holds the subset actually worth a human looking at.
+function writeNewBaselineCandidate (canvas, domain) {
+    var candidatePath = imagePath("new-baseline", domain);
+    fs.mkdirSync(path.dirname(candidatePath), { recursive: true });
+    fs.writeFileSync(candidatePath, canvas.toBuffer("image/png", { compressionLevel: 9 }));
+}
+
 async function compareAgainstBaseline (canvas, domain) {
     var baselinePath = imagePath("baseline", domain);
 
@@ -115,10 +129,12 @@ async function compareAgainstBaseline (canvas, domain) {
         return;
     }
 
-    assert.ok(
-        fs.existsSync(baselinePath),
-        domain + ": no baseline at " + baselinePath + " - run with UPDATE_BASELINE=1 to create one, review it, then commit it"
-    );
+    if (!fs.existsSync(baselinePath)) {
+        writeNewBaselineCandidate(canvas, domain);
+        assert.fail(
+            domain + ": no baseline at " + baselinePath + " - this render was written to test/image/new-baseline/" + domain + ".render.png; review it, then copy it into test/image/baseline/ (or run UPDATE_BASELINE=1) and commit it"
+        );
+    }
 
     var baseline = PNG.sync.read(fs.readFileSync(baselinePath));
     var width = canvas.width;
@@ -137,11 +153,12 @@ async function compareAgainstBaseline (canvas, domain) {
         fs.mkdirSync(path.dirname(imagePath("diff", domain)), { recursive: true });
         fs.writeFileSync(imagePath("actual", domain), canvas.toBuffer("image/png", { compressionLevel: 9 }));
         fs.writeFileSync(imagePath("diff", domain), PNG.sync.write(diff));
+        writeNewBaselineCandidate(canvas, domain);
     }
 
     assert.equal(
         numDiffPixels, 0,
-        domain + ": " + numDiffPixels + " pixel(s) differ from test/image/baseline/" + domain + ".render.png - see test/image/actual/ and test/image/diff/" + domain + ".render.png, or test/image/README.md if this change is expected"
+        domain + ": " + numDiffPixels + " pixel(s) differ from test/image/baseline/" + domain + ".render.png - see test/image/actual/, test/image/diff/" + domain + ".render.png, and the review-ready candidate at test/image/new-baseline/" + domain + ".render.png, or test/image/README.md if this change is expected"
     );
 }
 
