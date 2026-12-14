@@ -27,6 +27,8 @@ name: Deploy demo to GitHub Pages
 # decodes fine too, but its data is all zero (it exists only to test
 # Mercator projection math, not real values), which would render as an
 # all-transparent blank canvas - left out as not a real domain to demo.
+# GLWU.grib2 decodes and renders fine too; left out by choice, not a
+# technical limitation.
 #
 # One-time manual step this workflow can't do for you: in this repo's
 # Settings -> Pages, set "Source" to "GitHub Actions" (the default is
@@ -80,7 +82,6 @@ jobs:
             GEFS.grib2 \
             GEPS.grib2 \
             GFS.grib2 \
-            GLWU.grib2 \
             HRDPS.grib2 \
             HRRR.grib2 \
             Lake-Erie.grib2 \
