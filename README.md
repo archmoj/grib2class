@@ -101,6 +101,11 @@ nothing to compile, and this step is run automatically before every
 `npm publish` (`prepublishOnly`), so it's optional unless you're testing
 a browser-bundle change locally.
 
+Every CI run also builds this and uploads it as a downloadable artifact
+(`grib2class-browser-bundle`, see the "Node.js CI" workflow's Summary
+page) - a way to QA the actual bundle from any branch or PR before a
+release, without a local clone/build or a real `npm publish`.
+
 ## Usage
 
 ```js

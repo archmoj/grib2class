@@ -56,3 +56,22 @@ jobs:
           else
             echo "No test-output.tap found - test run may not have completed; see the Run tests step above." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # Builds the same dist/ bundle `npm publish` would (prepublishOnly
+      # runs this exact `npm run build` - see README.md's "Build the
+      # browser bundle"), so anyone doing QA on a branch or PR can grab
+      # the real browser bundle straight from this run's Summary page,
+      # without a local clone/build or an actual release. No step above
+      # has `if: always()`, so this (and the upload below) only runs once
+      # lint and the test suite have already passed - a broken build is
+      # never offered up as something to test.
+      - name: Build browser bundle
+        run: npm run build
+
+      - name: Upload browser bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: grib2class-browser-bundle
+          path: dist
+          if-no-files-found: error
+          retention-days: 14
