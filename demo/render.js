@@ -336,38 +336,59 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, size) {
     var errorBox = document.getElementById("error");
     var sampleSelect = document.getElementById("sampleSelect");
     var fileInput = document.getElementById("fileInput");
+    var aaToggle = document.getElementById("aaToggle");
 
-    // Fixed square backing-store resolution, independent of the grid's
-    // own size - this is a projection, not a 1:1 raster of the source
-    // like the flat canvas above. Comfortably above the CSS size it's
-    // actually displayed at (that's set dynamically below, to match
-    // #plot's own height) so the browser's own downscale anti-aliases
-    // the hard pixel edges from the block-stamped data - plain
-    // supersampling, no extra library.
-    globeCanvas.width = 1800;
-    globeCanvas.height = 1800;
+    // The currently-decoded grid, cached so toggling "High-quality
+    // globe" can redraw the globe alone (no re-fetch/re-decode) and a
+    // window resize can redraw it at the new size.
+    var currentGrid = null;
+    var currentRatios = null;
 
     // #globe is square, #plot usually isn't (its own height follows the
-    // grid's own aspect ratio) - matching #globe's displayed height to
-    // #plot's keeps the two canvases visually balanced side by side
-    // instead of #globe just sitting at whatever size its own max-width
-    // happens to give it (demo/index.html gives #globe max-width: none
-    // for exactly this reason - this is what actually controls its
-    // size). A ResizeObserver on #plot re-syncs this on every domain
-    // switch (different grids have different aspect ratios) and on
-    // window resize, not just once at load.
-    function syncGlobeSizeToFlat () {
+    // grid's own size - #plot is shown at native resolution, see
+    // demo/index.html's own note) - matching #globe's displayed height
+    // to #plot's keeps the two canvases visually balanced side by side.
+    // Returns the resulting size in CSS pixels (0 if #plot isn't laid
+    // out yet).
+    function syncGlobeDisplaySize () {
         var h = canvas.getBoundingClientRect().height;
         if (h > 0) {
             globeCanvas.style.width = h + "px";
             globeCanvas.style.height = h + "px";
         }
+        return h;
     }
 
+    // Backing-store resolution is tied directly to the current display
+    // size (not a fixed constant) so the supersample ratio stays the
+    // same regardless of how big #plot - and so #globe - happens to be
+    // for the current domain. aaToggle off (the default - this used to
+    // always be on, but doubling the pixels the per-point splat loop in
+    // renderGridToGlobeCanvas has to touch is real, visible extra time
+    // on the larger global domains) means 1x: the backing store exactly
+    // matches the display size, no supersampling, fastest. Checking it
+    // trades that speed for smoother edges on the next redraw.
+    function renderGlobe () {
+        if (!currentGrid) return;
+        var displaySize = syncGlobeDisplaySize();
+        if (displaySize <= 0) return;
+
+        var scale = aaToggle.checked ? 2 : 1;
+        var backingSize = Math.round(displaySize * scale);
+        globeCanvas.width = backingSize;
+        globeCanvas.height = backingSize;
+        renderGridToGlobeCanvas(currentGrid, currentRatios, globeCanvas);
+    }
+
+    aaToggle.addEventListener("change", renderGlobe);
+
+    // Re-syncs and redraws on every domain switch (different grids have
+    // different native sizes, so #plot's height changes) and on window
+    // resize, not just once at load.
     if (typeof ResizeObserver !== "undefined") {
-        new ResizeObserver(syncGlobeSizeToFlat).observe(canvas);
+        new ResizeObserver(renderGlobe).observe(canvas);
     } else {
-        window.addEventListener("resize", syncGlobeSizeToFlat);
+        window.addEventListener("resize", renderGlobe);
     }
 
     function showError (message) {
@@ -389,13 +410,10 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, size) {
 
             var ratios = computeRatios(grid);
             renderGridToCanvas(grid, ratios, canvas);
-            // #plot's rendered height depends on this grid's own aspect
-            // ratio (its CSS width:100%/height:auto, set above) - sync
-            // now rather than relying solely on the ResizeObserver, so
-            // this also works correctly as a fallback in browsers
-            // without ResizeObserver, not just the common case.
-            syncGlobeSizeToFlat();
-            renderGridToGlobeCanvas(grid, ratios, globeCanvas);
+
+            currentGrid = grid;
+            currentRatios = ratios;
+            renderGlobe();
 
             var corner0 = grid.getLonLat(0, 0);
             var cornerN = grid.getLonLat(grid.Nx - 1, grid.Ny - 1);

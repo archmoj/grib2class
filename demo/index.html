@@ -13,8 +13,8 @@
         color: #222;
     }
     /* Prose stays at a readable line length even though the page itself
-       is now wide enough for the (2x bigger) canvas below; the canvas
-       and its neighbours are left at the full body width. */
+       is wide enough for a large #plot (shown at its native size - see
+       the canvas rules below) to need it. */
     h1, p, .controls, #info {
         max-width: 40rem;
     }
@@ -37,6 +37,11 @@
     .plot-col {
         flex: 1 1 750px;
         min-width: 280px;
+        /* #plot is shown at its native size below - a large domain
+           (HRDPS, RDWPS, ... are 2500+ pixels wide) can be wider than
+           this column, or the page; this lets it scroll in place
+           instead of breaking the page layout. */
+        overflow-x: auto;
     }
     .plot-col h2 {
         font-size: 0.95rem;
@@ -46,28 +51,26 @@
     }
     canvas {
         display: block;
-        width: 100%;
-        max-width: 900px;
-        height: auto;
         background: #fff;
         border: 1px solid #ccc;
     }
-    /* #plot is one real pixel per grid point (set in render.js) - this
-       keeps those pixels sharp on upscale instead of blurring them
-       together. #globe is a fixed-resolution projection, not a 1:1
-       raster of the source grid, so it's left to scale smoothly. */
+    /* #plot is shown at its native resolution - one real CSS pixel per
+       grid point, the same width/height render.js sets on it via
+       canvas.width/height (no width/height rule here to stretch or
+       shrink it) - so it really is "the same size as the grib2 data
+       section" rather than scaled to fit a column. A tiny domain (a
+       Lake) displays small; a large one (HRDPS, GDPS, ...) displays
+       large, scrolling within .plot-col above if needed.
+       image-rendering: pixelated only matters once something scales
+       this (browser zoom, a retina display's own pixel ratio) - at 1:1
+       it's a no-op, but it's what keeps each grid cell a crisp square
+       rather than a blurred one in those cases. */
     #plot {
         image-rendering: pixelated;
     }
     /* #globe's displayed size is set directly in render.js (to match
-       #plot's own rendered height - see its own comment on why), so
-       the shared max-width above would just fight that: without this,
-       on a wide/short-aspect domain the matched height could call for
-       a width past 900px, and max-width would clip the width but not
-       the height, leaving it visibly non-square. */
-    #globe {
-        max-width: none;
-    }
+       #plot's own rendered height - see its own comment on why), so no
+       width/height/max-width rule belongs here either. */
     #info {
         white-space: pre-wrap;
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -122,6 +125,10 @@
         or upload your own:
         <input type="file" id="fileInput" accept=".grib2">
     </label>
+    <label>
+        <input type="checkbox" id="aaToggle">
+        High-quality globe (slower)
+    </label>
 </div>
 
 <div class="plots">
@@ -146,7 +153,12 @@
     viewer, with a 30-degree latitude/longitude grid for reference - a
     regional domain (RAP, HRRR, a Lake) fills in a small patch of it, a
     global domain (GFS, GDPS, GEFS, ...) fills most of the visible
-    hemisphere. These are the same fixtures grib2class's own
+    hemisphere. By default the globe renders at the same resolution it's
+    displayed at; "High-quality globe" renders at 2x that and lets the
+    browser downscale it, smoothing the hard pixel edges at some real
+    cost to how fast it redraws - off unless you turn it on, since most
+    domains don't need it to look right. These are the same fixtures
+    grib2class's own
     test suite decodes, served as-is - a couple (REPS, HRDPS) are
     several megabytes, so give those a moment to fetch and decode. Two
     domains aren't offered here: HRDPA and RDPA are packed with PNG
