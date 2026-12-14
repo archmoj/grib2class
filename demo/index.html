@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>grib2class demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+    body {
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        max-width: 40rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        color: #222;
+    }
+    h1 {
+        font-size: 1.25rem;
+    }
+    p {
+        line-height: 1.5;
+    }
+    .controls {
+        display: flex;
+        gap: 0.75rem;
+        align-items: center;
+        flex-wrap: wrap;
+        margin: 1rem 0;
+    }
+    canvas {
+        display: block;
+        width: 100%;
+        max-width: 640px;
+        height: auto;
+        background: #fff;
+        border: 1px solid #ccc;
+        /* Internal resolution is one pixel per grid point (set in
+           render.js) - this keeps those pixels sharp on upscale instead
+           of blurring them together. */
+        image-rendering: pixelated;
+    }
+    #info {
+        white-space: pre-wrap;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.85rem;
+        color: #444;
+    }
+    #error {
+        color: #b00020;
+    }
+    #error[hidden] {
+        display: none;
+    }
+</style>
+</head>
+<body>
+
+<h1>grib2class demo</h1>
+<p>
+    Decodes a GRIB2 file entirely in the browser with
+    <a href="https://github.com/archmoj/grib2class">grib2class</a> and
+    renders it to a canvas - no server, no conversion step. Pick one of
+    the bundled samples or upload your own <code>.grib2</code> file.
+</p>
+
+<div class="controls">
+    <label>
+        Sample:
+        <select id="sampleSelect">
+            <option value="RAP.grib2">RAP (NOAA, 451x337)</option>
+            <option value="Lake-Ontario.grib2">Lake Ontario (348x158)</option>
+        </select>
+    </label>
+    <label>
+        or upload your own:
+        <input type="file" id="fileInput" accept=".grib2">
+    </label>
+</div>
+
+<canvas id="plot"></canvas>
+<pre id="info"></pre>
+<p id="error" hidden></p>
+
+<p>
+    Color is a red/white/blue diverging scale over each file's own
+    min/max (not a shared physical scale across files); a mid-gray pixel
+    is a missing value. This page can only decode files packed with
+    simple or JPEG2000 packing - PNG-packed files (e.g. CMC's
+    precipitation-analysis products) aren't wired up here, see
+    grib2class's own README for why.
+</p>
+
+<!-- Built fresh from this repo's own grib2class.js by the Pages deploy
+     workflow (see .github/workflows/*.yml) - not pinned to whatever
+     version is currently published on npm, so this demo always matches
+     the code actually in this repo, not a possibly-older release. -->
+<script src="grib2class.browser.min.js"></script>
+<script src="render.js"></script>
+
+</body>
+</html>

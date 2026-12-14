@@ -1,0 +1,78 @@
+name: Deploy demo to GitHub Pages
+
+# Builds this repo's own browser bundle (the same `npm run build`
+# ci.yml's "Build browser bundle" step and `prepublishOnly` both run)
+# and deploys demo/ - plus that freshly-built bundle copied in - to
+# GitHub Pages. Deliberately its own workflow rather than a step bolted
+# onto ci.yml: this needs the pages/id-token permissions below, which
+# ci.yml has no reason to carry, and a deploy should only happen after a
+# push actually lands, not on every pull_request build.
+#
+# demo/ is demo source only - no demo file is listed in package.json's
+# "files" array, so none of this ships in the published npm package;
+# grib2class.browser.min.js is copied in at deploy time (and is already
+# .gitignore'd as build output, same as the rest of dist/), so nothing
+# built is committed either. The demo always matches whatever is
+# actually in this repo, not a possibly-older published release - see
+# demo/index.html's own comment on this.
+#
+# One-time manual step this workflow can't do for you: in this repo's
+# Settings -> Pages, set "Source" to "GitHub Actions" (the default is
+# "Deploy from a branch", which would ignore this workflow entirely).
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Only one Pages deployment at a time; a newer push cancels an in-flight
+# older one rather than queuing behind it, since only the latest state
+# is worth actually publishing.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build browser bundle
+        run: npm run build
+
+      - name: Copy browser bundle into demo
+        run: cp dist/grib2class.browser.min.js demo/
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload demo as Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: demo
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
