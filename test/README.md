@@ -39,7 +39,19 @@ as a separate `grib2_samples-diffs` artifact for review.
   `km` regimes (`0`, `-1`, `>0`).
 - `parseIntegration.test.js` covers the real public API,
   `new grib2class(options).parse(bytes)`, end to end, against three
-  fixtures in [`resources/`](resources/):
+  fixtures in [`resources/`](resources/), plus a regression test for
+  `log: true`: `grib2class.js` destructures `logger.cout` off
+  `logger.js`'s exports and calls it bare (`cout(c)`, not
+  `logger.cout(c)`), but `cout`'s own body used to read
+  `this.printst(c)`, undefined under `"use strict"` once called that
+  way - every real `log: true` parse crashed with "Cannot read
+  properties of undefined (reading 'printst')" until `logger.js` was
+  fixed to call `printst` as a direct function reference instead.
+  Nothing else in this suite ever sets `log: true`, which is exactly why
+  this went uncaught; `console.log` is stubbed for the test's duration
+  (restored in a `finally`) since `log: true` is deliberately verbose
+  and this test cares that parsing completes and decodes correctly, not
+  what gets printed.
   - `simple-packing-ramp-496pts.grib2` - a real GRIB2 message (not
     hand-built), the same fixture `grib2_solarchvision`'s own
     `Grib2DecodeTest.java` uses, generated with ecCodes and

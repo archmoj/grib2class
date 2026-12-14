@@ -85,6 +85,37 @@ test(".parse(): simple packing - values cross the ramp's wrap-around boundary cl
     assert.equal(decoded[51], 1);
 });
 
+test(".parse(): log: true decodes correctly and doesn't throw (regression - logger.js's cout() used to lose its own `this`)", function () {
+    // grib2class.js destructures logger.cout off logger.js's exports
+    // (var cout = logger.cout;) and calls it bare (cout(c), not
+    // logger.cout(c)) - cout's own body used to read `this.printst(c)`,
+    // which is undefined under "use strict" once called that way, and
+    // readGrib2Members() hits that path unconditionally (not just when
+    // something looks unusual), crashing every real .parse() call made
+    // with log: true with "Cannot read properties of undefined (reading
+    // 'printst')". Nothing else in this suite ever sets log: true, which
+    // is exactly why this was never caught before. console.log is
+    // stubbed for the duration (log: true is deliberately verbose - one
+    // line per decoded byte/field - and this test cares that parsing
+    // completes and decodes correctly, not what gets printed), and
+    // restored in finally so a failing assertion can't leave it stubbed
+    // for every test file after this one.
+    var originalLog = console.log;
+    console.log = function () {};
+    try {
+        var g = new grib2class({ numMembers: 1, log: true });
+        g.parse(loadFixture("simple-packing-ramp-496pts.grib2"));
+
+        assert.equal(g.Nx * g.Ny, 496, "16x31 Lat-Lon grid");
+        var decoded = g.DataValues[0];
+        for (var i = 0; i < decoded.length; i++) {
+            assert.equal(decoded[i], i % 50, "mismatch at grid point " + i);
+        }
+    } finally {
+        console.log = originalLog;
+    }
+});
+
 test(".parse(): PNG packing (Template 5.41) hands Section 7 to options.pngdecoder and assembles its RGB bytes correctly", function () {
     var Npts = 496;
     var rgb = Buffer.alloc(Npts * 3);
