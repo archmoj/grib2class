@@ -182,15 +182,26 @@ function renderGridToGlobeCanvas (grid, ratios, canvas) {
         for (var y = y0; y <= y1; y++) {
             for (var x = x0; x <= x1; x++) {
                 var q = 4 * (y * size + x);
-                // Alpha-blend the data color over whatever is already
-                // there (ocean fill, or an earlier point's color), so
-                // colorscale's own partial alpha near the middle of the
-                // range still shows the ocean/previous color through it
-                // instead of just overwriting with a half-transparent
-                // value (putImageData itself never blends).
-                img.data[q + 0] = r * a + img.data[q + 0] * (1 - a);
-                img.data[q + 1] = g * a + img.data[q + 1] * (1 - a);
-                img.data[q + 2] = b * a + img.data[q + 2] * (1 - a);
+                // Alpha-blend against the fixed ocean color, not
+                // img.data[q]'s current (already-written) value: blocks
+                // from nearby source points overlap heavily once
+                // projected, so the same pixel gets written many times
+                // over. Blending against whatever is already there
+                // compounds - repeatedly applying x -> color*a +
+                // x*(1-a) converges toward `color` itself as the number
+                // of overlapping writes grows, even when each
+                // individual blend's alpha is tiny, which silently
+                // dragged the colorscale's near-white midpoint toward
+                // black wherever many points overlapped (visible as
+                // dark streaking in exactly the areas the flat view
+                // shows as clean white). Blending every write against
+                // the same known starting color instead means multiple
+                // overlapping points at one pixel each compute
+                // independently and the last one simply wins, with no
+                // drift.
+                img.data[q + 0] = r * a + oceanR * (1 - a);
+                img.data[q + 1] = g * a + oceanG * (1 - a);
+                img.data[q + 2] = b * a + oceanB * (1 - a);
                 img.data[q + 3] = 255;
             }
         }
