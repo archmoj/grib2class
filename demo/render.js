@@ -659,6 +659,12 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         lastPointerX = e.clientX;
         lastPointerY = e.clientY;
         globeCanvas.setPointerCapture(e.pointerId);
+        // The hover pointermove handler below skips its own work while
+        // dragging (a live readout during rotation would be more
+        // distracting than useful), but that means whatever tooltip was
+        // showing before the drag started would otherwise just sit
+        // there, frozen and increasingly wrong, for the whole gesture.
+        hideHoverTooltip();
     });
 
     globeCanvas.addEventListener("pointermove", function (e) {
