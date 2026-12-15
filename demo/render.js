@@ -1058,7 +1058,9 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         for (var start = 0; start < values.length; start += perRow) {
             var row = [];
             for (var j = start; j < Math.min(start + perRow, values.length); j++) {
-                row.push("m" + j + "  " + (values[j] === null ? "-" : roundForDisplay(values[j])));
+                var cell = "m" + j + ": " + (values[j] === null ? "-" : roundForDisplay(values[j]));
+                if (j < values.length - 1) cell += ",";
+                row.push(cell);
             }
             memberRows.push(row);
         }
