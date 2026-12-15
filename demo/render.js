@@ -195,17 +195,26 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
 
     // Background fill: opaque white inside the disc (so a domain with
     // gaps or no data still reads as a sphere, not holes punched in
-    // space), opaque black outside it (space), rather than leaving the
-    // outside transparent - the sphere should read as a sphere sitting
-    // in black space, not a circle cut out of the page.
+    // space), opaque dark gray outside it (space), rather than leaving
+    // the outside transparent - the sphere should read as a sphere
+    // sitting in space, not a circle cut out of the page. Space is a
+    // dark gray rather than pure black: the same data colors sitting
+    // against pure black read as noticeably more saturated/shifted
+    // (red tends toward magenta, blue toward purple) than the identical
+    // colors against the flat view's white page background - ordinary
+    // simultaneous color contrast, not a rendering difference between
+    // the two views (verified by comparing actual stored pixel values).
+    // A dark gray still clearly reads as "space" while triggering much
+    // less of that shift.
     var oceanR = 255, oceanG = 255, oceanB = 255;
+    var spaceR = 32, spaceG = 32, spaceB = 32;
     for (var py = 0; py < size; py++) {
         for (var px = 0; px < size; px++) {
             var q0 = 4 * (py * size + px);
             var inside = (px - cx) * (px - cx) + (py - cy) * (py - cy) <= radius * radius;
-            img.data[q0 + 0] = inside ? oceanR : 0;
-            img.data[q0 + 1] = inside ? oceanG : 0;
-            img.data[q0 + 2] = inside ? oceanB : 0;
+            img.data[q0 + 0] = inside ? oceanR : spaceR;
+            img.data[q0 + 1] = inside ? oceanG : spaceG;
+            img.data[q0 + 2] = inside ? oceanB : spaceB;
             img.data[q0 + 3] = 255;
         }
     }
