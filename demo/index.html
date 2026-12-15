@@ -12,9 +12,9 @@
         padding: 0 1rem;
         color: #222;
     }
-    /* Prose stays at a readable line length even though the page itself
-       is wide enough for a large #plot (shown at its native size - see
-       the canvas rules below) to need it. */
+    /* Prose stays at a readable line length even though the rest of the
+       page (the two square plot frames side by side) can use the full
+       width. */
     h1, p, .controls, #info {
         max-width: 40rem;
     }
@@ -37,11 +37,6 @@
     .plot-col {
         flex: 1 1 750px;
         min-width: 280px;
-        /* #plot is shown at its native size below - a large domain
-           (HRDPS, RDWPS, ... are 2500+ pixels wide) can be wider than
-           this column, or the page; this lets it scroll in place
-           instead of breaking the page layout. */
-        overflow-x: auto;
     }
     .plot-col h2 {
         font-size: 0.95rem;
@@ -49,30 +44,43 @@
         margin: 0 0 0.35rem;
         color: #444;
     }
+    /* Both views sit in an identically-sized square "frame": width:100%
+       of the (equally-sized) .plot-col, aspect-ratio:1 for the height,
+       so #plot and #globe always end up the same size as each other
+       purely from layout, with no JS needed to keep them in sync.
+       overflow: hidden crops whatever doesn't fit - #globe always
+       renders to exactly fill its frame (see render.js), but #plot is
+       deliberately NOT resized to fit (see #plot's own comment below),
+       so a domain whose native resolution exceeds the frame is cropped
+       and pannable by dragging, same interaction model as the globe's
+       own drag-to-rotate, rather than shown squashed or scrollbar-y. */
+    .plot-frame {
+        width: 100%;
+        aspect-ratio: 1;
+        overflow: hidden;
+        border: 1px solid #ccc;
+    }
     canvas {
         display: block;
         background: #fff;
-        border: 1px solid #ccc;
     }
-    /* #plot is shown at its native resolution - one real CSS pixel per
-       grid point, the same width/height render.js sets on it via
-       canvas.width/height (no width/height rule here to stretch or
-       shrink it) - so it really is "the same size as the grib2 data
-       section" rather than scaled to fit a column. A tiny domain (a
-       Lake) displays small; a large one (HRDPS, GDPS, ...) displays
-       large, scrolling within .plot-col above if needed.
-       image-rendering: pixelated only matters once something scales
-       this (browser zoom, a retina display's own pixel ratio) - at 1:1
-       it's a no-op, but it's what keeps each grid cell a crisp square
-       rather than a blurred one in those cases. It's also draggable
-       (see render.js) to pan it when it's wider than its column -
-       touch-action: pan-y leaves vertical touch-scrolling of the page
-       alone and hands only horizontal drags to that handler, and the
-       cursor states are the usual hint that it's grabbable. */
+    /* #plot's own canvas.width/height (set in render.js) is always the
+       grid's exact native Nx x Ny resolution - one real pixel per grid
+       point, never stretched or shrunk to fit - so there's deliberately
+       no width/height rule here; the square .plot-frame above is what's
+       fixed-size, and #plot is simply cropped to and pannable within it
+       (dragged to reveal whatever's outside the frame) when it's
+       larger. image-rendering: pixelated only matters once something
+       scales this (browser zoom, a retina display's own pixel ratio) -
+       at 1:1 it's a no-op, but it's what keeps each grid cell a crisp
+       square rather than a blurred one in those cases. touch-action:
+       none is needed because dragging can now pan in both directions
+       (unlike when only horizontal overflow existed), so there's no
+       single native touch-scroll direction left to defer to. */
     #plot {
         image-rendering: pixelated;
         cursor: grab;
-        touch-action: pan-y;
+        touch-action: none;
         /* Belt-and-suspenders alongside render.js's preventDefault() on
            pointerdown: stops Chrome specifically from treating a
            mouse-drag here as a native canvas-image drag or text
@@ -83,13 +91,17 @@
     #plot:active {
         cursor: grabbing;
     }
-    /* #globe's displayed size is set directly in render.js (to match
-       #plot's own rendered height - see its own comment on why), so no
-       width/height/max-width rule belongs here either. It's also
-       draggable (see render.js) to tilt/roll it - touch-action: none
-       stops a touch-drag here from also scrolling the page, and the
-       cursor states are the usual hint that it's grabbable. */
+    /* Unlike #plot, #globe fills its frame exactly (width/height:100%)
+       - it has no "native resolution" to preserve, so there's no reason
+       not to size it to match #plot's square exactly; render.js reads
+       the frame's own size to pick the backing-store resolution (see
+       its own comment). It's also draggable (see render.js) to tilt/yaw
+       it - touch-action: none stops a touch-drag here from also
+       scrolling the page, and the cursor states are the usual hint that
+       it's grabbable. */
     #globe {
+        width: 100%;
+        height: 100%;
         cursor: grab;
         touch-action: none;
         user-select: none;
@@ -157,11 +169,11 @@
 <div class="plots">
     <div class="plot-col">
         <h2>Flat (grid-indexed)</h2>
-        <canvas id="plot"></canvas>
+        <div class="plot-frame"><canvas id="plot"></canvas></div>
     </div>
     <div class="plot-col">
         <h2>Globe (orthographic)</h2>
-        <canvas id="globe"></canvas>
+        <div class="plot-frame"><canvas id="globe"></canvas></div>
     </div>
 </div>
 <pre id="info"></pre>
@@ -171,7 +183,11 @@
     Color is a red/white/blue diverging scale over each file's own
     min/max (not a shared physical scale across files); a mid-gray pixel
     in the flat view is a missing value (the globe view just leaves
-    those untouched). The globe view is centered on each domain's own
+    those untouched). Both views sit in an equal-sized square - the flat
+    view always shows the data at its real, unstretched resolution
+    (never squashed to fit), so a domain larger than the square is
+    cropped; drag it to pan around and see the rest. The globe view is
+    centered on each domain's own
     middle point and only plots the side of the sphere facing the
     viewer, with a 30-degree latitude/longitude grid for reference - a
     regional domain (RAP, HRRR, a Lake) fills in a small patch of it, a

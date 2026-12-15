@@ -378,6 +378,8 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 (function () {
     var canvas = document.getElementById("plot");
     var globeCanvas = document.getElementById("globe");
+    var plotFrame = canvas.parentElement;
+    var globeFrame = globeCanvas.parentElement;
     var info = document.getElementById("info");
     var errorBox = document.getElementById("error");
     var sampleSelect = document.getElementById("sampleSelect");
@@ -397,44 +399,36 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // fixed at 0 - the drag handler below only ever changes pitch and
     // yaw - keeping the globe's own Z (vertical/up) axis pointing
     // straight up on screen at all times; projectToScreen still accepts
-    // roll generally, this
-    // page just never drives it away from zero. yaw spins the view
-    // around the N-S polar axis (longitude); see renderGridToGlobeCanvas
-    // for how it's applied.
+    // roll generally, this page just never drives it away from zero.
+    // yaw spins the view around the N-S polar axis (longitude); see
+    // renderGridToGlobeCanvas for how it's applied.
     var pitch = 0;
     var roll = 0;
     var yaw = 0;
 
-    // #globe is square, #plot usually isn't (its own height follows the
-    // grid's own size - #plot is shown at native resolution, see
-    // demo/index.html's own note) - matching #globe's displayed height
-    // to #plot's keeps the two canvases visually balanced side by side.
-    // Returns the resulting size in CSS pixels (0 if #plot isn't laid
-    // out yet).
-    function syncGlobeDisplaySize () {
-        var h = canvas.getBoundingClientRect().height;
-        if (h > 0) {
-            globeCanvas.style.width = h + "px";
-            globeCanvas.style.height = h + "px";
-        }
-        return h;
-    }
-
-    // Backing-store resolution is tied directly to the current display
+    // #plot and #globe are both fixed, equally-sized squares purely via
+    // CSS now (see demo/index.html's own comment on .plot-frame) - no JS
+    // needed to keep their displayed sizes in sync with each other.
+    // #globe still needs its backing-store (pixel buffer) resolution
+    // set in JS, since that's a canvas property, not a CSS one; this
+    // reads its own frame's current size directly, rather than
+    // #plot's, since the two are already the same size by construction.
+    //
+    // That resolution is tied directly to the frame's current display
     // size (not a fixed constant) so the supersample ratio stays the
-    // same regardless of how big #plot - and so #globe - happens to be
-    // for the current domain. This was briefly a user-facing toggle
-    // (1x, the fastest option, vs. 2x supersampled for smoother edges);
-    // measuring both across every bundled domain showed the gap between
-    // them was small (resolution isn't the dominant cost here - the
-    // per-source-point visit loop in renderGridToGlobeCanvas, capped by
-    // its own fixed budget regardless of resolution, is), so 2x is worth
-    // keeping always rather than asking anyone to choose.
+    // same regardless of how big the page's layout happens to make the
+    // frame. This was briefly a user-facing toggle (1x, the fastest
+    // option, vs. 2x supersampled for smoother edges); measuring both
+    // across every bundled domain showed the gap between them was small
+    // (resolution isn't the dominant cost here - the per-source-point
+    // visit loop in renderGridToGlobeCanvas, capped by its own fixed
+    // budget regardless of resolution, is), so 2x is worth keeping
+    // always rather than asking anyone to choose.
     var GLOBE_SUPERSAMPLE = 2;
 
     function renderGlobe () {
         if (!currentGrid) return;
-        var displaySize = syncGlobeDisplaySize();
+        var displaySize = globeFrame.clientWidth;
         if (displaySize <= 0) return;
 
         var backingSize = Math.round(displaySize * GLOBE_SUPERSAMPLE);
@@ -496,16 +490,20 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     globeCanvas.addEventListener("pointerup", endGlobeDrag);
     globeCanvas.addEventListener("pointercancel", endGlobeDrag);
 
-    // Dragging #plot pans it - only meaningful when it's wider than its
-    // column (a large native-resolution domain like HRDPS/RDWPS, see
-    // .plot-col's own overflow-x: auto in demo/index.html); on a small
-    // domain that fits entirely there's no scroll range to move within,
-    // so the drag is simply a harmless no-op (scrollLeft stays clamped
-    // at 0). #plot's own touch-action: pan-y (demo/index.html) leaves
-    // vertical touch-scrolling of the page alone and hands only
-    // horizontal drags to this handler.
+    // Dragging #plot pans it within its square frame (demo/index.html's
+    // .plot-frame) in whichever direction(s) it's actually bigger than
+    // the frame - a large native-resolution domain (HRDPS/RDWPS are
+    // 2500+ px wide; a few are tall rather than wide) can overflow
+    // either axis, or both. On a small domain that fits entirely
+    // there's no scroll range to move within, so the drag is simply a
+    // harmless no-op in that direction (scrollLeft/scrollTop stay
+    // clamped at their limits). #plot's own touch-action: none
+    // (demo/index.html) is needed because there's no longer a single
+    // native touch-scroll direction to defer to, now that panning can
+    // go either way.
     var plotDragging = false;
     var lastPlotPointerX = 0;
+    var lastPlotPointerY = 0;
 
     canvas.addEventListener("pointerdown", function (e) {
         // See the matching comment on #globe's own pointerdown - same
@@ -513,17 +511,21 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         e.preventDefault();
         plotDragging = true;
         lastPlotPointerX = e.clientX;
+        lastPlotPointerY = e.clientY;
         canvas.setPointerCapture(e.pointerId);
     });
 
     canvas.addEventListener("pointermove", function (e) {
         if (!plotDragging) return;
         var dx = e.clientX - lastPlotPointerX;
+        var dy = e.clientY - lastPlotPointerY;
         lastPlotPointerX = e.clientX;
+        lastPlotPointerY = e.clientY;
 
         // Content tracks the cursor, like grabbing and dragging the
         // image itself, rather than appearing to move opposite it.
-        canvas.parentElement.scrollLeft -= dx;
+        plotFrame.scrollLeft -= dx;
+        plotFrame.scrollTop -= dy;
     });
 
     function endPlotDrag () {
@@ -532,11 +534,23 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     canvas.addEventListener("pointerup", endPlotDrag);
     canvas.addEventListener("pointercancel", endPlotDrag);
 
-    // Re-syncs and redraws on every domain switch (different grids have
-    // different native sizes, so #plot's height changes) and on window
-    // resize, not just once at load.
+    // Centers whatever's currently decoded within #plot's square frame -
+    // the natural starting point for a domain larger than the frame,
+    // rather than showing its top-left corner by default. A no-op in
+    // either axis where the canvas is smaller than the frame (the
+    // subtraction goes negative, and scrollLeft/scrollTop simply clamp
+    // to 0, which is exactly "fits, nothing to center").
+    function centerPlotView () {
+        plotFrame.scrollLeft = (canvas.width - plotFrame.clientWidth) / 2;
+        plotFrame.scrollTop = (canvas.height - plotFrame.clientHeight) / 2;
+    }
+
+    // Redraws the globe whenever its own frame's size changes - a
+    // window resize, or the page reflowing for any other reason - not
+    // just once at load. No longer needs to watch #plot at all, since
+    // the two frames are sized purely by (the same) CSS now.
     if (typeof ResizeObserver !== "undefined") {
-        new ResizeObserver(renderGlobe).observe(canvas);
+        new ResizeObserver(renderGlobe).observe(globeFrame);
     } else {
         window.addEventListener("resize", renderGlobe);
     }
@@ -560,14 +574,16 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 
             var ratios = computeRatios(grid);
             renderGridToCanvas(grid, ratios, canvas);
+            centerPlotView();
 
             currentGrid = grid;
             currentRatios = ratios;
 
             // A new domain starts from the same centered, unrotated
             // view every time, regardless of how the previous domain's
-            // globe was left - the drag is a per-domain exploration, not
-            // a standing camera setting that should carry over.
+            // globe (and flat view's pan position, see centerPlotView
+            // above) was left - dragging is a per-domain exploration,
+            // not a standing camera setting that should carry over.
             pitch = 0;
             roll = 0;
             yaw = 0;
