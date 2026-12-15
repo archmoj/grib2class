@@ -46,6 +46,7 @@ var grib2class = require("../grib2class.js");
 var basicPlotRender = require("../test-support/basicPlotRender.js");
 var jpeg2000Decoder = require("../jpeg2000decoder.js");
 var pngjsDecoder = require("../test-support/pngjsDecoder.js");
+var countGribMessages = require("../test-support/countGribMessages.js");
 
 var noopCall = { before: function () {}, after: function () {} };
 
@@ -86,12 +87,20 @@ function loadSample (name) {
 }
 
 function parseSample (row) {
-    var options = { numMembers: 1, log: false };
+    var bytes = loadSample(row.domain);
+
+    // numMembers is however many GRIB2 messages this file actually has
+    // (see countGribMessages's own comment) - 1 for a deterministic
+    // model, 21 for GEPS/REPS - rather than hard-coding 1 regardless,
+    // which would silently decode only an ensemble's first member and
+    // never exercise basicPlotRender's own multi-member averaging at
+    // all for the two domains that actually have more than one.
+    var options = { numMembers: countGribMessages(bytes), log: false };
     if (row.decoder === "jpeg2000") options.jpeg2000decoder = jpeg2000Decoder;
     if (row.decoder === "png") options.pngdecoder = pngjsDecoder;
 
     var g = new grib2class(options);
-    g.parse(loadSample(row.domain));
+    g.parse(bytes);
     return g;
 }
 
