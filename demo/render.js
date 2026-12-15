@@ -732,10 +732,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         var lonLat = currentGrid.getLonLat(col, row);
         var value = sampleFlatValue(currentGrid, col, row);
 
-        showHoverTooltip(e.clientX, e.clientY, [
-            "lon " + lonLat[0].toFixed(3) + ", lat " + lonLat[1].toFixed(3),
-            value === null ? "no data" : formatHoverValue(value, describeUnit(currentGrid))
-        ]);
+        showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, lonLat, value));
     });
     canvas.addEventListener("pointerleave", hideHoverTooltip);
 
@@ -783,10 +780,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
             return;
         }
 
-        showHoverTooltip(e.clientX, e.clientY, [
-            "lon " + lonLat[0].toFixed(3) + ", lat " + lonLat[1].toFixed(3),
-            formatHoverValue(value, describeUnit(currentGrid))
-        ]);
+        showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, lonLat, value));
     });
     globeCanvas.addEventListener("pointerleave", hideHoverTooltip);
 
@@ -964,6 +958,22 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     function formatHoverValue (value, unit) {
         var text = (Math.round(value * 1000) / 1000).toString();
         return unit ? text + " " + unit : text;
+    }
+
+    // Shared by both canvases' pointermove handlers: the variable name
+    // and level identify *what* is being hovered (same for every pixel,
+    // so shown first), then the lon/lat and value say *where* and *what
+    // value* at the cursor. describeVariable/describeLevel just read
+    // fields info.js already filled in at decode time, so recomputing
+    // them on every pointermove costs nothing extra.
+    function hoverLines (grid, lonLat, value) {
+        var lines = [];
+        var variable = describeVariable(grid);
+        var level = describeLevel(grid);
+        if (variable) lines.push(variable + (level ? " @ " + level : ""));
+        lines.push("lon " + lonLat[0].toFixed(3) + ", lat " + lonLat[1].toFixed(3));
+        lines.push(value === null ? "no data" : formatHoverValue(value, describeUnit(grid)));
+        return lines;
     }
 
     function decodeAndRender (bytes, label) {
