@@ -676,6 +676,49 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         return match ? (match[1] + " (" + match[2] + ")") : nameAndUnit;
     }
 
+    // grid.meta.TypeOfFirstFixedSurface (set the same way as
+    // describeVariable's own field, same lookup-table mechanism) names
+    // the KIND of level this field is on, e.g. "Specified Height Level
+    // Above Ground" or "Isobaric Surface" - grib2class.js only reads
+    // Section 4's level-TYPE byte, not the scale/value bytes right after
+    // it (the actual height or pressure number, e.g. "2m" vs "10m"), so
+    // two domains both at "Specified Height Level Above Ground" can't be
+    // told apart any further than that here.
+    function describeLevel (grid) {
+        return (grid.meta && grid.meta.TypeOfFirstFixedSurface) || null;
+    }
+
+    function pad2 (n) {
+        return (n < 10 ? "0" : "") + n;
+    }
+
+    // grid.Year/Month/Day/Hour (Section 1) are the model's own reference
+    // ("run") time - plain numbers on the instance, not looked up
+    // through info.js since there's no code table involved.
+    function formatRunTime (grid) {
+        if (grid.Year == null) return null;
+        return grid.Year + "-" + pad2(grid.Month) + "-" + pad2(grid.Day) + " " + pad2(grid.Hour) + "Z";
+    }
+
+    // grib2class.js works out IndicatorOfUnitOfTimeRange's own human-
+    // readable text only to log it (see its own switch statement, right
+    // before it reads ForecastTimeInDefinedUnits) - never stored back
+    // onto the instance or into meta, so there's nothing to read here.
+    // This is the same lookup, kept as its own small table so the demo
+    // can show a forecast lead time too without reaching into the
+    // library's internals to get at it.
+    var FORECAST_TIME_UNITS = {
+        0: "Minute", 1: "Hour", 2: "Day", 3: "Month", 4: "Year",
+        5: "Decade (10 years)", 6: "Normal (30 years)", 7: "Century (100 years)",
+        10: "3 hours", 11: "6 hours", 12: "12 hours", 13: "Second"
+    };
+
+    function formatForecastTime (grid) {
+        if (grid.ForecastTimeInDefinedUnits == null) return null;
+        var unit = FORECAST_TIME_UNITS[grid.IndicatorOfUnitOfTimeRange];
+        return "+" + grid.ForecastTimeInDefinedUnits + (unit ? " " + unit : " (unit code " + grid.IndicatorOfUnitOfTimeRange + ")");
+    }
+
     function decodeAndRender (bytes, label) {
         showError("");
         try {
@@ -712,11 +755,19 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
             renderGlobe();
 
             var variable = describeVariable(grid);
+            var level = describeLevel(grid);
+            var runTime = formatRunTime(grid);
+            var forecastTime = formatForecastTime(grid);
+            var centre = grid.meta && grid.meta.IdentificationOfCentre;
+
             var corner0 = grid.getLonLat(0, 0);
             var cornerN = grid.getLonLat(grid.Nx - 1, grid.Ny - 1);
             info.textContent =
                 label + "\n" +
                 (variable ? variable + "\n" : "") +
+                (level ? "level: " + level + "\n" : "") +
+                (runTime ? "run: " + runTime + (forecastTime ? "  forecast: " + forecastTime : "") + "\n" : "") +
+                (centre ? "centre: " + centre + "\n" : "") +
                 grid.Nx + " x " + grid.Ny + " grid points\n" +
                 "corner (0,0): lon " + corner0[0].toFixed(3) + ", lat " + corner0[1].toFixed(3) + "\n" +
                 "corner (Nx-1,Ny-1): lon " + cornerN[0].toFixed(3) + ", lat " + cornerN[1].toFixed(3);
