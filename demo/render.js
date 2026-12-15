@@ -667,6 +667,16 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
             .catch(function (e) { showError("Could not fetch " + name + ": " + e.message); });
     }
 
+    // Shared by both #fileInput's own "change" (the file picker) and the
+    // page-wide drag-and-drop below - either way a File object is all
+    // that's needed from here on.
+    function loadFile (file) {
+        var reader = new FileReader();
+        reader.onload = function () { decodeAndRender(reader.result, file.name); };
+        reader.onerror = function () { showError("Could not read " + file.name); };
+        reader.readAsArrayBuffer(file);
+    }
+
     sampleSelect.addEventListener("change", function () {
         fileInput.value = "";
         loadSample(sampleSelect.value);
@@ -675,11 +685,40 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     fileInput.addEventListener("change", function () {
         var file = fileInput.files[0];
         if (!file) return;
+        loadFile(file);
+    });
 
-        var reader = new FileReader();
-        reader.onload = function () { decodeAndRender(reader.result, file.name); };
-        reader.onerror = function () { showError("Could not read " + file.name); };
-        reader.readAsArrayBuffer(file);
+    // Dropping a file anywhere on the page is a shortcut for the file
+    // picker: after downloading a .grib2 from one of the links above,
+    // there's no need to open "Choose file" and navigate back to the
+    // Downloads folder by hand - the downloaded file can just be dragged
+    // straight from there onto this page instead. preventDefault on
+    // dragover is required for drop to fire at all (the browser's
+    // default action for a dropped file, with no handler, is to
+    // navigate away to it); body.drag-over (demo/index.html) gives a
+    // visible cue that a drop will be accepted while one is in progress.
+    document.addEventListener("dragover", function (e) {
+        e.preventDefault();
+        document.body.classList.add("drag-over");
+    });
+
+    document.addEventListener("dragleave", function (e) {
+        // Fires on every child the pointer crosses while dragging, not
+        // just on leaving the page - only clear the cue once the drag
+        // has actually left the window (relatedTarget is null there;
+        // for a child-to-child move it points at the element entered).
+        if (e.relatedTarget === null) document.body.classList.remove("drag-over");
+    });
+
+    document.addEventListener("drop", function (e) {
+        e.preventDefault();
+        document.body.classList.remove("drag-over");
+
+        var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (!file) return;
+
+        fileInput.value = ""; // so re-picking this same file via "Choose file" later still fires change
+        loadFile(file);
     });
 
     loadSample(sampleSelect.value);

@@ -32,6 +32,21 @@
         font-size: 0.85rem;
         color: #666;
     }
+    /* Visible cue that a drag-and-drop (render.js's page-wide drop
+       handler) will be accepted - a dashed outline inset from the
+       viewport edge rather than a full overlay, so the page underneath
+       (and whatever's already on the canvases) stays readable while
+       dragging. */
+    body.drag-over::after {
+        content: "";
+        position: fixed;
+        inset: 0.5rem;
+        border: 0.2rem dashed #4a90d9;
+        border-radius: 0.5rem;
+        background: rgba(74, 144, 217, 0.05);
+        pointer-events: none;
+        z-index: 1000;
+    }
     .plots {
         display: flex;
         gap: 1rem;
@@ -171,7 +186,7 @@
         or open a local file:
         <input type="file" id="fileInput" accept=".grib2">
     </label>
-    <span class="upload-note">(decoded entirely in your browser - nothing leaves your computer)</span>
+    <span class="upload-note">(decoded entirely in your browser - nothing leaves your computer; you can also just drag a <code>.grib2</code> file anywhere onto this page)</span>
 </div>
 <p class="upload-note">
     Want something fresher than the bundled samples? CMC's open-data site
@@ -187,7 +202,8 @@
     <a href="https://dd.weather.gc.ca/today/model_rdwps/huron-michigan/1km/00/">huron-michigan</a>,
     <a href="https://dd.weather.gc.ca/today/model_rdwps/ontario/1km/00/">ontario</a> and
     <a href="https://dd.weather.gc.ca/today/model_rdwps/superior/1km/00/">superior</a>.
-    Download a file from any of these listings and open it above.
+    Download a file from any of these listings, then drag it onto this
+    page (or open it above) to render it straight away.
 </p>
 
 <div class="plots">
