@@ -157,6 +157,24 @@
         font-size: 0.85rem;
         color: #444;
     }
+    /* Follows the cursor over #plot/#globe (render.js's own pointermove
+       handlers set left/top and toggle [hidden]) - fixed positioning so
+       clientX/clientY (viewport-relative) can be used directly with no
+       scroll-offset math. pointer-events: none keeps the tooltip itself
+       from ever being the thing the mouse is "over", which would
+       otherwise make it flicker in and out as the cursor crosses it. */
+    .hover-tooltip {
+        position: fixed;
+        z-index: 1000;
+        pointer-events: none;
+        white-space: pre;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.8rem;
+        background: rgba(20, 20, 20, 0.85);
+        color: #fff;
+        padding: 0.3rem 0.5rem;
+        border-radius: 0.3rem;
+    }
     #error {
         color: #b00020;
     }
@@ -240,6 +258,7 @@
         <div class="plot-frame"><canvas id="globe"></canvas></div>
     </div>
 </div>
+<div id="hoverTooltip" class="hover-tooltip" hidden></div>
 <pre id="info"></pre>
 <p id="error" hidden></p>
 
@@ -263,7 +282,11 @@
     domains aren't offered here: HRDPA and RDPA are packed with PNG
     (Template 5.41) rather than simple or JPEG2000 packing, and this
     page doesn't wire up a PNG decoder - see grib2class's own README for
-    why that one, unlike JPEG2000, isn't bundled.
+    why that one, unlike JPEG2000, isn't bundled. Hover either view to
+    read the value under the cursor (the globe's is bilinearly
+    interpolated between the 4 nearest grid points, since the cursor
+    rarely lands exactly on one; the flat view's is read directly, one
+    canvas pixel per grid point).
 </p>
 
 <!-- Built fresh from this repo's own grib2class.js by the Pages deploy

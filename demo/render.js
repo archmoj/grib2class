@@ -167,6 +167,18 @@ function countGribMessages (bytes) {
 // for display via CSS (image-rendering: pixelated), not by rendering at
 // a larger resolution, so what's on screen is still exactly what was
 // decoded.
+// True when the native data's row order runs south-to-north (so row 0
+// has to be drawn last/south, flipping every row top-to-bottom) for the
+// image to come out north-up - shared by renderGridToCanvas and the
+// flat-view hover lookup below, which both need the exact same
+// canvas-row <-> grid-row mapping (it's its own inverse, a reflection).
+function flatRowIsFlipped (grid) {
+    var midIx = Math.floor((grid.Nx - 1) / 2);
+    var latAtRow0 = grid.getLonLat(midIx, 0)[1];
+    var latAtLastRow = grid.getLonLat(midIx, grid.Ny - 1)[1];
+    return latAtRow0 < latAtLastRow;
+}
+
 function renderGridToCanvas (grid, ratios, canvas) {
     var nx = grid.Nx;
     var ny = grid.Ny;
@@ -176,10 +188,7 @@ function renderGridToCanvas (grid, ratios, canvas) {
     var ctx = canvas.getContext("2d");
     var img = ctx.createImageData(nx, ny);
 
-    var midIx = Math.floor((nx - 1) / 2);
-    var latAtRow0 = grid.getLonLat(midIx, 0)[1];
-    var latAtLastRow = grid.getLonLat(midIx, ny - 1)[1];
-    var flipRows = latAtRow0 < latAtLastRow;
+    var flipRows = flatRowIsFlipped(grid);
 
     for (var destRow = 0; destRow < ny; destRow++) {
         var srcRow = flipRows ? (ny - 1 - destRow) : destRow;
@@ -266,6 +275,54 @@ function projectToScreen (lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRo
     if (pz < 0) return null; // facing away from the viewer after the full rotation
 
     return [cx + radius * rx, cy - radius * py];
+}
+
+// The exact inverse of projectToScreen above - screen pixel back to
+// [lonDeg, latDeg] - used for the globe's hover readout (render.js's
+// page-wiring IIFE below), not by the renderer itself. Each step just
+// undoes the matching forward step, in reverse order: recover the
+// post-pitch/post-roll view-space point from the screen position
+// (taking the positive root for pz, since only pz >= 0 is ever drawn -
+// see projectToScreen's own check above - so that's the only root a
+// visible pixel could have come from); un-rotate by pitch, then by
+// roll, to get back to the pre-rotation unit vector (vx, vy, vz); then
+// solve the forward function's own vx/vy/vz equations for (lat, dLon)
+// directly, as a 2x2 linear system in (sinLat, cosLat*cos(dLon)) with a
+// closed-form inverse (determinant is exactly -1, since sinLat0 and
+// cosLat0 are a sine/cosine pair) - this is the standard inverse-
+// orthographic-projection construction, just carried through this
+// function's own pitch/roll/yaw convention instead of the textbook
+// "pitch=roll=0" case it's usually shown for. Returns null for a screen
+// position outside the drawn disc (nothing was ever projected there).
+function unprojectFromScreen (screenX, screenY, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy) {
+    var rx = (screenX - cx) / radius;
+    var py = (cy - screenY) / radius;
+    var rr = rx * rx + py * py;
+    if (rr > 1) return null; // outside the sphere's silhouette
+
+    var pz = Math.sqrt(Math.max(0, 1 - rr)); // positive root: the near (visible) hemisphere
+
+    // Undo pitch: (ry, vz) <- (py, pz)
+    var ry = py * cosPitch + pz * sinPitch;
+    var vz = pz * cosPitch - py * sinPitch;
+
+    // Undo roll: (vx, vy) <- (rx, ry)
+    var vx = rx * cosRoll + ry * sinRoll;
+    var vy = ry * cosRoll - rx * sinRoll;
+
+    // Solve vz = sinLat0*sinLat + cosLat0*X, vy = cosLat0*sinLat - sinLat0*X
+    // for (sinLat, X) where X = cosLat*cos(dLon) - this pair's own
+    // inverse, worked out from sinLat0^2 + cosLat0^2 = 1.
+    var sinLat = sinLat0 * vz + cosLat0 * vy;
+    sinLat = Math.max(-1, Math.min(1, sinLat));
+    var cosLat = Math.sqrt(Math.max(0, 1 - sinLat * sinLat));
+    var X = cosLat0 * vz - sinLat0 * vy;
+
+    var lat = Math.asin(sinLat);
+    var dLon = Math.atan2(vx, X); // vx = cosLat*sin(dLon), X = cosLat*cos(dLon); cosLat > 0 cancels out of the ratio
+    var lon = lon0 + dLon;
+
+    return [lon * 180 / Math.PI, lat * 180 / Math.PI];
 }
 
 function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
@@ -524,6 +581,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     var errorBox = document.getElementById("error");
     var sampleSelect = document.getElementById("sampleSelect");
     var fileInput = document.getElementById("fileInput");
+    var hoverTooltip = document.getElementById("hoverTooltip");
 
     // The currently-decoded grid, cached so a window resize - or a
     // drag, see below - can redraw the globe alone (no re-fetch/re-
@@ -630,6 +688,102 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     globeCanvas.addEventListener("pointerup", endGlobeDrag);
     globeCanvas.addEventListener("pointercancel", endGlobeDrag);
 
+    function showHoverTooltip (clientX, clientY, lines) {
+        hoverTooltip.textContent = lines.join("\n");
+        hoverTooltip.hidden = false;
+        // Offset a little past the cursor tip so the tooltip doesn't
+        // sit directly under the pointer (which would make it flicker
+        // as the pointer ends up "over" the tooltip instead of the
+        // canvas) - pointer-events:none on the tooltip (demo/index.html)
+        // is the other half of preventing that.
+        hoverTooltip.style.left = (clientX + 14) + "px";
+        hoverTooltip.style.top = (clientY + 14) + "px";
+    }
+
+    function hideHoverTooltip () {
+        hoverTooltip.hidden = true;
+    }
+
+    // #plot is drawn one canvas pixel per native grid point (see
+    // renderGridToCanvas and flatRowIsFlipped), but displayed scaled
+    // down to fit its frame (demo/index.html's own comment on #plot) -
+    // getBoundingClientRect gives the on-page (CSS) size, and
+    // canvas.width/height the backing (native) one, so their ratio is
+    // exactly the scale factor needed to turn a mouse position back into
+    // a grid index.
+    canvas.addEventListener("pointermove", function (e) {
+        if (!currentGrid) return;
+
+        var rect = canvas.getBoundingClientRect();
+        var col = Math.floor((e.clientX - rect.left) * (canvas.width / rect.width));
+        var destRow = Math.floor((e.clientY - rect.top) * (canvas.height / rect.height));
+        if (col < 0 || col >= currentGrid.Nx || destRow < 0 || destRow >= currentGrid.Ny) {
+            hideHoverTooltip();
+            return;
+        }
+
+        var row = flatRowIsFlipped(currentGrid) ? (currentGrid.Ny - 1 - destRow) : destRow;
+        var lonLat = currentGrid.getLonLat(col, row);
+        var value = sampleFlatValue(currentGrid, col, row);
+
+        showHoverTooltip(e.clientX, e.clientY, [
+            "lon " + lonLat[0].toFixed(3) + ", lat " + lonLat[1].toFixed(3),
+            value === null ? "no data" : formatHoverValue(value, describeUnit(currentGrid))
+        ]);
+    });
+    canvas.addEventListener("pointerleave", hideHoverTooltip);
+
+    // The globe is a continuous projection rather than a 1:1 pixel grid,
+    // so recovering a grid value takes the actual inverse projection
+    // (unprojectFromScreen) rather than a direct index lookup - see that
+    // function's own comment. cx/cy/radius here are recomputed exactly
+    // as renderGridToGlobeCanvas computes them from the same
+    // canvas.width, so this always matches whatever was last drawn.
+    // Shown only while not dragging - a continuously-updating readout
+    // while also spinning the globe would be more distracting than
+    // useful, and the exact same screen position means something
+    // different (a new lon/lat) on every frame of a drag anyway.
+    globeCanvas.addEventListener("pointermove", function (e) {
+        if (dragging || !currentGrid) return;
+
+        var rect = globeCanvas.getBoundingClientRect();
+        var scale = globeCanvas.width / rect.width;
+        var screenX = (e.clientX - rect.left) * scale;
+        var screenY = (e.clientY - rect.top) * scale;
+
+        var size = globeCanvas.width;
+        var cx = size / 2;
+        var cy = size / 2;
+        var margin = Math.max(2, Math.round(size / 300));
+        var radius = size / 2 - margin;
+
+        var midLonLat = currentGrid.getLonLat(Math.floor((currentGrid.Nx - 1) / 2), Math.floor((currentGrid.Ny - 1) / 2));
+        var lon0 = midLonLat[0] * Math.PI / 180 + yaw;
+        var lat0 = midLonLat[1] * Math.PI / 180;
+
+        var lonLat = unprojectFromScreen(
+            screenX, screenY, lon0, Math.sin(lat0), Math.cos(lat0),
+            Math.cos(roll), Math.sin(roll), Math.cos(pitch), Math.sin(pitch),
+            radius, cx, cy
+        );
+        if (lonLat === null) {
+            hideHoverTooltip(); // off the sphere entirely (space)
+            return;
+        }
+
+        var value = sampleGlobeValue(currentGrid, lonLat[0], lonLat[1]);
+        if (value === null) {
+            hideHoverTooltip(); // on the sphere, but outside this grid's own coverage
+            return;
+        }
+
+        showHoverTooltip(e.clientX, e.clientY, [
+            "lon " + lonLat[0].toFixed(3) + ", lat " + lonLat[1].toFixed(3),
+            formatHoverValue(value, describeUnit(currentGrid))
+        ]);
+    });
+    globeCanvas.addEventListener("pointerleave", hideHoverTooltip);
+
     // #plot is scaled down (never up) to fit entirely within its square
     // frame and centered there by CSS (see demo/index.html's own
     // comments on .plot-frame and #plot) - the full extent is always
@@ -717,6 +871,67 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         if (grid.ForecastTimeInDefinedUnits == null) return null;
         var unit = FORECAST_TIME_UNITS[grid.IndicatorOfUnitOfTimeRange];
         return "+" + grid.ForecastTimeInDefinedUnits + (unit ? " " + unit : " (unit code " + grid.IndicatorOfUnitOfTimeRange + ")");
+    }
+
+    // Same "Name(unit)" string describeVariable reads, just keeping the
+    // unit half alone - for appending to a hovered value (e.g. "276.3
+    // K") rather than the variable's own name, which is shown once for
+    // the whole domain already (see decodeAndRender's info.textContent).
+    function describeUnit (grid) {
+        var nameAndUnit = (grid.meta && grid.meta.ParameterNumberByProductDisciplineAndParameterCategory) || grid.ParameterNameAndUnit;
+        if (!nameAndUnit) return null;
+
+        var match = nameAndUnit.match(/\(([^()]*)\)$/);
+        return match ? match[1] : null;
+    }
+
+    // The flat view is drawn one canvas pixel per native grid point (see
+    // renderGridToCanvas), so a hovered pixel's value is a direct index,
+    // not an interpolation - this just averages across ensemble members
+    // (skipping any that are NaN at this point, the same policy
+    // computeRatios uses) rather than reading a single one.
+    function sampleFlatValue (grid, ix, iy) {
+        var i = iy * grid.Nx + ix;
+        var sum = 0;
+        var n = 0;
+        for (var m = 0; m < grid.DataValues.length; m++) {
+            var v = grid.DataValues[m][i];
+            if (isNaN(v)) continue;
+            sum += v;
+            n++;
+        }
+        return n > 0 ? sum / n : null;
+    }
+
+    // The globe is a continuous projection, so a hovered screen position
+    // only rarely lands exactly on a native grid vertex - grid.getValue
+    // (grib2class.js's own coordinate lookup, see README.md's
+    // "Coordinate lookups" section) bilinearly interpolates the 4
+    // surrounding vertices by default, which reads better under the
+    // mouse than snapping to "nearest" would. Averaged across members
+    // the same way sampleFlatValue is, and for the same reason: a point
+    // only one ensemble member happens to mask out (e.g. right at a
+    // land/sea bitmap boundary) shouldn't blank the whole hover readout.
+    function sampleGlobeValue (grid, lonDeg, latDeg) {
+        var sum = 0;
+        var n = 0;
+        for (var m = 0; m < grid.DataValues.length; m++) {
+            var v = grid.getValue(lonDeg, latDeg, { member: m });
+            if (v === undefined || isNaN(v)) continue;
+            sum += v;
+            n++;
+        }
+        return n > 0 ? sum / n : null;
+    }
+
+    // value is already a plain number (or null - "no data" - handled by
+    // the caller before this is reached); 3 significant-ish decimal
+    // places reads fine for both small percentages and large Pascal
+    // values alike without this needing to know the variable's own
+    // typical magnitude.
+    function formatHoverValue (value, unit) {
+        var text = (Math.round(value * 1000) / 1000).toString();
+        return unit ? text + " " + unit : text;
     }
 
     function decodeAndRender (bytes, label) {
