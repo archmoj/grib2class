@@ -650,6 +650,32 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         errorBox.hidden = !message;
     }
 
+    // grid.meta.ParameterNumberByProductDisciplineAndParameterCategory
+    // (set by grib2class/info.js's own lookup tables, keyed off Section
+    // 4's parameter category+number - the same two bytes
+    // countGribMessages reads, see its own comment) is a human-readable
+    // "Name(unit)" string, e.g. "Temperature(K)" - this just splits that
+    // back into its two parts for display. A WMO table entry
+    // occasionally carries a trailing asterisk on the name itself (a
+    // footnote marker in the official table, not part of the unit) or a
+    // non-physical "unit" such as "Code table 4.222" for a categorical
+    // field - both are shown verbatim here, exactly as grib2class's own
+    // tables describe them, rather than reinterpreted. grid.meta is
+    // only populated this way for a recognized Meteorological-discipline
+    // category (every domain this demo bundles or links to); for
+    // anything grib2class doesn't have a lookup table for, it falls
+    // back to grid.ParameterNameAndUnit (just the raw numeric code, see
+    // grib2class.js's own fallback) or, failing even that, this returns
+    // null so the caller can just omit the line rather than show
+    // "undefined".
+    function describeVariable (grid) {
+        var nameAndUnit = (grid.meta && grid.meta.ParameterNumberByProductDisciplineAndParameterCategory) || grid.ParameterNameAndUnit;
+        if (!nameAndUnit) return null;
+
+        var match = nameAndUnit.match(/^(.*?)\s*\(([^()]*)\)$/);
+        return match ? (match[1] + " (" + match[2] + ")") : nameAndUnit;
+    }
+
     function decodeAndRender (bytes, label) {
         showError("");
         try {
@@ -685,10 +711,13 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
             yaw = 0;
             renderGlobe();
 
+            var variable = describeVariable(grid);
             var corner0 = grid.getLonLat(0, 0);
             var cornerN = grid.getLonLat(grid.Nx - 1, grid.Ny - 1);
             info.textContent =
-                label + ": " + grid.Nx + " x " + grid.Ny + " grid points\n" +
+                label + "\n" +
+                (variable ? variable + "\n" : "") +
+                grid.Nx + " x " + grid.Ny + " grid points\n" +
                 "corner (0,0): lon " + corner0[0].toFixed(3) + ", lat " + corner0[1].toFixed(3) + "\n" +
                 "corner (Nx-1,Ny-1): lon " + cornerN[0].toFixed(3) + ", lat " + cornerN[1].toFixed(3);
         } catch (e) {
