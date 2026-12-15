@@ -730,12 +730,9 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 
         var row = flatRowIsFlipped(currentGrid) ? (currentGrid.Ny - 1 - destRow) : destRow;
         var lonLat = currentGrid.getLonLat(col, row);
-        var value = sampleFlatValue(currentGrid, col, row);
+        var values = sampleFlatValues(currentGrid, col, row);
 
-        showHoverTooltip(e.clientX, e.clientY, [
-            "lon " + lonLat[0].toFixed(3) + ", lat " + lonLat[1].toFixed(3),
-            value === null ? "no data" : formatHoverValue(value, describeUnit(currentGrid))
-        ]);
+        showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, lonLat, values));
     });
     canvas.addEventListener("pointerleave", hideHoverTooltip);
 
@@ -777,16 +774,14 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
             return;
         }
 
-        var value = sampleGlobeValue(currentGrid, lonLat[0], lonLat[1]);
-        if (value === null) {
+        var values = sampleGlobeValues(currentGrid, lonLat[0], lonLat[1]);
+        var anyValid = values.some(function (v) { return v !== null; });
+        if (!anyValid) {
             hideHoverTooltip(); // on the sphere, but outside this grid's own coverage
             return;
         }
 
-        showHoverTooltip(e.clientX, e.clientY, [
-            "lon " + lonLat[0].toFixed(3) + ", lat " + lonLat[1].toFixed(3),
-            formatHoverValue(value, describeUnit(currentGrid))
-        ]);
+        showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, lonLat, values));
     });
     globeCanvas.addEventListener("pointerleave", hideHoverTooltip);
 
@@ -919,20 +914,20 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 
     // The flat view is drawn one canvas pixel per native grid point (see
     // renderGridToCanvas), so a hovered pixel's value is a direct index,
-    // not an interpolation - this just averages across ensemble members
-    // (skipping any that are NaN at this point, the same policy
-    // computeRatios uses) rather than reading a single one.
-    function sampleFlatValue (grid, ix, iy) {
+    // not an interpolation. Unlike the single averaged value this used
+    // to return, this keeps every member's own value (null for one
+    // that's NaN at this exact point, e.g. right at a land/sea bitmap
+    // boundary) - an ensemble (GEPS, REPS, ...) is 21 genuinely
+    // different forecasts, not one number, and formatMemberValues below
+    // is what decides how to display that.
+    function sampleFlatValues (grid, ix, iy) {
         var i = iy * grid.Nx + ix;
-        var sum = 0;
-        var n = 0;
+        var values = [];
         for (var m = 0; m < grid.DataValues.length; m++) {
             var v = grid.DataValues[m][i];
-            if (isNaN(v)) continue;
-            sum += v;
-            n++;
+            values.push(isNaN(v) ? null : v);
         }
-        return n > 0 ? sum / n : null;
+        return values;
     }
 
     // The globe is a continuous projection, so a hovered screen position
@@ -940,30 +935,84 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // (grib2class.js's own coordinate lookup, see README.md's
     // "Coordinate lookups" section) bilinearly interpolates the 4
     // surrounding vertices by default, which reads better under the
-    // mouse than snapping to "nearest" would. Averaged across members
-    // the same way sampleFlatValue is, and for the same reason: a point
-    // only one ensemble member happens to mask out (e.g. right at a
-    // land/sea bitmap boundary) shouldn't blank the whole hover readout.
-    function sampleGlobeValue (grid, lonDeg, latDeg) {
-        var sum = 0;
-        var n = 0;
+    // mouse than snapping to "nearest" would. Per-member, same reason
+    // as sampleFlatValues above.
+    function sampleGlobeValues (grid, lonDeg, latDeg) {
+        var values = [];
         for (var m = 0; m < grid.DataValues.length; m++) {
             var v = grid.getValue(lonDeg, latDeg, { member: m });
-            if (v === undefined || isNaN(v)) continue;
-            sum += v;
-            n++;
+            values.push((v === undefined || isNaN(v)) ? null : v);
         }
-        return n > 0 ? sum / n : null;
+        return values;
     }
 
-    // value is already a plain number (or null - "no data" - handled by
-    // the caller before this is reached); 3 significant-ish decimal
-    // places reads fine for both small percentages and large Pascal
-    // values alike without this needing to know the variable's own
-    // typical magnitude.
+    // value is already a plain number; 3 significant-ish decimal places
+    // reads fine for both small percentages and large Pascal values
+    // alike without this needing to know the variable's own typical
+    // magnitude.
+    function roundForDisplay (value) {
+        return (Math.round(value * 1000) / 1000).toString();
+    }
+
+    // value is a plain number (or null - "no data" - handled by the
+    // caller before this is reached).
     function formatHoverValue (value, unit) {
-        var text = (Math.round(value * 1000) / 1000).toString();
+        var text = roundForDisplay(value);
         return unit ? text + " " + unit : text;
+    }
+
+    // values is one entry per ensemble member (null where that member is
+    // missing/masked at this exact point) - see sampleFlatValues/
+    // sampleGlobeValues above. A single-member domain (GDPS, GFS, ...)
+    // shows just like before: one value, no member labels, since there's
+    // only ever one to show. An ensemble (GEPS, REPS, ...) instead lists
+    // every member by index, a few per line so the tooltip stays
+    // readable rather than one unbounded-width line, with the mean
+    // (what used to be the only number shown) kept as a one-line summary
+    // above them for a quick read.
+    function formatMemberValues (values, unit) {
+        if (values.length <= 1) {
+            var only = values.length === 1 ? values[0] : null;
+            return [only === null ? "no data" : formatHoverValue(only, unit)];
+        }
+
+        var sum = 0;
+        var validCount = 0;
+        for (var i = 0; i < values.length; i++) {
+            if (values[i] !== null) {
+                sum += values[i];
+                validCount++;
+            }
+        }
+        if (validCount === 0) return ["no data (" + values.length + " members)"];
+
+        var lines = [values.length + " members, mean " + formatHoverValue(sum / validCount, unit) + ":"];
+        var perLine = 4;
+        for (var start = 0; start < values.length; start += perLine) {
+            var parts = [];
+            for (var j = start; j < Math.min(start + perLine, values.length); j++) {
+                parts.push("m" + j + " " + (values[j] === null ? "-" : roundForDisplay(values[j])));
+            }
+            lines.push(parts.join("  "));
+        }
+        return lines;
+    }
+
+    // Shared by both canvases' pointermove handlers: the variable name
+    // and level identify *what* is being hovered (same for every pixel,
+    // so shown first), then the lon/lat and per-member value(s) say
+    // *where* and *what value(s)* at the cursor. describeVariable/
+    // describeLevel just read fields info.js already filled in at
+    // decode time, so recomputing them on every pointermove costs
+    // nothing extra.
+    function hoverLines (grid, lonLat, values) {
+        var lines = [];
+        var variable = describeVariable(grid);
+        var level = describeLevel(grid);
+        if (variable) lines.push(variable + (level ? " @ " + level : ""));
+        lines.push("lon " + lonLat[0].toFixed(3) + ", lat " + lonLat[1].toFixed(3));
+        Array.prototype.push.apply(lines, formatMemberValues(values, describeUnit(grid)));
+        return lines;
     }
 
     function decodeAndRender (bytes, label) {

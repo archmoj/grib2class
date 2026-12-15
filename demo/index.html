@@ -352,10 +352,15 @@
     (Template 5.41) rather than simple or JPEG2000 packing, and this
     page doesn't wire up a PNG decoder - see grib2class's own README for
     why that one, unlike JPEG2000, isn't bundled. Hover either view to
-    read the value under the cursor (the globe's is bilinearly
+    read the value(s) under the cursor (the globe's is bilinearly
     interpolated between the 4 nearest grid points, since the cursor
     rarely lands exactly on one; the flat view's is read directly, one
-    canvas pixel per grid point).
+    canvas pixel per grid point). On an ensemble domain (GEPS, REPS) the
+    hover lists every member's own value, not just their mean - the color
+    itself still shows the across-member average (see above), since
+    coloring 21 separate values on top of each other isn't meaningful,
+    but the exact disagreement between members is often the more
+    interesting number at a single point.
 </p>
 
 <!-- Built fresh from this repo's own grib2class.js by the Pages deploy
