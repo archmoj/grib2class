@@ -454,7 +454,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     var dragging = false;
     var lastPointerX = 0;
     var lastPointerY = 0;
-    var DRAG_SENSITIVITY = 0.004; // radians per CSS pixel dragged
+    var DRAG_SENSITIVITY = 0.002; // radians per CSS pixel dragged
     var MAX_PITCH = Math.PI / 2 - 0.001; // stop just short of edge-on, never flip upside down
 
     globeCanvas.addEventListener("pointerdown", function (e) {
