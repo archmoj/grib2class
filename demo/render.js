@@ -1079,7 +1079,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         var variable = describeVariable(grid);
         var level = describeLevel(grid);
         if (variable) blocks.push({ type: "text", text: variable + (level ? " @ " + level : "") });
-        blocks.push({ type: "text", text: "lon " + lonLat[0].toFixed(3) + ", lat " + lonLat[1].toFixed(3) });
+        blocks.push({ type: "text", text: "Longitude " + lonLat[0].toFixed(3) + ", Latitude " + lonLat[1].toFixed(3) });
         Array.prototype.push.apply(blocks, formatMemberValues(values, describeUnit(grid)));
         return blocks;
     }
