@@ -539,7 +539,7 @@ module.exports = function /* class */ GRIB2CLASS (options) {
                 info.ProductionStatusOfData(lThis);
 
                 printst("Type of data:\t");
-                this.TypeOfData = SectionNumbers[20];
+                this.TypeOfData = SectionNumbers[21];
                 info.TypeOfData(lThis);
             }
 

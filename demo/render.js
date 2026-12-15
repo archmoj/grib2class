@@ -873,6 +873,32 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         return "+" + grid.ForecastTimeInDefinedUnits + (unit ? " " + unit : " (unit code " + grid.IndicatorOfUnitOfTimeRange + ")");
     }
 
+    // grid.meta.TypeOfData (Section 1, octet 21 - see grib2class.js's
+    // own Section 1 parse) is "Analysis products", "Forecast products",
+    // "Perturbed forecast products" for an ensemble member, and so on -
+    // directly answers "is this a forecast or an analysis".
+    function describeType (grid) {
+        return (grid.meta && grid.meta.TypeOfData) || null;
+    }
+
+    // run time (Section 1's own reference time) plus the forecast lead
+    // time is the "valid" time - the actual moment this field describes
+    // (for an analysis, ForecastTimeInDefinedUnits is normally 0, so
+    // valid time just equals run time). grid.ForecastConvertedTime
+    // (grib2class.js's own field, computed right alongside
+    // ForecastTimeInDefinedUnits) is the lead time already converted to
+    // hours - exact for a plain hour/day/minute/second unit, only
+    // approximate for a Month/Year/Decade/Normal/Century one (none of
+    // those have a fixed length; grib2class.js's own conversion uses an
+    // average, e.g. 30.5 days/month) - reusing that rather than
+    // recomputing a separate, possibly-inconsistent calendar estimate.
+    function formatValidTime (grid) {
+        if (grid.Year == null || grid.ForecastConvertedTime == null) return null;
+        var runMs = Date.UTC(grid.Year, grid.Month - 1, grid.Day, grid.Hour, grid.Minute || 0, grid.Second || 0);
+        var valid = new Date(runMs + grid.ForecastConvertedTime * 3600 * 1000);
+        return valid.getUTCFullYear() + "-" + pad2(valid.getUTCMonth() + 1) + "-" + pad2(valid.getUTCDate()) + " " + pad2(valid.getUTCHours()) + "Z";
+    }
+
     // Same "Name(unit)" string describeVariable reads, just keeping the
     // unit half alone - for appending to a hovered value (e.g. "276.3
     // K") rather than the variable's own name, which is shown once for
@@ -971,8 +997,10 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 
             var variable = describeVariable(grid);
             var level = describeLevel(grid);
+            var type = describeType(grid);
             var runTime = formatRunTime(grid);
             var forecastTime = formatForecastTime(grid);
+            var validTime = formatValidTime(grid);
             var centre = grid.meta && grid.meta.IdentificationOfCentre;
 
             var corner0 = grid.getLonLat(0, 0);
@@ -981,7 +1009,8 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
                 label + "\n" +
                 (variable ? variable + "\n" : "") +
                 (level ? "level: " + level + "\n" : "") +
-                (runTime ? "run: " + runTime + (forecastTime ? "  forecast: " + forecastTime : "") + "\n" : "") +
+                (type ? "type: " + type + "\n" : "") +
+                (runTime ? "run: " + runTime + (forecastTime ? "  forecast: " + forecastTime : "") + (validTime ? "  valid: " + validTime : "") + "\n" : "") +
                 (centre ? "centre: " + centre + "\n" : "") +
                 grid.Nx + " x " + grid.Ny + " grid points\n" +
                 "corner (0,0): lon " + corner0[0].toFixed(3) + ", lat " + corner0[1].toFixed(3) + "\n" +
