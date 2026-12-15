@@ -360,7 +360,16 @@
     itself still shows the across-member average (see above), since
     coloring 21 separate values on top of each other isn't meaningful,
     but the exact disagreement between members is often the more
-    interesting number at a single point.
+    interesting number at a single point. Above that list sits a set of
+    9 representative values, computed the same way
+    <a href="https://github.com/archmoj/solarchvision_bim">SOLARCHVISION</a>
+    boils a whole climate ensemble down to a single representative day:
+    the usual min/max/average and 25th/50th/75th percentiles, plus three
+    rank-weighted stats of SOLARCHVISION's own invention - "Leaning Low",
+    "Well-tempered" (named for J.S. Bach's <em>Well-Tempered Clavier</em>),
+    and "Leaning High" - each a mean over every member weighted toward
+    one end of the sorted values, or balanced at the center, rather than
+    reading off a single order statistic the way a percentile does.
 </p>
 
 <!-- Built fresh from this repo's own grib2class.js by the Pages deploy
