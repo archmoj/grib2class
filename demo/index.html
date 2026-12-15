@@ -28,6 +28,10 @@
         flex-wrap: wrap;
         margin: 1rem 0;
     }
+    .upload-note {
+        font-size: 0.85rem;
+        color: #666;
+    }
     .plots {
         display: flex;
         gap: 1rem;
@@ -167,6 +171,7 @@
         or upload your own:
         <input type="file" id="fileInput" accept=".grib2">
     </label>
+    <span class="upload-note">(decoded entirely in your browser - the file is never sent anywhere)</span>
 </div>
 
 <div class="plots">
