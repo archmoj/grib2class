@@ -48,48 +48,51 @@
        of the (equally-sized) .plot-col, aspect-ratio:1 for the height,
        so #plot and #globe always end up the same size as each other
        purely from layout, with no JS needed to keep them in sync.
-       overflow: hidden crops whatever doesn't fit - #globe always
-       renders to exactly fill its frame (see render.js), but #plot is
-       deliberately NOT resized to fit (see #plot's own comment below),
-       so a domain whose native resolution exceeds the frame is cropped
-       and pannable by dragging, same interaction model as the globe's
-       own drag-to-rotate, rather than shown squashed or scrollbar-y. */
+       #globe always renders to exactly fill its frame (see render.js);
+       #plot is scaled down (never up) to fit entirely within its frame
+       too (see its own comment below), so the full extent is always
+       visible rather than showing a native-resolution crop of it.
+       overflow: hidden is mostly a formality here (nothing should
+       actually overflow once #plot is scaled to fit) but is cheap
+       insurance against any rounding at the edges. */
     .plot-frame {
         width: 100%;
         aspect-ratio: 1;
         overflow: hidden;
         border: 1px solid #ccc;
+        /* Centers #plot within the square once it's scaled down to fit
+           (see #plot's own comment) - on a domain whose aspect ratio
+           isn't square, one axis ends up smaller than the frame, and
+           this keeps the visible letterboxing/pillarboxing even on
+           both sides rather than pinned to a corner. #globe always
+           fills the frame exactly (see its own comment), so centering
+           is a no-op there. */
+        display: flex;
+        align-items: center;
+        justify-content: center;
     }
     canvas {
         display: block;
         background: #fff;
     }
     /* #plot's own canvas.width/height (set in render.js) is always the
-       grid's exact native Nx x Ny resolution - one real pixel per grid
-       point, never stretched or shrunk to fit - so there's deliberately
-       no width/height rule here; the square .plot-frame above is what's
-       fixed-size, and #plot is simply cropped to and pannable within it
-       (dragged to reveal whatever's outside the frame) when it's
-       larger. image-rendering: pixelated only matters once something
-       scales this (browser zoom, a retina display's own pixel ratio) -
-       at 1:1 it's a no-op, but it's what keeps each grid cell a crisp
-       square rather than a blurred one in those cases. touch-action:
-       none is needed because dragging can now pan in both directions
-       (unlike when only horizontal overflow existed), so there's no
-       single native touch-scroll direction left to defer to. */
+       grid's exact native Nx x Ny resolution internally - the full
+       data is always decoded and drawn at one real pixel per grid
+       point, nothing is thrown away - but it's DISPLAYED scaled down
+       to fit entirely within the square frame (max-width/max-height:
+       100% with width/height:auto is the classic responsive-image
+       technique, and works the same way for a canvas), so the whole
+       extent is always visible rather than cropped to a native-
+       resolution window into it. image-rendering: pixelated only
+       matters at 1:1 (a tiny domain smaller than the frame, or a
+       browser zoom/retina pixel ratio that lands back on a whole
+       multiple) - elsewhere the scaling is necessarily smooth. */
     #plot {
+        max-width: 100%;
+        max-height: 100%;
+        width: auto;
+        height: auto;
         image-rendering: pixelated;
-        cursor: grab;
-        touch-action: none;
-        /* Belt-and-suspenders alongside render.js's preventDefault() on
-           pointerdown: stops Chrome specifically from treating a
-           mouse-drag here as a native canvas-image drag or text
-           selection, either of which would swallow the drag. */
-        user-select: none;
-        -webkit-user-drag: none;
-    }
-    #plot:active {
-        cursor: grabbing;
     }
     /* Unlike #plot, #globe fills its frame exactly (width/height:100%)
        - it has no "native resolution" to preserve, so there's no reason
@@ -184,10 +187,9 @@
     min/max (not a shared physical scale across files); a mid-gray pixel
     in the flat view is a missing value (the globe view just leaves
     those untouched). Both views sit in an equal-sized square - the flat
-    view always shows the data at its real, unstretched resolution
-    (never squashed to fit), so a domain larger than the square is
-    cropped; drag it to pan around and see the rest. The globe view is
-    centered on each domain's own
+    view always shows a domain's full extent, scaled down to fit the
+    square (never stretched up past its real resolution). The globe
+    view is centered on each domain's own
     middle point and only plots the side of the sphere facing the
     viewer, with a 30-degree latitude/longitude grid for reference - a
     regional domain (RAP, HRRR, a Lake) fills in a small patch of it, a

@@ -378,7 +378,6 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 (function () {
     var canvas = document.getElementById("plot");
     var globeCanvas = document.getElementById("globe");
-    var plotFrame = canvas.parentElement;
     var globeFrame = globeCanvas.parentElement;
     var info = document.getElementById("info");
     var errorBox = document.getElementById("error");
@@ -490,60 +489,10 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     globeCanvas.addEventListener("pointerup", endGlobeDrag);
     globeCanvas.addEventListener("pointercancel", endGlobeDrag);
 
-    // Dragging #plot pans it within its square frame (demo/index.html's
-    // .plot-frame) in whichever direction(s) it's actually bigger than
-    // the frame - a large native-resolution domain (HRDPS/RDWPS are
-    // 2500+ px wide; a few are tall rather than wide) can overflow
-    // either axis, or both. On a small domain that fits entirely
-    // there's no scroll range to move within, so the drag is simply a
-    // harmless no-op in that direction (scrollLeft/scrollTop stay
-    // clamped at their limits). #plot's own touch-action: none
-    // (demo/index.html) is needed because there's no longer a single
-    // native touch-scroll direction to defer to, now that panning can
-    // go either way.
-    var plotDragging = false;
-    var lastPlotPointerX = 0;
-    var lastPlotPointerY = 0;
-
-    canvas.addEventListener("pointerdown", function (e) {
-        // See the matching comment on #globe's own pointerdown - same
-        // Chrome-specific native-drag/selection issue, same fix.
-        e.preventDefault();
-        plotDragging = true;
-        lastPlotPointerX = e.clientX;
-        lastPlotPointerY = e.clientY;
-        canvas.setPointerCapture(e.pointerId);
-    });
-
-    canvas.addEventListener("pointermove", function (e) {
-        if (!plotDragging) return;
-        var dx = e.clientX - lastPlotPointerX;
-        var dy = e.clientY - lastPlotPointerY;
-        lastPlotPointerX = e.clientX;
-        lastPlotPointerY = e.clientY;
-
-        // Content tracks the cursor, like grabbing and dragging the
-        // image itself, rather than appearing to move opposite it.
-        plotFrame.scrollLeft -= dx;
-        plotFrame.scrollTop -= dy;
-    });
-
-    function endPlotDrag () {
-        plotDragging = false;
-    }
-    canvas.addEventListener("pointerup", endPlotDrag);
-    canvas.addEventListener("pointercancel", endPlotDrag);
-
-    // Centers whatever's currently decoded within #plot's square frame -
-    // the natural starting point for a domain larger than the frame,
-    // rather than showing its top-left corner by default. A no-op in
-    // either axis where the canvas is smaller than the frame (the
-    // subtraction goes negative, and scrollLeft/scrollTop simply clamp
-    // to 0, which is exactly "fits, nothing to center").
-    function centerPlotView () {
-        plotFrame.scrollLeft = (canvas.width - plotFrame.clientWidth) / 2;
-        plotFrame.scrollTop = (canvas.height - plotFrame.clientHeight) / 2;
-    }
+    // #plot is scaled down (never up) to fit entirely within its square
+    // frame and centered there by CSS (see demo/index.html's own
+    // comments on .plot-frame and #plot) - the full extent is always
+    // visible, so unlike the globe there's nothing here to drag or pan.
 
     // Redraws the globe whenever its own frame's size changes - a
     // window resize, or the page reflowing for any other reason - not
@@ -574,15 +523,13 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 
             var ratios = computeRatios(grid);
             renderGridToCanvas(grid, ratios, canvas);
-            centerPlotView();
 
             currentGrid = grid;
             currentRatios = ratios;
 
             // A new domain starts from the same centered, unrotated
-            // view every time, regardless of how the previous domain's
-            // globe (and flat view's pan position, see centerPlotView
-            // above) was left - dragging is a per-domain exploration,
+            // globe view every time, regardless of how the previous
+            // domain's was left - dragging is a per-domain exploration,
             // not a standing camera setting that should carry over.
             pitch = 0;
             roll = 0;
