@@ -9,6 +9,17 @@ own `GRIB2CLASS` GRIB2 decoder (Processing/Java) to plain JavaScript - see
 renders a real GRIB2 file entirely client-side, no server or build step;
 pick from 20 bundled model domains or upload your own `.grib2` file.
 
+Validated two ways rather than trusted on its own: [137 unit and
+pixel-level image-regression tests](test/README.md) against real sample
+files spanning every supported packing and projection, and - in its
+sibling project [`grib2_solarchvision`](https://github.com/archmoj/grib2_solarchvision)
+(this decoder's original Java implementation) - cross-checked against
+four independent GRIB2 decoders (eccodes, GDAL, wgrib2, Unidata's
+netCDF-Java), not just against itself. That discipline has already
+caught real bugs, including a GRIB2 Section 1 byte-offset mistake
+(`TypeOfData` silently reading the same octet as `ProductionStatusOfData`)
+that no amount of staring at plausible-looking output would have found.
+
 See [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) for acknowledgements and
 thanks.
 
