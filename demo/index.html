@@ -25,10 +25,11 @@
         padding: 0 1rem;
         color: #222;
     }
-    /* Prose stays at a readable line length even though the rest of the
-       page (the plot frames and info panel side by side) can use the
-       full width. */
-    h1, p, .controls {
+    /* Covers every paragraph, including the explanatory one below the
+       plots and the error message, which both sit outside .intro-col
+       (only that one has its own max-width, for its own reason - see
+       below) and would otherwise stretch to the full page width. */
+    h1, p {
         max-width: 40rem;
     }
     p {
@@ -40,6 +41,27 @@
         align-items: center;
         flex-wrap: wrap;
         margin: 1rem 0;
+    }
+    /* The intro (title, blurb, sample/upload controls, data-source
+       notes) reads best at a prose line length, same as before, but it
+       no longer has the full page width to itself: top-row puts the
+       decoded-info panel (see .info-col below) beside it, in what used
+       to be a large unused gutter to the right of this text on any
+       screen wider than ~40rem + margins - the page's overall
+       max-width is 1920px, so that gutter was most of the window on an
+       ordinary desktop. flex-basis 40rem plus max-width keeps this
+       column from stretching wider than comfortable prose even if
+       info-col is narrow enough to leave room. */
+    .top-row {
+        display: flex;
+        gap: 1.5rem;
+        align-items: flex-start;
+        flex-wrap: wrap;
+    }
+    .intro-col {
+        flex: 1 1 40rem;
+        max-width: 40rem;
+        min-width: 280px;
     }
     .upload-note {
         font-size: var(--font-size-meta);
@@ -86,16 +108,7 @@
         align-items: flex-start;
     }
     .plot-col {
-        /* 750px (down from the original 480-760px squares this grew out
-           of) was sized back when these two columns were the only
-           things in .plots. With the info panel now a third column
-           (see .info-col below), two squares at 750px apiece plus a
-           sidebar no longer fit the row at any ordinary window width -
-           480px keeps both squares clearly visible while reliably
-           leaving the info-col room to sit beside them instead of
-           wrapping underneath. flex-grow:1 still lets them fill extra
-           width on a wide-enough window. */
-        flex: 1 1 480px;
+        flex: 1 1 750px;
         min-width: 280px;
     }
     .plot-col h2 {
@@ -106,16 +119,24 @@
     }
     /* The decoded-metadata panel used to run the full page width below
        both plot frames, pushing them (and the explanatory text under
-       them) below the fold on anything but a tall window. It's really a
-       third thing to look at alongside the two plots, not something
-       that comes after them, so it joins .plots as a third flex column:
-       flex-grow:0 (unlike the two plot-cols) keeps it from stretching
-       wide and turning into a hard-to-scan wall of monospace text - it
-       sits at its own natural width, immediately visible top-right of
-       the two squares, same as they're visible top-left/top-center. */
+       them) below the fold on anything but a tall window. It lives in
+       top-row instead (beside the intro text, see .intro-col above),
+       which both gets it out of the way of the two plot squares - they
+       keep their original full size, nothing here shrinks them - and
+       puts it where it's actually visible without scrolling, since
+       top-row is the first thing on the page. flex-grow:0 keeps it from
+       stretching wide and turning into a hard-to-scan wall of monospace
+       text; it just sits at its own compact width in whatever space
+       intro-col's max-width leaves beside it. */
     .info-col {
         flex: 0 1 320px;
         min-width: 260px;
+    }
+    .info-col h2 {
+        font-size: var(--font-size-heading);
+        font-weight: 600;
+        margin: 0 0 0.35rem;
+        color: #444;
     }
     #info {
         white-space: pre-wrap;
@@ -226,68 +247,76 @@
 </head>
 <body>
 
-<h1>grib2class demo</h1>
-<p>
-    Decodes a GRIB2 file entirely in the browser with
-    <a href="https://github.com/archmoj/grib2class">grib2class</a> and
-    renders it to a canvas - no server, no conversion step. Pick one of
-    the bundled samples or upload your own <code>.grib2</code> file.
-</p>
+<div class="top-row">
+    <div class="intro-col">
+        <h1>grib2class demo</h1>
+        <p>
+            Decodes a GRIB2 file entirely in the browser with
+            <a href="https://github.com/archmoj/grib2class">grib2class</a> and
+            renders it to a canvas - no server, no conversion step. Pick one of
+            the bundled samples or upload your own <code>.grib2</code> file.
+        </p>
 
-<div class="controls">
-    <label>
-        Sample:
-        <select id="sampleSelect">
-            <option value="GDPS.grib2" selected>GDPS</option>
-            <option value="GDWPS.grib2">GDWPS</option>
-            <option value="GEFS.grib2">GEFS</option>
-            <option value="GEPS.grib2">GEPS</option>
-            <option value="GFS.grib2">GFS</option>
-            <option value="HRDPS.grib2">HRDPS</option>
-            <option value="HRRR.grib2">HRRR</option>
-            <option value="Lake-Erie.grib2">Lake Erie</option>
-            <option value="Lake-Huron-Michigan.grib2">Lake Huron-Michigan</option>
-            <option value="Lake-Ontario.grib2">Lake Ontario</option>
-            <option value="Lake-Superior.grib2">Lake Superior</option>
-            <option value="RAP.grib2">RAP</option>
-            <option value="RDPS.grib2">RDPS</option>
-            <option value="RDWPS.grib2">RDWPS</option>
-            <option value="REFS-AK.grib2">REFS-AK</option>
-            <option value="REFS-CONUS.grib2">REFS-CONUS</option>
-            <option value="REFS-HI.grib2">REFS-HI</option>
-            <option value="REFS-PR.grib2">REFS-PR</option>
-            <option value="REPS.grib2">REPS</option>
-            <option value="RRFS.grib2">RRFS</option>
-        </select>
-    </label>
-    <label>
-        or open a local file:
-        <input type="file" id="fileInput" accept=".grib2">
-    </label>
-    <span id="dropZone" class="drop-zone">or drag a <code>.grib2</code> file here</span>
+        <div class="controls">
+            <label>
+                Sample:
+                <select id="sampleSelect">
+                    <option value="GDPS.grib2" selected>GDPS</option>
+                    <option value="GDWPS.grib2">GDWPS</option>
+                    <option value="GEFS.grib2">GEFS</option>
+                    <option value="GEPS.grib2">GEPS</option>
+                    <option value="GFS.grib2">GFS</option>
+                    <option value="HRDPS.grib2">HRDPS</option>
+                    <option value="HRRR.grib2">HRRR</option>
+                    <option value="Lake-Erie.grib2">Lake Erie</option>
+                    <option value="Lake-Huron-Michigan.grib2">Lake Huron-Michigan</option>
+                    <option value="Lake-Ontario.grib2">Lake Ontario</option>
+                    <option value="Lake-Superior.grib2">Lake Superior</option>
+                    <option value="RAP.grib2">RAP</option>
+                    <option value="RDPS.grib2">RDPS</option>
+                    <option value="RDWPS.grib2">RDWPS</option>
+                    <option value="REFS-AK.grib2">REFS-AK</option>
+                    <option value="REFS-CONUS.grib2">REFS-CONUS</option>
+                    <option value="REFS-HI.grib2">REFS-HI</option>
+                    <option value="REFS-PR.grib2">REFS-PR</option>
+                    <option value="REPS.grib2">REPS</option>
+                    <option value="RRFS.grib2">RRFS</option>
+                </select>
+            </label>
+            <label>
+                or open a local file:
+                <input type="file" id="fileInput" accept=".grib2">
+            </label>
+            <span id="dropZone" class="drop-zone">or drag a <code>.grib2</code> file here</span>
+        </div>
+        <p class="upload-note">(decoded entirely in your browser - nothing leaves your computer)</p>
+        <p class="upload-note">
+            Want something fresher than the bundled samples? CMC's open-data site
+            publishes today's raw model output as plain <code>.grib2</code> files
+            (NOAA's NOMADS mirrors do too, but unfiltered files there tend to be
+            much larger), e.g.
+            <a href="https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/00/">model_hrdps/continental/2.5km/00</a>,
+            <a href="https://dd.weather.gc.ca/today/model_rdps/10km/00/">model_rdps/10km/00</a>,
+            <a href="https://dd.weather.gc.ca/today/model_gdps/15km/00/">model_gdps/15km/00</a>,
+            <a href="https://dd.weather.gc.ca/today/model_gdwps/25km/00/">model_gdwps/25km/00</a>,
+            <a href="https://dd.weather.gc.ca/today/model_cansips/100km/forecast/">model_cansips/100km/forecast</a>
+            (pick the current year/month - a coarser, 1&deg; global
+            ensemble-probability product), or the
+            Great Lakes wave directories under
+            <a href="https://dd.weather.gc.ca/today/model_rdwps/erie/1km/00/">model_rdwps/erie</a>,
+            <a href="https://dd.weather.gc.ca/today/model_rdwps/huron-michigan/1km/00/">huron-michigan</a>,
+            <a href="https://dd.weather.gc.ca/today/model_rdwps/ontario/1km/00/">ontario</a> and
+            <a href="https://dd.weather.gc.ca/today/model_rdwps/superior/1km/00/">superior</a>.
+            Download a file from any of these listings, then drag it onto the
+            drop zone above (or open it with "Choose file") to render it
+            straight away.
+        </p>
+    </div>
+    <div class="info-col">
+        <h2>Decoded info</h2>
+        <pre id="info"></pre>
+    </div>
 </div>
-<p class="upload-note">(decoded entirely in your browser - nothing leaves your computer)</p>
-<p class="upload-note">
-    Want something fresher than the bundled samples? CMC's open-data site
-    publishes today's raw model output as plain <code>.grib2</code> files
-    (NOAA's NOMADS mirrors do too, but unfiltered files there tend to be
-    much larger), e.g.
-    <a href="https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/00/">model_hrdps/continental/2.5km/00</a>,
-    <a href="https://dd.weather.gc.ca/today/model_rdps/10km/00/">model_rdps/10km/00</a>,
-    <a href="https://dd.weather.gc.ca/today/model_gdps/15km/00/">model_gdps/15km/00</a>,
-    <a href="https://dd.weather.gc.ca/today/model_gdwps/25km/00/">model_gdwps/25km/00</a>,
-    <a href="https://dd.weather.gc.ca/today/model_cansips/100km/forecast/">model_cansips/100km/forecast</a>
-    (pick the current year/month - a coarser, 1&deg; global
-    ensemble-probability product), or the
-    Great Lakes wave directories under
-    <a href="https://dd.weather.gc.ca/today/model_rdwps/erie/1km/00/">model_rdwps/erie</a>,
-    <a href="https://dd.weather.gc.ca/today/model_rdwps/huron-michigan/1km/00/">huron-michigan</a>,
-    <a href="https://dd.weather.gc.ca/today/model_rdwps/ontario/1km/00/">ontario</a> and
-    <a href="https://dd.weather.gc.ca/today/model_rdwps/superior/1km/00/">superior</a>.
-    Download a file from any of these listings, then drag it onto the
-    drop zone above (or open it with "Choose file") to render it
-    straight away.
-</p>
 
 <div class="plots">
     <div class="plot-col">
@@ -297,10 +326,6 @@
     <div class="plot-col">
         <h2>Globe (orthographic)</h2>
         <div class="plot-frame"><canvas id="globe"></canvas></div>
-    </div>
-    <div class="plot-col info-col">
-        <h2>Decoded info</h2>
-        <pre id="info"></pre>
     </div>
 </div>
 <div id="hoverTooltip" class="hover-tooltip" hidden></div>
