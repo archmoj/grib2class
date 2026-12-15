@@ -389,12 +389,15 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     var currentGrid = null;
     var currentRatios = null;
 
-    // Current view orientation, in radians - persists across domain
-    // switches (dragging is a camera setting, not something tied to
-    // whatever happens to be loaded). roll stays fixed at 0 - the drag
-    // handler below only ever changes pitch and yaw - keeping the
-    // globe's own Z (vertical/up) axis pointing straight up on screen
-    // at all times; projectToScreen still accepts roll generally, this
+    // Current view orientation, in radians - reset to centered/unrotated
+    // whenever a new domain is decoded (see decodeAndRender), so each
+    // domain always starts from the same view regardless of how the
+    // previous one was left; within one domain it persists across
+    // window resizes, which only re-render, not re-decode. roll stays
+    // fixed at 0 - the drag handler below only ever changes pitch and
+    // yaw - keeping the globe's own Z (vertical/up) axis pointing
+    // straight up on screen at all times; projectToScreen still accepts
+    // roll generally, this
     // page just never drives it away from zero. yaw spins the view
     // around the N-S polar axis (longitude); see renderGridToGlobeCanvas
     // for how it's applied.
@@ -519,6 +522,14 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 
             currentGrid = grid;
             currentRatios = ratios;
+
+            // A new domain starts from the same centered, unrotated
+            // view every time, regardless of how the previous domain's
+            // globe was left - the drag is a per-domain exploration, not
+            // a standing camera setting that should carry over.
+            pitch = 0;
+            roll = 0;
+            yaw = 0;
             renderGlobe();
 
             var corner0 = grid.getLonLat(0, 0);
