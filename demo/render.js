@@ -694,8 +694,47 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     globeCanvas.addEventListener("pointerup", endGlobeDrag);
     globeCanvas.addEventListener("pointercancel", endGlobeDrag);
 
-    function showHoverTooltip (clientX, clientY, lines) {
-        hoverTooltip.textContent = lines.join("\n");
+    // blocks is the list hoverLines() builds: plain text lines plus,
+    // for an ensemble point, the normals/members tables. Built with
+    // createElement/textContent throughout (never innerHTML) - same as
+    // the old plain-text tooltip, every value here is a number or a
+    // fixed label string we wrote ourselves, never raw file bytes
+    // echoed as markup, but there's no reason to introduce an HTML-
+    // string code path when a DOM-node one is just as easy and remains
+    // immune to that class of bug by construction.
+    function showHoverTooltip (clientX, clientY, blocks) {
+        hoverTooltip.replaceChildren();
+        blocks.forEach(function (block) {
+            if (block.type === "table") {
+                var table = document.createElement("table");
+                table.className = block.className;
+                block.rows.forEach(function (rowCells) {
+                    var tr = document.createElement("tr");
+                    rowCells.forEach(function (cell) {
+                        var td = document.createElement("td");
+                        if (cell && typeof cell === "object") {
+                            var label = document.createElement("span");
+                            label.className = "hover-stat-label";
+                            label.textContent = cell.label;
+                            var value = document.createElement("span");
+                            value.className = "hover-stat-value";
+                            value.textContent = cell.value;
+                            td.appendChild(label);
+                            td.appendChild(value);
+                        } else {
+                            td.textContent = cell;
+                        }
+                        tr.appendChild(td);
+                    });
+                    table.appendChild(tr);
+                });
+                hoverTooltip.appendChild(table);
+            } else {
+                var div = document.createElement("div");
+                div.textContent = block.text;
+                hoverTooltip.appendChild(div);
+            }
+        });
         hoverTooltip.hidden = false;
         // Offset a little past the cursor tip so the tooltip doesn't
         // sit directly under the pointer (which would make it flicker
@@ -1045,41 +1084,63 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         };
     }
 
+    // Builds the hover tooltip's content as a list of "blocks" -
+    // {type:"text", text} for an ordinary line, {type:"table", ...} for
+    // the two ensemble tables below - rather than plain lines of text,
+    // so showHoverTooltip can render the tables as real <table>
+    // elements (see its own comment for why: a 3x3/3-column grid reads
+    // far better as actual table cells than as space-padded text).
     function formatMemberValues (values, unit) {
         if (values.length <= 1) {
             var only = values.length === 1 ? values[0] : null;
-            return [only === null ? "no data" : formatHoverValue(only, unit)];
+            return [{ type: "text", text: only === null ? "no data" : formatHoverValue(only, unit) }];
         }
 
         var normals = computeNormals(values);
-        if (normals === null) return ["no data (" + values.length + " members)"];
+        if (normals === null) return [{ type: "text", text: "no data (" + values.length + " members)" }];
 
-        var lines = [values.length + " members" + (unit ? " (" + unit + ")" : "") + ":"];
-        lines.push(
-            "Leaning Low " + roundForDisplay(normals.midLow) +
-            "   Well-tempered " + roundForDisplay(normals.middle) +
-            "   Leaning High " + roundForDisplay(normals.midHigh)
-        );
-        lines.push(
-            "25th Percentile " + roundForDisplay(normals.m25) +
-            "   50th P.(Median) " + roundForDisplay(normals.m50) +
-            "   75th Percentile " + roundForDisplay(normals.m75)
-        );
-        lines.push(
-            "Minimum " + roundForDisplay(normals.min) +
-            "   Average " + roundForDisplay(normals.ave) +
-            "   Maximum " + roundForDisplay(normals.max)
-        );
+        var blocks = [{ type: "text", text: values.length + " members" + (unit ? " (" + unit + ")" : "") + ":" }];
 
-        var perLine = 4;
-        for (var start = 0; start < values.length; start += perLine) {
-            var parts = [];
-            for (var j = start; j < Math.min(start + perLine, values.length); j++) {
-                parts.push("m" + j + " " + (values[j] === null ? "-" : roundForDisplay(values[j])));
+        // The 9 normals as a 3x3 table, one cell per STAT_N_Title entry,
+        // in the same row grouping normal.pde's own comment uses:
+        // [MidLow, Middle, MidHigh] / [M25, M50, M75] / [Min, Ave, Max].
+        blocks.push({
+            type: "table",
+            className: "hover-normals",
+            rows: [
+                [
+                    { label: "Leaning Low", value: roundForDisplay(normals.midLow) },
+                    { label: "Well-tempered", value: roundForDisplay(normals.middle) },
+                    { label: "Leaning High", value: roundForDisplay(normals.midHigh) }
+                ],
+                [
+                    { label: "25th Percentile", value: roundForDisplay(normals.m25) },
+                    { label: "50th P.(Median)", value: roundForDisplay(normals.m50) },
+                    { label: "75th Percentile", value: roundForDisplay(normals.m75) }
+                ],
+                [
+                    { label: "Minimum", value: roundForDisplay(normals.min) },
+                    { label: "Average", value: roundForDisplay(normals.ave) },
+                    { label: "Maximum", value: roundForDisplay(normals.max) }
+                ]
+            ]
+        });
+
+        // The raw per-member values as a 3-column table (so 21 members,
+        // GEPS/REPS, comes out 3 columns x 7 rows), filled left-to-right
+        // top-to-bottom, same reading order the old 4-per-line text used.
+        var perRow = 3;
+        var memberRows = [];
+        for (var start = 0; start < values.length; start += perRow) {
+            var row = [];
+            for (var j = start; j < Math.min(start + perRow, values.length); j++) {
+                row.push("m" + j + "  " + (values[j] === null ? "-" : roundForDisplay(values[j])));
             }
-            lines.push(parts.join("  "));
+            memberRows.push(row);
         }
-        return lines;
+        blocks.push({ type: "table", className: "hover-members", rows: memberRows });
+
+        return blocks;
     }
 
     // Shared by both canvases' pointermove handlers: the variable name
@@ -1090,13 +1151,13 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // decode time, so recomputing them on every pointermove costs
     // nothing extra.
     function hoverLines (grid, lonLat, values) {
-        var lines = [];
+        var blocks = [];
         var variable = describeVariable(grid);
         var level = describeLevel(grid);
-        if (variable) lines.push(variable + (level ? " @ " + level : ""));
-        lines.push("lon " + lonLat[0].toFixed(3) + ", lat " + lonLat[1].toFixed(3));
-        Array.prototype.push.apply(lines, formatMemberValues(values, describeUnit(grid)));
-        return lines;
+        if (variable) blocks.push({ type: "text", text: variable + (level ? " @ " + level : "") });
+        blocks.push({ type: "text", text: "lon " + lonLat[0].toFixed(3) + ", lat " + lonLat[1].toFixed(3) });
+        Array.prototype.push.apply(blocks, formatMemberValues(values, describeUnit(grid)));
+        return blocks;
     }
 
     function decodeAndRender (bytes, label) {

@@ -237,6 +237,37 @@
         padding: 0.3rem 0.5rem;
         border-radius: 0.3rem;
     }
+    /* The two per-member-ensemble tables (built in render.js's
+       showHoverTooltip) sit below the plain text lines (variable/level,
+       lon/lat), each built fresh from scratch on every hover move - the
+       lines above are white-space:pre, but a table lays its own cells
+       out regardless of that, so no override is needed for them. */
+    .hover-tooltip table {
+        border-collapse: collapse;
+        margin: 0.3rem 0 0;
+    }
+    .hover-tooltip table + table {
+        margin-top: 0.5rem;
+    }
+    .hover-normals td {
+        padding: 0.1rem 0.6rem;
+        text-align: center;
+        vertical-align: top;
+        white-space: normal;
+    }
+    .hover-normals .hover-stat-label {
+        display: block;
+        font-size: 0.85em;
+        color: #bbb;
+    }
+    .hover-normals .hover-stat-value {
+        display: block;
+    }
+    .hover-members td {
+        padding: 0.05rem 0.6rem 0.05rem 0;
+        text-align: left;
+        white-space: nowrap;
+    }
     #error {
         color: #b00020;
     }
