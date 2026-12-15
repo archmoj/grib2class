@@ -458,6 +458,11 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     var MAX_PITCH = Math.PI / 2 - 0.001; // stop just short of edge-on, never flip upside down
 
     globeCanvas.addEventListener("pointerdown", function (e) {
+        // Without this, Chrome (unlike Firefox) can treat a mouse-drag
+        // starting on a canvas as the start of a native image-drag or
+        // text-selection gesture, which swallows the pointermove events
+        // this handler needs - preventDefault here heads that off.
+        e.preventDefault();
         dragging = true;
         lastPointerX = e.clientX;
         lastPointerY = e.clientY;
@@ -503,6 +508,9 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     var lastPlotPointerX = 0;
 
     canvas.addEventListener("pointerdown", function (e) {
+        // See the matching comment on #globe's own pointerdown - same
+        // Chrome-specific native-drag/selection issue, same fix.
+        e.preventDefault();
         plotDragging = true;
         lastPlotPointerX = e.clientX;
         canvas.setPointerCapture(e.pointerId);

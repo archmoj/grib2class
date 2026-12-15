@@ -73,6 +73,12 @@
         image-rendering: pixelated;
         cursor: grab;
         touch-action: pan-y;
+        /* Belt-and-suspenders alongside render.js's preventDefault() on
+           pointerdown: stops Chrome specifically from treating a
+           mouse-drag here as a native canvas-image drag or text
+           selection, either of which would swallow the drag. */
+        user-select: none;
+        -webkit-user-drag: none;
     }
     #plot:active {
         cursor: grabbing;
@@ -86,6 +92,8 @@
     #globe {
         cursor: grab;
         touch-action: none;
+        user-select: none;
+        -webkit-user-drag: none;
     }
     #globe:active {
         cursor: grabbing;
