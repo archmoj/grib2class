@@ -856,15 +856,23 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // field - both are shown verbatim here, exactly as grib2class's own
     // tables describe them, rather than reinterpreted. grid.meta is
     // only populated this way for a recognized Meteorological-discipline
-    // category (every domain this demo bundles or links to); for
-    // anything grib2class doesn't have a lookup table for, it falls
-    // back to grid.ParameterNameAndUnit (just the raw numeric code, see
-    // grib2class.js's own fallback) or, failing even that, this returns
-    // null so the caller can just omit the line rather than show
-    // "undefined".
+    // category AND a parameter number grib2class.js's own lookup table
+    // for that category recognizes; for anything else (e.g. a center's
+    // local-use parameter number, like Discipline 0/Category 1/Number
+    // 251 on CanSIPS's probability-of-near-normal products, which isn't
+    // in the public WMO moisture table) that lookup falls back to just
+    // the bare numeric code (grib2class.js's own info.js: `nf0(key)`),
+    // a number rather than a "Name(unit)" string - so this can't assume
+    // nameAndUnit is always a string, even once the `!nameAndUnit`
+    // check below has passed. grid.ParameterNameAndUnit is the same
+    // kind of fallback, used only when grid.meta isn't populated at
+    // all (non-Meteorological discipline). Failing all of that, this
+    // returns null so the caller can just omit the line rather than
+    // show "undefined".
     function describeVariable (grid) {
         var nameAndUnit = (grid.meta && grid.meta.ParameterNumberByProductDisciplineAndParameterCategory) || grid.ParameterNameAndUnit;
         if (!nameAndUnit) return null;
+        if (typeof nameAndUnit !== "string") return "Parameter " + nameAndUnit + " (unrecognized/local-use code)";
 
         var match = nameAndUnit.match(/^(.*?)\s*\(([^()]*)\)$/);
         return match ? (match[1] + " (" + match[2] + ")") : nameAndUnit;
@@ -943,9 +951,12 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // unit half alone - for appending to a hovered value (e.g. "276.3
     // K") rather than the variable's own name, which is shown once for
     // the whole domain already (see decodeAndRender's info.textContent).
+    // Same not-always-a-string caveat as describeVariable above applies
+    // here too - an unrecognized/local-use parameter number has no unit
+    // to extract, so this just returns null rather than crashing on it.
     function describeUnit (grid) {
         var nameAndUnit = (grid.meta && grid.meta.ParameterNumberByProductDisciplineAndParameterCategory) || grid.ParameterNameAndUnit;
-        if (!nameAndUnit) return null;
+        if (!nameAndUnit || typeof nameAndUnit !== "string") return null;
 
         var match = nameAndUnit.match(/\(([^()]*)\)$/);
         return match ? match[1] : null;
