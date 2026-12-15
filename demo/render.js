@@ -377,8 +377,11 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 
     // Current view orientation, in radians - persists across domain
     // switches (dragging is a camera setting, not something tied to
-    // whatever happens to be loaded). See projectToScreen's own comment
-    // for why these are the only two rotation axes offered.
+    // whatever happens to be loaded). roll stays fixed at 0 - the drag
+    // handler below only ever changes pitch - keeping the globe's own
+    // Z (vertical/up) axis pointing straight up on screen at all times;
+    // projectToScreen still accepts roll generally, this page just never
+    // drives it away from zero.
     var pitch = 0;
     var roll = 0;
 
@@ -420,35 +423,35 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         renderGridToGlobeCanvas(currentGrid, currentRatios, globeCanvas, pitch, roll);
     }
 
-    // Dragging the globe tilts (pitch) and rolls it, but never spins it
-    // (yaw) - see projectToScreen's own comment for why. Pointer events
-    // cover mouse, touch and pen with one code path; #globe's own
-    // touch-action: none (demo/index.html) keeps a touch-drag here from
-    // also scrolling the page.
+    // Dragging the globe tilts it (pitch), but never rolls or spins it -
+    // the Z axis (the globe's own vertical/up direction, as drawn by the
+    // graticule's meridians) always stays pointing straight up on
+    // screen; roll stays permanently 0. Pointer events cover mouse,
+    // touch and pen with one code path; #globe's own touch-action: none
+    // (demo/index.html) keeps a touch-drag here from also scrolling the
+    // page.
     var dragging = false;
-    var lastPointerX = 0;
     var lastPointerY = 0;
-    var DRAG_SENSITIVITY = 0.01; // radians per CSS pixel dragged
+    var DRAG_SENSITIVITY = 0.004; // radians per CSS pixel dragged
+    var MAX_PITCH = Math.PI / 2 - 0.001; // stop just short of edge-on, never flip upside down
 
     globeCanvas.addEventListener("pointerdown", function (e) {
         dragging = true;
-        lastPointerX = e.clientX;
         lastPointerY = e.clientY;
         globeCanvas.setPointerCapture(e.pointerId);
     });
 
     globeCanvas.addEventListener("pointermove", function (e) {
         if (!dragging) return;
-        var dx = e.clientX - lastPointerX;
         var dy = e.clientY - lastPointerY;
-        lastPointerX = e.clientX;
         lastPointerY = e.clientY;
 
-        // Horizontal drag rolls (Z axis); vertical drag pitches (X
-        // axis). Re-renders directly from the cached grid/ratios, no
-        // re-fetch or re-decode.
-        roll += dx * DRAG_SENSITIVITY;
-        pitch += dy * DRAG_SENSITIVITY;
+        // Vertical drag only, mapped to pitch; horizontal movement is
+        // ignored so the globe never rolls or spins. Clamped so the
+        // pole can't pass overhead and flip the view upside down.
+        // Re-renders directly from the cached grid/ratios, no re-fetch
+        // or re-decode.
+        pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch + dy * DRAG_SENSITIVITY));
         renderGlobe();
     });
 
