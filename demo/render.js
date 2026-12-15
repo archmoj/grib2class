@@ -137,11 +137,12 @@ function renderGridToCanvas (grid, ratios, canvas) {
 // axis pointing at the viewer, so this spins the rendered circle in
 // its own plane) and pitch (about the X axis - the horizontal screen
 // axis, so this tilts the sphere toward or away from the viewer).
-// There is deliberately no yaw (Y axis, the vertical screen axis)
-// control here - that would just change which longitude faces the
-// viewer, which is already what lon0 (and so picking a different
-// sample) does; dragging the globe is meant to tilt/roll it, not spin
-// it to the far side.
+// There is no yaw (Y axis, the vertical screen axis) rotation in this
+// function itself - that is handled by the caller instead, simply by
+// offsetting lon0 before calling this (see renderGridToGlobeCanvas):
+// rotating the reference longitude IS rotation about the sphere's own
+// N-S polar axis, exactly what "yaw" means for a globe, so it needs no
+// extra view-space rotation step here.
 function projectToScreen (lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy) {
     var lon = lonDeg * Math.PI / 180;
     var lat = latDeg * Math.PI / 180;
@@ -171,7 +172,7 @@ function projectToScreen (lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRo
     return [cx + radius * rx, cy - radius * py];
 }
 
-function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll) {
+function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
     // size is deliberately larger than this canvas's own CSS display
     // size (see the caller, which sets canvas.width/height well above
     // the on-page box the shared `canvas { max-width }` rule gives it) -
@@ -212,7 +213,11 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll) {
     var nx = grid.Nx;
     var ny = grid.Ny;
     var midLonLat = grid.getLonLat(Math.floor((nx - 1) / 2), Math.floor((ny - 1) / 2));
-    var lon0 = midLonLat[0] * Math.PI / 180;
+    // yaw rotates the view about the sphere's own N-S polar axis
+    // (spins through longitude) by simply shifting which longitude is
+    // treated as "center" - mathematically exactly a polar-axis
+    // rotation, with no extra math needed anywhere else.
+    var lon0 = midLonLat[0] * Math.PI / 180 + yaw;
     var lat0 = midLonLat[1] * Math.PI / 180;
     var sinLat0 = Math.sin(lat0);
     var cosLat0 = Math.cos(lat0);
@@ -378,12 +383,15 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // Current view orientation, in radians - persists across domain
     // switches (dragging is a camera setting, not something tied to
     // whatever happens to be loaded). roll stays fixed at 0 - the drag
-    // handler below only ever changes pitch - keeping the globe's own
-    // Z (vertical/up) axis pointing straight up on screen at all times;
-    // projectToScreen still accepts roll generally, this page just never
-    // drives it away from zero.
+    // handler below only ever changes pitch and yaw - keeping the
+    // globe's own Z (vertical/up) axis pointing straight up on screen
+    // at all times; projectToScreen still accepts roll generally, this
+    // page just never drives it away from zero. yaw spins the view
+    // around the N-S polar axis (longitude); see renderGridToGlobeCanvas
+    // for how it's applied.
     var pitch = 0;
     var roll = 0;
+    var yaw = 0;
 
     // #globe is square, #plot usually isn't (its own height follows the
     // grid's own size - #plot is shown at native resolution, see
@@ -420,38 +428,48 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         var backingSize = Math.round(displaySize * GLOBE_SUPERSAMPLE);
         globeCanvas.width = backingSize;
         globeCanvas.height = backingSize;
-        renderGridToGlobeCanvas(currentGrid, currentRatios, globeCanvas, pitch, roll);
+        renderGridToGlobeCanvas(currentGrid, currentRatios, globeCanvas, pitch, roll, yaw);
     }
 
-    // Dragging the globe tilts it (pitch), but never rolls or spins it -
-    // the Z axis (the globe's own vertical/up direction, as drawn by the
-    // graticule's meridians) always stays pointing straight up on
-    // screen; roll stays permanently 0. Pointer events cover mouse,
-    // touch and pen with one code path; #globe's own touch-action: none
+    // Dragging the globe tilts it (pitch) and spins it around the N-S
+    // polar axis (yaw/longitude), but never rolls it - the Z axis (the
+    // globe's own vertical/up direction, as drawn by the graticule's
+    // meridians) always stays pointing straight up on screen; roll
+    // stays permanently 0. Pointer events cover mouse, touch and pen
+    // with one code path; #globe's own touch-action: none
     // (demo/index.html) keeps a touch-drag here from also scrolling the
     // page.
     var dragging = false;
+    var lastPointerX = 0;
     var lastPointerY = 0;
     var DRAG_SENSITIVITY = 0.004; // radians per CSS pixel dragged
     var MAX_PITCH = Math.PI / 2 - 0.001; // stop just short of edge-on, never flip upside down
 
     globeCanvas.addEventListener("pointerdown", function (e) {
         dragging = true;
+        lastPointerX = e.clientX;
         lastPointerY = e.clientY;
         globeCanvas.setPointerCapture(e.pointerId);
     });
 
     globeCanvas.addEventListener("pointermove", function (e) {
         if (!dragging) return;
+        var dx = e.clientX - lastPointerX;
         var dy = e.clientY - lastPointerY;
+        lastPointerX = e.clientX;
         lastPointerY = e.clientY;
 
-        // Vertical drag only, mapped to pitch; horizontal movement is
-        // ignored so the globe never rolls or spins. Clamped so the
-        // pole can't pass overhead and flip the view upside down.
+        // Vertical drag maps to pitch, clamped so the pole can't pass
+        // overhead and flip the view upside down. Horizontal drag maps
+        // to yaw (unclamped - it's a full rotation around the polar
+        // axis, so it just wraps around naturally via sin/cos); sign
+        // chosen so content tracks the cursor (drag right brings
+        // content on the right further into view, like spinning a
+        // globe by hand) rather than appearing to move opposite it.
         // Re-renders directly from the cached grid/ratios, no re-fetch
         // or re-decode.
         pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch + dy * DRAG_SENSITIVITY));
+        yaw -= dx * DRAG_SENSITIVITY;
         renderGlobe();
     });
 
