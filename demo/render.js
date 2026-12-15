@@ -65,6 +65,43 @@ function computeRatios (grid) {
     return ratios;
 }
 
+// GRIB2 messages are simply concatenated back-to-back in a file, with
+// no index or wrapper around them - one message per ensemble member
+// (grib2class's own numMembers option; see README.md's "Options" table:
+// 1 for a deterministic model, the real member count - e.g. 21 for
+// CMC's GEPS/REPS - for an ensemble product, "or only the first member
+// is read"). Each message starts with its own Section 0 ("GRIB" + a
+// 2-byte reserved field + a 1-byte discipline + a 1-byte edition number
+// + its own total length as an 8-byte big-endian integer right after
+// that), so counting them is just walking the file by each message's
+// declared length - this is how this demo picks the right numMembers
+// for whatever's selected or uploaded, rather than hard-coding per
+// domain or always passing 1 and silently only ever showing an
+// ensemble's first member. BigInt is needed to read that 8-byte length
+// field without overflow, the same way and for the same reason as
+// grib2class.js's own uNumX8 (an 8-byte integer overflows a plain
+// 32-bit `<<`) - every real message size here is trivially far below
+// Number.MAX_SAFE_INTEGER, so the Number() conversion is always exact.
+function countGribMessages (bytes) {
+    var count = 0;
+    var offset = 0;
+    while (offset + 16 <= bytes.length &&
+           bytes[offset] === 0x47 && bytes[offset + 1] === 0x52 &&
+           bytes[offset + 2] === 0x49 && bytes[offset + 3] === 0x42) {
+        count++;
+
+        var length = BigInt(0);
+        for (var i = 0; i < 8; i++) {
+            length = (length << BigInt(8)) | BigInt(bytes[offset + 8 + i]);
+        }
+        length = Number(length);
+        if (!(length > 0)) break; // malformed - stop rather than loop forever
+
+        offset += length;
+    }
+    return count > 0 ? count : 1;
+}
+
 // canvas is a page <canvas> element; ratios is computeRatios(grid)'s
 // output. Draws grid point i to pixel i in the grid's own row-major
 // order, one real pixel per grid point - the canvas is then scaled up
@@ -512,14 +549,22 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     function decodeAndRender (bytes, label) {
         showError("");
         try {
+            var data = new Uint8Array(bytes);
+
             // jpeg2000decoder is bundled with grib2class itself and only
             // actually used if the file's Section 5 needs it (see
             // README.md's "Options" table) - harmless to always pass.
+            // numMembers is however many GRIB2 messages are actually in
+            // this file (see countGribMessages's own comment) - 1 for a
+            // deterministic model, 21 for GEPS/REPS - rather than always
+            // just 1, which would silently show only an ensemble's first
+            // member instead of the real multi-member average
+            // computeRatios already does.
             var grid = new grib2class({
-                numMembers: 1,
+                numMembers: countGribMessages(data),
                 jpeg2000decoder: grib2class.jpeg2000decoder
             });
-            grid.parse(new Uint8Array(bytes));
+            grid.parse(data);
 
             var ratios = computeRatios(grid);
             renderGridToCanvas(grid, ratios, canvas);
