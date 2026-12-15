@@ -378,6 +378,51 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
     var targetVisitBudget = 200000;
     var stride = Math.max(1, Math.ceil(Math.sqrt((nx * ny) / targetVisitBudget)));
 
+    // The gap this closes only shows up for an unusually COARSE native
+    // grid, not a fine one: stride above only ever skips points, it
+    // never makes sparse native data denser, so a 1deg-or-coarser global
+    // grid (CanSIPS's 360x180 field, for one - 64800 points, already
+    // under budget, so stride stays 1 and nothing is skipped) can still
+    // have far fewer native points than GDPS/HRDPS/etc, which this
+    // function's fixed pointSize (sized only off the canvas, not the
+    // source grid) was tuned against. When adjacent source points
+    // project further apart on screen than that fixed block is wide,
+    // the blocks stop overlapping and leave real gaps between them -
+    // thin bands across the whole sphere, worst exactly at the most
+    // front-on part of the view (the sub-point) where projected spacing
+    // between samples is largest. Measuring that real spacing near the
+    // sub-point - guaranteed visible, since it's by definition centered
+    // on screen - and growing pointSize to at least cover it (never
+    // shrinking it below the canvas-based baseline above, which still
+    // governs every denser grid unchanged) fixes this generically,
+    // rather than special-casing any one domain.
+    if (nx > stride || ny > stride) {
+        var subpoint = projectToScreen(midLonLat[0], midLonLat[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+
+        if (subpoint !== null) {
+            var midIx = Math.floor((nx - 1) / 2);
+            var midIy = Math.floor((ny - 1) / 2);
+            var maxNeighborGap = 0;
+
+            if (nx > stride) {
+                var lonLatX = grid.getLonLat(midIx + stride, midIy);
+                var neighborX = projectToScreen(lonLatX[0], lonLatX[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+                if (neighborX !== null) {
+                    maxNeighborGap = Math.max(maxNeighborGap, Math.hypot(neighborX[0] - subpoint[0], neighborX[1] - subpoint[1]));
+                }
+            }
+            if (ny > stride) {
+                var lonLatY = grid.getLonLat(midIx, midIy + stride);
+                var neighborY = projectToScreen(lonLatY[0], lonLatY[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+                if (neighborY !== null) {
+                    maxNeighborGap = Math.max(maxNeighborGap, Math.hypot(neighborY[0] - subpoint[0], neighborY[1] - subpoint[1]));
+                }
+            }
+
+            pointSize = Math.max(pointSize, Math.ceil(maxNeighborGap / 2));
+        }
+    }
+
     for (var iy = 0; iy < ny; iy += stride) {
         for (var ix = 0; ix < nx; ix += stride) {
             var i = iy * nx + ix;
