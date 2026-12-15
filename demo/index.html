@@ -64,9 +64,18 @@
        image-rendering: pixelated only matters once something scales
        this (browser zoom, a retina display's own pixel ratio) - at 1:1
        it's a no-op, but it's what keeps each grid cell a crisp square
-       rather than a blurred one in those cases. */
+       rather than a blurred one in those cases. It's also draggable
+       (see render.js) to pan it when it's wider than its column -
+       touch-action: pan-y leaves vertical touch-scrolling of the page
+       alone and hands only horizontal drags to that handler, and the
+       cursor states are the usual hint that it's grabbable. */
     #plot {
         image-rendering: pixelated;
+        cursor: grab;
+        touch-action: pan-y;
+    }
+    #plot:active {
+        cursor: grabbing;
     }
     /* #globe's displayed size is set directly in render.js (to match
        #plot's own rendered height - see its own comment on why), so no

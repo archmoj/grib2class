@@ -491,6 +491,39 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     globeCanvas.addEventListener("pointerup", endGlobeDrag);
     globeCanvas.addEventListener("pointercancel", endGlobeDrag);
 
+    // Dragging #plot pans it - only meaningful when it's wider than its
+    // column (a large native-resolution domain like HRDPS/RDWPS, see
+    // .plot-col's own overflow-x: auto in demo/index.html); on a small
+    // domain that fits entirely there's no scroll range to move within,
+    // so the drag is simply a harmless no-op (scrollLeft stays clamped
+    // at 0). #plot's own touch-action: pan-y (demo/index.html) leaves
+    // vertical touch-scrolling of the page alone and hands only
+    // horizontal drags to this handler.
+    var plotDragging = false;
+    var lastPlotPointerX = 0;
+
+    canvas.addEventListener("pointerdown", function (e) {
+        plotDragging = true;
+        lastPlotPointerX = e.clientX;
+        canvas.setPointerCapture(e.pointerId);
+    });
+
+    canvas.addEventListener("pointermove", function (e) {
+        if (!plotDragging) return;
+        var dx = e.clientX - lastPlotPointerX;
+        lastPlotPointerX = e.clientX;
+
+        // Content tracks the cursor, like grabbing and dragging the
+        // image itself, rather than appearing to move opposite it.
+        canvas.parentElement.scrollLeft -= dx;
+    });
+
+    function endPlotDrag () {
+        plotDragging = false;
+    }
+    canvas.addEventListener("pointerup", endPlotDrag);
+    canvas.addEventListener("pointercancel", endPlotDrag);
+
     // Re-syncs and redraws on every domain switch (different grids have
     // different native sizes, so #plot's height changes) and on window
     // resize, not just once at load.
