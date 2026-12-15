@@ -32,6 +32,25 @@
         font-size: 0.85rem;
         color: #666;
     }
+    /* A visible, always-present target for drag-and-drop, so there's a
+       concrete answer to "where do I drag it" rather than relying on
+       the page-wide drop handler (render.js) alone - that handler still
+       accepts a drop anywhere on the page, this is just the thing a
+       person can see and aim for. Highlighted via body.drag-over below,
+       the same class the page-wide cue uses, so both light up together
+       for any drag in progress, not only one hovering this exact spot. */
+    .drop-zone {
+        font-size: 0.85rem;
+        color: #666;
+        padding: 0.3rem 0.6rem;
+        border: 0.1rem dashed #999;
+        border-radius: 0.35rem;
+    }
+    body.drag-over .drop-zone {
+        border-color: #4a90d9;
+        background: rgba(74, 144, 217, 0.08);
+        color: #222;
+    }
     /* Visible cue that a drag-and-drop (render.js's page-wide drop
        handler) will be accepted - a dashed outline inset from the
        viewport edge rather than a full overlay, so the page underneath
@@ -186,8 +205,9 @@
         or open a local file:
         <input type="file" id="fileInput" accept=".grib2">
     </label>
-    <span class="upload-note">(decoded entirely in your browser - nothing leaves your computer; you can also just drag a <code>.grib2</code> file anywhere onto this page)</span>
+    <span id="dropZone" class="drop-zone">or drag a <code>.grib2</code> file here</span>
 </div>
+<p class="upload-note">(decoded entirely in your browser - nothing leaves your computer)</p>
 <p class="upload-note">
     Want something fresher than the bundled samples? CMC's open-data site
     publishes today's raw model output as plain <code>.grib2</code> files
@@ -202,8 +222,9 @@
     <a href="https://dd.weather.gc.ca/today/model_rdwps/huron-michigan/1km/00/">huron-michigan</a>,
     <a href="https://dd.weather.gc.ca/today/model_rdwps/ontario/1km/00/">ontario</a> and
     <a href="https://dd.weather.gc.ca/today/model_rdwps/superior/1km/00/">superior</a>.
-    Download a file from any of these listings, then drag it onto this
-    page (or open it above) to render it straight away.
+    Download a file from any of these listings, then drag it onto the
+    drop zone above (or open it with "Choose file") to render it
+    straight away.
 </p>
 
 <div class="plots">
