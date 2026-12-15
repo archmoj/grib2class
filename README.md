@@ -7,7 +7,16 @@ own `GRIB2CLASS` GRIB2 decoder (Processing/Java) to plain JavaScript - see
 
 **[Live demo](https://archmoj.github.io/grib2class/)** - decodes and
 renders a real GRIB2 file entirely client-side, no server or build step;
-pick from 20 bundled model domains or upload your own `.grib2` file.
+pick from 20 bundled model domains or upload your own `.grib2` file. On
+an ensemble domain (GEPS, REPS), hovering a point shows 9 representative
+values alongside every raw member value - a port
+([`demo/normal.js`](demo/normal.js)) of
+[`solarchvision_bim`](https://github.com/archmoj/solarchvision_bim)'s own
+`NORMAL()` (`normal.pde`), the same 9-statistic summary that platform
+uses to pick a single representative day from a climate ensemble,
+including three rank-weighted statistics of its own invention -
+"Leaning Low", "Well-tempered", and "Leaning High" - alongside the usual
+min/max/average and percentiles.
 
 Validated two ways rather than trusted on its own: [137 unit and
 pixel-level image-regression tests](test/README.md) against real sample
