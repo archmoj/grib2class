@@ -5,6 +5,19 @@
 <title>grib2class demo</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
+    /* Single source of truth for the page's two "secondary text" sizes,
+       so every small label/note/panel on the page picks one of exactly
+       two deliberate sizes instead of each feature choosing its own
+       value independently as it was added (that drift - 0.95rem here,
+       0.85rem there, 0.8rem somewhere else, for text with no real
+       difference in importance - is what accumulates into a page that
+       reads as unstyled even though every individual rule looked fine
+       in isolation). Ordinary prose (h1, p, labels, options) stays at
+       the browser default (1rem) and isn't part of this scale. */
+    :root {
+        --font-size-heading: 0.95rem; /* column headings: "Flat", "Globe", "Decoded info" */
+        --font-size-meta: 0.85rem;    /* secondary text: notes, drop zone, info panel, hover tooltip */
+    }
     body {
         font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
         max-width: 1920px;
@@ -13,9 +26,9 @@
         color: #222;
     }
     /* Prose stays at a readable line length even though the rest of the
-       page (the two square plot frames side by side) can use the full
-       width. */
-    h1, p, .controls, #info {
+       page (the plot frames and info panel side by side) can use the
+       full width. */
+    h1, p, .controls {
         max-width: 40rem;
     }
     p {
@@ -29,7 +42,7 @@
         margin: 1rem 0;
     }
     .upload-note {
-        font-size: 0.85rem;
+        font-size: var(--font-size-meta);
         color: #666;
     }
     /* A visible, always-present target for drag-and-drop, so there's a
@@ -40,7 +53,7 @@
        the same class the page-wide cue uses, so both light up together
        for any drag in progress, not only one hovering this exact spot. */
     .drop-zone {
-        font-size: 0.85rem;
+        font-size: var(--font-size-meta);
         color: #666;
         padding: 0.3rem 0.6rem;
         border: 0.1rem dashed #999;
@@ -73,14 +86,48 @@
         align-items: flex-start;
     }
     .plot-col {
-        flex: 1 1 750px;
+        /* 750px (down from the original 480-760px squares this grew out
+           of) was sized back when these two columns were the only
+           things in .plots. With the info panel now a third column
+           (see .info-col below), two squares at 750px apiece plus a
+           sidebar no longer fit the row at any ordinary window width -
+           480px keeps both squares clearly visible while reliably
+           leaving the info-col room to sit beside them instead of
+           wrapping underneath. flex-grow:1 still lets them fill extra
+           width on a wide-enough window. */
+        flex: 1 1 480px;
         min-width: 280px;
     }
     .plot-col h2 {
-        font-size: 0.95rem;
+        font-size: var(--font-size-heading);
         font-weight: 600;
         margin: 0 0 0.35rem;
         color: #444;
+    }
+    /* The decoded-metadata panel used to run the full page width below
+       both plot frames, pushing them (and the explanatory text under
+       them) below the fold on anything but a tall window. It's really a
+       third thing to look at alongside the two plots, not something
+       that comes after them, so it joins .plots as a third flex column:
+       flex-grow:0 (unlike the two plot-cols) keeps it from stretching
+       wide and turning into a hard-to-scan wall of monospace text - it
+       sits at its own natural width, immediately visible top-right of
+       the two squares, same as they're visible top-left/top-center. */
+    .info-col {
+        flex: 0 1 320px;
+        min-width: 260px;
+    }
+    #info {
+        white-space: pre-wrap;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: var(--font-size-meta);
+        color: #444;
+        margin: 0;
+        padding: 0.6rem 0.75rem;
+        border: 1px solid #ccc;
+        border-radius: 0.35rem;
+        background: #fafafa;
+        min-height: 2rem;
     }
     /* Both views sit in an identically-sized square "frame": width:100%
        of the (equally-sized) .plot-col, aspect-ratio:1 for the height,
@@ -151,12 +198,6 @@
     #globe:active {
         cursor: grabbing;
     }
-    #info {
-        white-space: pre-wrap;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 0.85rem;
-        color: #444;
-    }
     /* Follows the cursor over #plot/#globe (render.js's own pointermove
        handlers set left/top and toggle [hidden]) - fixed positioning so
        clientX/clientY (viewport-relative) can be used directly with no
@@ -169,7 +210,7 @@
         pointer-events: none;
         white-space: pre;
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 0.8rem;
+        font-size: var(--font-size-meta);
         background: rgba(20, 20, 20, 0.85);
         color: #fff;
         padding: 0.3rem 0.5rem;
@@ -257,9 +298,12 @@
         <h2>Globe (orthographic)</h2>
         <div class="plot-frame"><canvas id="globe"></canvas></div>
     </div>
+    <div class="plot-col info-col">
+        <h2>Decoded info</h2>
+        <pre id="info"></pre>
+    </div>
 </div>
 <div id="hoverTooltip" class="hover-tooltip" hidden></div>
-<pre id="info"></pre>
 <p id="error" hidden></p>
 
 <p>
