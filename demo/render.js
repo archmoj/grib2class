@@ -583,6 +583,44 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     var fileInput = document.getElementById("fileInput");
     var hoverTooltip = document.getElementById("hoverTooltip");
 
+    // demo/index.html loads grib2class.browser.min.js as a plain,
+    // synchronous <script> right before this one (no defer/async), so by
+    // the time this IIFE runs, that bundle's own top-level code has
+    // already executed and set window.grib2class - unless its own
+    // <script> tag's request itself failed (most often a dropped/flaky
+    // connection, seen in practice on mobile far more than desktop; a
+    // stale service-worker/proxy cache or an ad/script blocker can do
+    // the same). Previously nothing checked for that here: the very
+    // first thing this IIFE's own last line does is call loadSample(),
+    // which calls decodeAndRender(), which calls `new grib2class(...)` -
+    // and with no global grib2class, that's a bare ReferenceError whose
+    // own message ("grib2class is not defined") then got wrapped by
+    // decodeAndRender's catch into "Could not decode GDPS.grib2: grib2class
+    // is not defined", reading exactly like GDPS.grib2 itself was the
+    // problem (as if it were some PNG-packed-product case, decodeAndRender's
+    // own catch comment's usual explanation) rather than the real cause:
+    // the decoder library never loaded at all. Checking once, up front,
+    // replaces that with an accurate message and returns immediately,
+    // skipping the rest of this IIFE entirely (no point wiring up
+    // sample/file/drag handlers that would all hit the exact same
+    // missing global).
+    //
+    // Deliberately not retried automatically: a dropped connection or a
+    // stale cache both go away by a plain page reload, which also means
+    // trying again here would mostly just duplicate what the browser's
+    // own reload already does, plus a doomed retry when the real cause
+    // is a build that never produced this file at all. Reporting the
+    // real cause and pointing at the one simple fix is more useful.
+    if (typeof grib2class === "undefined") {
+        errorBox.textContent =
+            "grib2class.browser.min.js failed to load, so nothing here can be decoded. " +
+            "This is almost always a dropped network connection partway through loading the page " +
+            "(common on a slow or spotty mobile connection) rather than a problem with this browser " +
+            "or any particular file - reloading the page usually fixes it.";
+        errorBox.hidden = false;
+        return;
+    }
+
     // The currently-decoded grid, cached so a window resize - or a
     // drag, see below - can redraw the globe alone (no re-fetch/re-
     // decode) rather than needing the source file again.
