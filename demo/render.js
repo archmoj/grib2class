@@ -1000,6 +1000,27 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         return match ? match[1] : null;
     }
 
+    // A categorical field's own code numbers aren't a physical quantity -
+    // they're an arbitrary index into some GRIB2 code table (e.g.
+    // Categorical Rain/Freezing Rain/Ice Pellets/Snow, info.js's own
+    // Code table 4.222: 1/2/3/4 with no ordering or magnitude between
+    // them). Averaging two of those between grid points the way
+    // sampleGlobeValues' bilinear interpolation does for every other
+    // (physical) field would produce something like 2.5 sitting "between"
+    // Freezing Rain and Ice Pellets - a value the table doesn't define
+    // and that doesn't mean "a bit of both". info.js's own unit string
+    // already marks this for us: a physical field's own unit is something
+    // like "K" or "Pa", but every code-table field's own unit describeUnit
+    // extracts reads "Code table 4.219"/"Code table 4.222" - see info.js's
+    // own entries for exactly this phrasing - rather than a physical
+    // unit, so checking for that one substring covers every one of them
+    // (present or future) without needing a hardcoded parameter-number
+    // list of our own.
+    function isCategoricalVariable (grid) {
+        var unit = describeUnit(grid);
+        return !!unit && unit.indexOf("Code table") === 0;
+    }
+
     // The flat view is drawn one canvas pixel per native grid point (see
     // renderGridToCanvas), so a hovered pixel's value is a direct index,
     // not an interpolation. Unlike the single averaged value this used
@@ -1023,12 +1044,19 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // (grib2class.js's own coordinate lookup, see README.md's
     // "Coordinate lookups" section) bilinearly interpolates the 4
     // surrounding vertices by default, which reads better under the
-    // mouse than snapping to "nearest" would. Per-member, same reason
-    // as sampleFlatValues above.
+    // mouse than snapping to "nearest" would for an ordinary physical
+    // field. A categorical field (isCategoricalVariable above) is the
+    // exception: its own code numbers have no "in-between", so this
+    // passes grid.getValue its own { method: "nearest" } instead, which
+    // just reads off whichever single grid point is actually closest to
+    // the cursor - exactly what the flat view already does natively,
+    // this just does the same thing across the globe's projection.
+    // Per-member, same reason as sampleFlatValues above.
     function sampleGlobeValues (grid, lonDeg, latDeg) {
+        var method = isCategoricalVariable(grid) ? "nearest" : "bilinear";
         var values = [];
         for (var m = 0; m < grid.DataValues.length; m++) {
-            var v = grid.getValue(lonDeg, latDeg, { member: m });
+            var v = grid.getValue(lonDeg, latDeg, { member: m, method: method });
             values.push((v === undefined || isNaN(v)) ? null : v);
         }
         return values;
