@@ -78,6 +78,26 @@
       // ES5-only under the base config above.
       "files": ["test/imageRenderSamples.test.js"],
       "parserOptions": { "ecmaVersion": 2020 }
+    },
+    {
+      // demo/*.js runs in a browser tab, loaded by demo/index.html as
+      // three plain <script> tags (grib2class.browser.min.js, then
+      // normal.js, then render.js) - not Node/commonjs like the rest of
+      // this repo, hence "browser" here instead of the base config's own
+      // "commonjs". grib2class.browser.min.js's own build output isn't
+      // part of this repo's source (it's not linted either way), so its
+      // one global - "grib2class" - belongs here; normal.js's own
+      // "computeNormals" is instead declared right there in normal.js,
+      // so it's marked with that file's own "/* exported */" comment
+      // and read from render.js via that file's own "/* global */"
+      // comment, rather than listed here too - listing a name here that
+      // a file in this same glob also declares is a no-redeclare error
+      // (ESLint treats a configured global as if it were a builtin).
+      "files": ["demo/*.js"],
+      "env": { "commonjs": false, "browser": true },
+      "globals": {
+        "grib2class": false
+      }
     }
   ]
 }

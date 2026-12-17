@@ -1,5 +1,7 @@
 "use strict";
 
+/* global computeNormals */
+
 // Browser port of test-support/basicPlotRender.js's rendering algorithm
 // (see that file's own header comment for the full derivation - this
 // keeps the exact same logic: per-member min/max normalization into a
@@ -315,11 +317,14 @@ function unprojectFromScreen (screenX, screenY, lon0, sinLat0, cosLat0, cosRoll,
     // inverse, worked out from sinLat0^2 + cosLat0^2 = 1.
     var sinLat = sinLat0 * vz + cosLat0 * vy;
     sinLat = Math.max(-1, Math.min(1, sinLat));
-    var cosLat = Math.sqrt(Math.max(0, 1 - sinLat * sinLat));
     var X = cosLat0 * vz - sinLat0 * vy;
 
     var lat = Math.asin(sinLat);
-    var dLon = Math.atan2(vx, X); // vx = cosLat*sin(dLon), X = cosLat*cos(dLon); cosLat > 0 cancels out of the ratio
+    // vx = cosLat*sin(dLon), X = cosLat*cos(dLon) - atan2 only needs
+    // their ratio, so the shared cosLat factor (always >= 0 here, since
+    // lat is always in [-90, 90]) cancels out without ever needing to
+    // be computed on its own.
+    var dLon = Math.atan2(vx, X);
     var lon = lon0 + dLon;
 
     return [lon * 180 / Math.PI, lat * 180 / Math.PI];
@@ -359,8 +364,8 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
     // the two views (verified by comparing actual stored pixel values).
     // A dark gray still clearly reads as "space" while triggering much
     // less of that shift.
-    var oceanR = 255, oceanG = 255, oceanB = 255;
-    var spaceR = 32, spaceG = 32, spaceB = 32;
+    var oceanR = 255; var oceanG = 255; var oceanB = 255;
+    var spaceR = 32; var spaceG = 32; var spaceB = 32;
     for (var py = 0; py < size; py++) {
         for (var px = 0; px < size; px++) {
             var q0 = 4 * (py * size + px);
@@ -852,7 +857,9 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         }
 
         var values = sampleGlobeValues(currentGrid, lonLat[0], lonLat[1]);
-        var anyValid = values.some(function (v) { return v !== null; });
+        var anyValid = values.some(function (v) {
+            return v !== null;
+        });
         if (!anyValid) {
             hideHoverTooltip(); // on the sphere, but outside this grid's own coverage
             return;
@@ -936,7 +943,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // ("run") time - plain numbers on the instance, not looked up
     // through info.js since there's no code table involved.
     function formatRunTime (grid) {
-        if (grid.Year == null) return null;
+        if (grid.Year === null) return null;
         return grid.Year + "-" + pad2(grid.Month) + "-" + pad2(grid.Day) + " " + pad2(grid.Hour) + "Z";
     }
 
@@ -954,7 +961,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     };
 
     function formatForecastTime (grid) {
-        if (grid.ForecastTimeInDefinedUnits == null) return null;
+        if (grid.ForecastTimeInDefinedUnits === null) return null;
         var unit = FORECAST_TIME_UNITS[grid.IndicatorOfUnitOfTimeRange];
         return "+" + grid.ForecastTimeInDefinedUnits + (unit ? " " + unit : " (unit code " + grid.IndicatorOfUnitOfTimeRange + ")");
     }
@@ -979,7 +986,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // average, e.g. 30.5 days/month) - reusing that rather than
     // recomputing a separate, possibly-inconsistent calendar estimate.
     function formatValidTime (grid) {
-        if (grid.Year == null || grid.ForecastConvertedTime == null) return null;
+        if (grid.Year === null || grid.ForecastConvertedTime === null) return null;
         var runMs = Date.UTC(grid.Year, grid.Month - 1, grid.Day, grid.Hour, grid.Minute || 0, grid.Second || 0);
         var valid = new Date(runMs + grid.ForecastConvertedTime * 3600 * 1000);
         return valid.getUTCFullYear() + "-" + pad2(valid.getUTCMonth() + 1) + "-" + pad2(valid.getUTCDate()) + " " + pad2(valid.getUTCHours()) + "Z";
@@ -1235,8 +1242,12 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
                 if (!response.ok) throw new Error(response.status + " " + response.statusText);
                 return response.arrayBuffer();
             })
-            .then(function (arrayBuffer) { decodeAndRender(arrayBuffer, name); })
-            .catch(function (e) { showError("Could not fetch " + name + ": " + e.message); });
+            .then(function (arrayBuffer) {
+                decodeAndRender(arrayBuffer, name);
+            })
+            .catch(function (e) {
+                showError("Could not fetch " + name + ": " + e.message);
+            });
     }
 
     // Shared by both #fileInput's own "change" (the file picker) and the
@@ -1244,8 +1255,12 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // that's needed from here on.
     function loadFile (file) {
         var reader = new FileReader();
-        reader.onload = function () { decodeAndRender(reader.result, file.name); };
-        reader.onerror = function () { showError("Could not read " + file.name); };
+        reader.onload = function () {
+            decodeAndRender(reader.result, file.name);
+        };
+        reader.onerror = function () {
+            showError("Could not read " + file.name);
+        };
         reader.readAsArrayBuffer(file);
     }
 

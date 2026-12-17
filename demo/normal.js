@@ -1,5 +1,7 @@
 "use strict";
 
+/* exported computeNormals */
+
 // Port of solarchvision_bim's own NORMAL() (normal.pde) - same 9
 // representative values from a set of samples, same math, just
 // operating on one grid point's ensemble members instead of one
@@ -20,14 +22,16 @@ function computeNormals (values) {
     for (var i = 0; i < values.length; i++) {
         if (values[i] !== null) sorted.push(values[i]);
     }
-    sorted.sort(function (a, b) { return a - b; });
+    sorted.sort(function (a, b) {
+        return a - b;
+    });
     var nv = sorted.length;
     if (nv === 0) return null;
 
     var sumAve = 0;
-    var sumMidLow = 0, wMidLow = 0;
-    var sumMiddle = 0, wMiddle = 0;
-    var sumMidHigh = 0, wMidHigh = 0;
+    var sumMidLow = 0; var wMidLow = 0;
+    var sumMiddle = 0; var wMiddle = 0;
+    var sumMidHigh = 0; var wMidHigh = 0;
     for (var idx = 0; idx < nv; idx++) {
         var rank = idx + 1; // 1-indexed, matching normal.pde
         var v = sorted[idx];
@@ -46,9 +50,9 @@ function computeNormals (values) {
         wMidLow += wLow;
     }
 
-    var m50 = (nv % 2 === 1)
-        ? sorted[Math.floor(nv / 2)]
-        : 0.5 * (sorted[Math.floor(nv / 2)] + sorted[Math.floor(nv / 2) - 1]);
+    var m50 = (nv % 2 === 1) ?
+        sorted[Math.floor(nv / 2)] :
+        0.5 * (sorted[Math.floor(nv / 2)] + sorted[Math.floor(nv / 2) - 1]);
 
     // normal.pde's own roundTo(a, 1): rounds to the nearest integer,
     // but an exact .5 breaks toward the floor, not JS's native
