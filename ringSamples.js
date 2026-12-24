@@ -25,12 +25,20 @@
 //                            one sample per member
 //   km > 0, deterministic -> ring0+ring1+ring2 (13 points)
 //
-// ring0 is either the raw value at the nearest grid vertex (if the
-// requested point lands within GRID_SNAP_EPSILON_KM of one) or the
-// bilinear interpolation of the 4 vertices surrounding it. ring1 is
-// either that vertex's 4 cardinal neighbors (snapped case) or the same
-// 4 corners ring0 interpolated from (unsnapped case) - so a caller can
-// always see exactly what ring0 was built from. ring2 is 8 points on a
+// ring0 is one of three things: the raw value at the nearest grid vertex
+// (if the requested point lands within GRID_SNAP_EPSILON_KM of one);
+// for a categorical field (e.g. a precipitation-type code table), the
+// raw value at whichever of the 4 surrounding vertices is actually
+// closest, since a code number has no meaningful "in-between" to
+// interpolate; otherwise, the bilinear interpolation of the 4
+// surrounding vertices - or, for a circular/angular field (e.g. wind
+// direction), their circular mean rather than a plain bilinear blend of
+// the raw degree numbers, since 0 and 360 are the same heading. See
+// isCategoricalVariable/isCircularDirectionVariable below, which match
+// demo/render.js's own functions of the same name. ring1 is either that
+// vertex's 4 cardinal neighbors (snapped case) or the same 4 corners
+// ring0 was built from (every other case) - so a caller can always see
+// exactly what ring0 was built from. ring2 is 8 points on a
 // true circle at the requested km radius (N, NE, E, SE, S, SW, W, NW),
 // placed with real great-circle geodesy (destinationPoint below) and
 // independent of grid spacing or projection, then snapped to their
@@ -162,7 +170,54 @@ function buildSample (grid, station, member, ix, iy, ring, snapped) {
     return sample;
 }
 
-function buildInterpolatedSample (grid, station, member, ix0, iy0, fracX, fracY) {
+// Same name/unit convention demo/render.js's own describeUnit/
+// describeVariable read from - see those for why grid.meta's field is
+// checked first.
+function nameAndUnitOf (grid) {
+    return (grid.meta && grid.meta.ParameterNumberByProductDisciplineAndParameterCategory) || grid.ParameterNameAndUnit;
+}
+
+// A categorical field's own code numbers (e.g. precipitation-type code
+// table) have no meaningful "in-between" - see demo/render.js's own
+// isCategoricalVariable, which this matches exactly.
+function isCategoricalVariable (grid) {
+    var nameAndUnit = nameAndUnitOf(grid);
+    if (!nameAndUnit || typeof nameAndUnit !== "string") return false;
+    var match = nameAndUnit.match(/\(([^()]*)\)$/);
+    return !!match && match[1].indexOf("Code table") === 0;
+}
+
+// A circular/angular field (wind/wave/current direction) wraps at
+// 0/360 - see demo/render.js's own isCircularDirectionVariable, which
+// this matches exactly (name says "direction" AND unit is a plain
+// degree unit).
+function isCircularDirectionVariable (grid) {
+    var nameAndUnit = nameAndUnitOf(grid);
+    if (!nameAndUnit || typeof nameAndUnit !== "string") return false;
+    var match = nameAndUnit.match(/^(.*?)\s*\(([^()]*)\)$/);
+    if (!match) return false;
+    var name = match[1].toLowerCase();
+    var unit = match[2].trim().toLowerCase();
+    if (name.indexOf("direction") === -1) return false;
+    return unit === "true" || unit === "deg" || unit === "degree" || unit === "degree true" || unit === "°";
+}
+
+function buildNearestRing0Sample (grid, station, member, nearestIx, nearestIy) {
+    if (nearestIx < 0 || nearestIx >= grid.Nx || nearestIy < 0 || nearestIy >= grid.Ny) return null;
+    var value = grid.DataValues[member][nearestIy * grid.Nx + nearestIx];
+    if (isNaN(value)) return null;
+
+    return {
+        lon: station.lon,
+        lat: station.lat,
+        distKm: 0,
+        distRing: 0,
+        member: member,
+        value: value
+    };
+}
+
+function buildInterpolatedSample (grid, station, member, ix0, iy0, fracX, fracY, circular) {
     var ix1 = ix0 + 1;
     var iy1 = iy0 + 1;
     if (ix0 < 0 || ix1 >= grid.Nx || iy0 < 0 || iy1 >= grid.Ny) return null;
@@ -174,10 +229,19 @@ function buildInterpolatedSample (grid, station, member, ix0, iy0, fracX, fracY)
     var v11 = values[iy1 * grid.Nx + ix1];
     if (isNaN(v00) || isNaN(v10) || isNaN(v01) || isNaN(v11)) return null;
 
-    var value = v00 * (1 - fracX) * (1 - fracY) +
-        v10 * fracX * (1 - fracY) +
-        v01 * (1 - fracX) * fracY +
-        v11 * fracX * fracY;
+    var value;
+    if (circular) {
+        // Blend unit vectors, not the raw degree numbers - see
+        // grib2class.js's own getValue({method:"circular"}) for why.
+        var sinBar = sinDeg(v00) * (1 - fracX) * (1 - fracY) + sinDeg(v10) * fracX * (1 - fracY) + sinDeg(v01) * (1 - fracX) * fracY + sinDeg(v11) * fracX * fracY;
+        var cosBar = cosDeg(v00) * (1 - fracX) * (1 - fracY) + cosDeg(v10) * fracX * (1 - fracY) + cosDeg(v01) * (1 - fracX) * fracY + cosDeg(v11) * fracX * fracY;
+        value = (atan2Deg(sinBar, cosBar) + 360) % 360;
+    } else {
+        value = v00 * (1 - fracX) * (1 - fracY) +
+            v10 * fracX * (1 - fracY) +
+            v01 * (1 - fracX) * fracY +
+            v11 * fracX * fracY;
+    }
 
     return {
         lon: station.lon,
@@ -240,6 +304,9 @@ module.exports = function ringSamples (grid, station, options) {
     var fracX = fx - cornerIx0;
     var fracY = fy - cornerIy0;
 
+    var categorical = isCategoricalVariable(grid);
+    var circularDirection = isCircularDirectionVariable(grid);
+
     var needRing1 = wantsRing1(station.km);
     var needRing2 = wantsRing2(station.km, isEnsemble);
 
@@ -269,9 +336,14 @@ module.exports = function ringSamples (grid, station, options) {
     }
 
     members.forEach(function (member) {
-        var ring0Sample = stationSnapped ?
-            buildSample(grid, station, member, nearestIx, nearestIy, 0, true) :
-            buildInterpolatedSample(grid, station, member, cornerIx0, cornerIy0, fracX, fracY);
+        var ring0Sample;
+        if (stationSnapped) {
+            ring0Sample = buildSample(grid, station, member, nearestIx, nearestIy, 0, true);
+        } else if (categorical) {
+            ring0Sample = buildNearestRing0Sample(grid, station, member, nearestIx, nearestIy);
+        } else {
+            ring0Sample = buildInterpolatedSample(grid, station, member, cornerIx0, cornerIy0, fracX, fracY, circularDirection);
+        }
         if (ring0Sample) result.samples.push(ring0Sample);
 
         points.forEach(function (pt) {
@@ -291,3 +363,5 @@ module.exports.wantsRing2 = wantsRing2;
 module.exports.ringPointCount = ringPointCount;
 module.exports.GRID_SNAP_EPSILON_KM = GRID_SNAP_EPSILON_KM;
 module.exports.EARTH_RADIUS_KM = EARTH_RADIUS_KM;
+module.exports.isCategoricalVariable = isCategoricalVariable;
+module.exports.isCircularDirectionVariable = isCircularDirectionVariable;

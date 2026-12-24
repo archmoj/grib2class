@@ -2426,6 +2426,15 @@ module.exports = function /* class */ GRIB2CLASS (options) {
         var v11 = values[iy1 * this.Nx + ix1];
         if (isNaN(v00) || isNaN(v10) || isNaN(v01) || isNaN(v11)) return undefined;
 
+        if (method === "circular") {
+            // Values are a 0-360 angle (e.g. wind direction): averaging the
+            // raw numbers is wrong across the 0/360 seam, so blend unit
+            // vectors instead.
+            var sinBar = sinDeg(v00) * (1 - fracX) * (1 - fracY) + sinDeg(v10) * fracX * (1 - fracY) + sinDeg(v01) * (1 - fracX) * fracY + sinDeg(v11) * fracX * fracY;
+            var cosBar = cosDeg(v00) * (1 - fracX) * (1 - fracY) + cosDeg(v10) * fracX * (1 - fracY) + cosDeg(v01) * (1 - fracX) * fracY + cosDeg(v11) * fracX * fracY;
+            return (atan2Deg(sinBar, cosBar) + 360) % 360;
+        }
+
         return v00 * (1 - fracX) * (1 - fracY) +
             v10 * fracX * (1 - fracY) +
             v01 * (1 - fracX) * fracY +

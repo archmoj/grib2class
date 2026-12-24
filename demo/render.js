@@ -1028,6 +1028,20 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         return !!unit && unit.indexOf("Code table") === 0;
     }
 
+    // Wind/wave/current direction etc: name says "direction" and unit is
+    // a plain degree unit (not e.g. "degree per day" or a coordinate's
+    // "(deg)") - needs circular-mean interpolation, not plain bilinear.
+    function isCircularDirectionVariable (grid) {
+        var nameAndUnit = (grid.meta && grid.meta.ParameterNumberByProductDisciplineAndParameterCategory) || grid.ParameterNameAndUnit;
+        if (!nameAndUnit || typeof nameAndUnit !== "string") return false;
+        var match = nameAndUnit.match(/^(.*?)\s*\(([^()]*)\)$/);
+        if (!match) return false;
+        var name = match[1].toLowerCase();
+        var unit = match[2].trim().toLowerCase();
+        if (name.indexOf("direction") === -1) return false;
+        return unit === "true" || unit === "deg" || unit === "degree" || unit === "degree true" || unit === "°";
+    }
+
     // The flat view is drawn one canvas pixel per native grid point (see
     // renderGridToCanvas), so a hovered pixel's value is a direct index,
     // not an interpolation. Unlike the single averaged value this used
@@ -1052,15 +1066,14 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // "Coordinate lookups" section) bilinearly interpolates the 4
     // surrounding vertices by default, which reads better under the
     // mouse than snapping to "nearest" would for an ordinary physical
-    // field. A categorical field (isCategoricalVariable above) is the
-    // exception: its own code numbers have no "in-between", so this
-    // passes grid.getValue its own { method: "nearest" } instead, which
-    // just reads off whichever single grid point is actually closest to
-    // the cursor - exactly what the flat view already does natively,
-    // this just does the same thing across the globe's projection.
-    // Per-member, same reason as sampleFlatValues above.
+    // field. Two exceptions: a categorical field (isCategoricalVariable)
+    // has no "in-between" code number, so this uses { method: "nearest" }
+    // instead; a circular/angular field (isCircularDirectionVariable,
+    // e.g. wind direction) wraps at 0/360, so this uses
+    // { method: "circular" } instead. Per-member, same reason as
+    // sampleFlatValues above.
     function sampleGlobeValues (grid, lonDeg, latDeg) {
-        var method = isCategoricalVariable(grid) ? "nearest" : "bilinear";
+        var method = isCategoricalVariable(grid) ? "nearest" : (isCircularDirectionVariable(grid) ? "circular" : "bilinear");
         var values = [];
         for (var m = 0; m < grid.DataValues.length; m++) {
             var v = grid.getValue(lonDeg, latDeg, { member: m, method: method });

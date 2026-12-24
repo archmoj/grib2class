@@ -228,3 +228,76 @@ test("ringSamples(): a station off the grid entirely returns no samples", functi
     var result = ringSamples(g, { name: "Off grid", lon: 0, lat: 95, km: 0 }); // GFS only covers -90..90
     assert.equal(result.samples.length, 0);
 });
+
+// isCategoricalVariable/isCircularDirectionVariable: same strings
+// demo/render.js's own functions of the same name are tested against
+// (confirmed via grep against App.java/info.js at the time this was
+// written) - kept in sync with those, not re-derived independently.
+
+test("isCategoricalVariable(): true for a code-table unit", function () {
+    assert.equal(ringSamples.isCategoricalVariable({ ParameterNameAndUnit: "Categorical Rain(Code table 4.222)" }), true);
+});
+
+test("isCategoricalVariable(): false for a physical unit", function () {
+    assert.equal(ringSamples.isCategoricalVariable({ ParameterNameAndUnit: "Temperature(K)" }), false);
+});
+
+test("isCircularDirectionVariable(): true for wind direction", function () {
+    assert.equal(ringSamples.isCircularDirectionVariable({ ParameterNameAndUnit: "Wind Direction (from which blowing)(true)" }), true);
+});
+
+test("isCircularDirectionVariable(): false for a directional width (right name, wrong unit)", function () {
+    assert.equal(ringSamples.isCircularDirectionVariable({ ParameterNameAndUnit: "Wave Directional Width(-)" }), false);
+});
+
+test("isCircularDirectionVariable(): false for a coordinate in degrees (right unit, wrong name)", function () {
+    assert.equal(ringSamples.isCircularDirectionVariable({ ParameterNameAndUnit: "Latitude of Presure Point(deg)" }), false);
+});
+
+test("isCircularDirectionVariable(): false for a temperature trend (contains \"degree\" but isn't a plain degree unit)", function () {
+    assert.equal(ringSamples.isCircularDirectionVariable({ ParameterNameAndUnit: "Surface Temperature Trend(degree per day)" }), false);
+});
+
+// Integration: ring0 selection actually branches on these, via a
+// fabricated ParameterNameAndUnit (GFS's own real parameter is an
+// ordinary physical field, so this overrides it the same way
+// getValueAndIxIy.test.js's own circular tests fabricate corner values).
+
+test("ringSamples(): categorical field uses nearest-corner ring0, not bilinear", function () {
+    var g = parseGfs();
+    g.meta.ParameterNumberByProductDisciplineAndParameterCategory = "Categorical Rain(Code table 4.222)";
+    var c0 = g.getLonLat(100, 50);
+    var c1 = g.getLonLat(101, 51);
+    g.DataValues[0][50 * g.Nx + 100] = 2;
+    g.DataValues[0][50 * g.Nx + 101] = 3;
+    g.DataValues[0][51 * g.Nx + 100] = 2;
+    g.DataValues[0][51 * g.Nx + 101] = 3;
+
+    // Closer to (100, 50)/(100, 51) than to the ix=101 column.
+    var lon = c0[0] + (c1[0] - c0[0]) * 0.1;
+    var lat = c0[1] + (c1[1] - c0[1]) * 0.5;
+
+    var result = ringSamples(g, { name: "Cat Station", lon: lon, lat: lat, km: 0 });
+    var ring0 = result.samples[0];
+    assert.equal(ring0.value, 2); // the nearest corner's raw value, not e.g. 2.1
+    assert.equal(ring0.snapped, undefined);
+});
+
+test("ringSamples(): circular-direction field uses circular-mean ring0, not plain bilinear", function () {
+    var g = parseGfs();
+    g.meta.ParameterNumberByProductDisciplineAndParameterCategory = "Wind Direction (from which blowing)(true)";
+    var c0 = g.getLonLat(100, 50);
+    var c1 = g.getLonLat(101, 51);
+    g.DataValues[0][50 * g.Nx + 100] = 350;
+    g.DataValues[0][50 * g.Nx + 101] = 10;
+    g.DataValues[0][51 * g.Nx + 100] = 350;
+    g.DataValues[0][51 * g.Nx + 101] = 10;
+
+    var midLon = (c0[0] + c1[0]) / 2;
+    var midLat = (c0[1] + c1[1]) / 2;
+
+    var result = ringSamples(g, { name: "Wind Station", lon: midLon, lat: midLat, km: 0 });
+    var ring0 = result.samples[0];
+    var distFromNorth = Math.min(ring0.value, 360 - ring0.value);
+    assert.ok(distFromNorth < 1e-3, "expected ~0/360, got " + ring0.value);
+});

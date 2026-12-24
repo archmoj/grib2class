@@ -390,8 +390,9 @@ this README to interpret `distAngle`/`distRing`. `distAngle` is present
 only on `distRing > 0` samples (ring0 has no meaningful bearing to
 report - it *is* the requested point), and `snapped: true` is present
 only on a `distRing: 0` sample that landed exactly on a real vertex
-(within `GRID_SNAP_EPSILON_KM`) rather than being bilinearly
-interpolated.
+(within `GRID_SNAP_EPSILON_KM`) rather than being derived from the 4
+surrounding ones (see "Why `distRing=0`/`1`/`2`..." below for the three
+ways that derivation can happen).
 
 ### Why `distRing=0`/`1`/`2` instead of a plain nearest point
 
@@ -422,10 +423,20 @@ the generic tools default to:
 
 - **`distRing: 0`** - the derived estimate at the requested coordinate:
   the real snapped vertex when the station sits within
-  `GRID_SNAP_EPSILON_KM` (1 m) of one, or a bilinear blend of the 4
-  surrounding real grid points otherwise - never a blind average across
-  a masked/missing neighbor, since those 4 points are the same real,
-  in-bounds corners reported at `distRing: 1`.
+  `GRID_SNAP_EPSILON_KM` (1 m) of one; otherwise one of three blends of
+  the 4 surrounding real grid points, chosen automatically from the
+  parameter's own name and unit (`ringSamples.isCategoricalVariable`/
+  `isCircularDirectionVariable`, also used by the demo's own globe
+  hover): an ordinary bilinear blend for a physical field (temperature,
+  pressure, ...); for a categorical field (e.g. a precipitation-type
+  code table), the raw value at whichever single corner is actually
+  closest, since a code number has no meaningful "in-between"; for a
+  circular/angular field (e.g. wind direction), the circular mean of the
+  4 corners rather than a plain blend of the raw degree numbers, since 0
+  and 360 are the same heading and averaging them as plain numbers gives
+  the opposite answer. Never a blind average across a masked/missing
+  neighbor either way, since those 4 points are the same real, in-bounds
+  corners reported at `distRing: 1`.
 - **`distRing: 1`** - those same 4 real, un-interpolated corner values
   (`km: -1` stops here) - the provenance for `distRing: 0`'s own
   estimate, and, independently, an unambiguous value any other GRIB2

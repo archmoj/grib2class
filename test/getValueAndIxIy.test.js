@@ -167,3 +167,60 @@ test("getValue(): honors the member option on a multi-member grid", function () 
     var v1 = g.getValue(lonLat[0], lonLat[1], { member: 1, method: "nearest" });
     assert.ok(Math.abs(v1 - v0 - 1000) < 1e-3);
 });
+
+// method: "circular" - for a 0-360 angle (e.g. wind direction), where
+// plain bilinear blending gets the 0/360 wraparound backwards (averaging
+// 350 and 10 gives 180, not ~0). See demo/render.js's own
+// isCircularDirectionVariable for which parameters this applies to.
+
+test("getValue(): circular averages 350/10 toward 0/360, not toward 180 like plain bilinear would", function () {
+    var g = parseSample(GFS);
+    var ix0 = 200;
+    var iy0 = 80;
+    g.DataValues[0][iy0 * g.Nx + ix0] = 350;
+    g.DataValues[0][iy0 * g.Nx + ix0 + 1] = 10;
+    g.DataValues[0][(iy0 + 1) * g.Nx + ix0] = 350;
+    g.DataValues[0][(iy0 + 1) * g.Nx + ix0 + 1] = 10;
+
+    var midLonLat0 = g.getLonLat(ix0, iy0);
+    var midLonLat1 = g.getLonLat(ix0 + 1, iy0 + 1);
+    var midLon = (midLonLat0[0] + midLonLat1[0]) / 2;
+    var midLat = (midLonLat0[1] + midLonLat1[1]) / 2;
+
+    var circular = g.getValue(midLon, midLat, { method: "circular" });
+    var plain = g.getValue(midLon, midLat, { method: "bilinear" });
+    var distFromNorth = Math.min(circular, 360 - circular);
+
+    assert.ok(distFromNorth < 1e-3, "circular result " + circular + " should be ~0/360");
+    assert.ok(Math.abs(plain - 180) < 1e-3, "plain bilinear should still (wrongly) give ~180");
+});
+
+test("getValue(): circular matches plain bilinear away from the 0/360 seam", function () {
+    var g = parseSample(GFS);
+    var ix0 = 200;
+    var iy0 = 80;
+    g.DataValues[0][iy0 * g.Nx + ix0] = 80;
+    g.DataValues[0][iy0 * g.Nx + ix0 + 1] = 100;
+    g.DataValues[0][(iy0 + 1) * g.Nx + ix0] = 80;
+    g.DataValues[0][(iy0 + 1) * g.Nx + ix0 + 1] = 100;
+
+    var midLonLat0 = g.getLonLat(ix0, iy0);
+    var midLonLat1 = g.getLonLat(ix0 + 1, iy0 + 1);
+    var midLon = (midLonLat0[0] + midLonLat1[0]) / 2;
+    var midLat = (midLonLat0[1] + midLonLat1[1]) / 2;
+
+    var circular = g.getValue(midLon, midLat, { method: "circular" });
+    assert.ok(Math.abs(circular - 90) < 0.1, "expected ~90, got " + circular);
+});
+
+test("getValue(): circular returns undefined at a masked/undefined grid point", function () {
+    var g = parseSample(GFS);
+    var ix = 300;
+    var iy = 150;
+    g.DataValues[0][iy * g.Nx + ix] = NaN;
+
+    var lonLat = g.getLonLat(ix, iy);
+    var nearby = g.getLonLat(ix - 1, iy - 1);
+    var fracPoint = [(lonLat[0] + nearby[0]) / 2, (lonLat[1] + nearby[1]) / 2];
+    assert.equal(g.getValue(fracPoint[0], fracPoint[1], { method: "circular" }), undefined);
+});
