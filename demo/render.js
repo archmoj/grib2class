@@ -1006,6 +1006,212 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     ctx.restore();
 }
 
+// A third, fixed-camera view: an ordinary flat local map, north-up,
+// centered on an arbitrary point (centerLon/centerLat) and spanning
+// +/-radiusKm in every direction - the globe's curvature is negligible
+// at this scale (well under a percent of error even at 50km), so unlike
+// renderGridToGlobeCanvas this uses a plain local tangent-plane
+// projection rather than true spherical geometry: each grid point's
+// lon/lat is converted to straight-line east/north kilometer offsets
+// from the center (the standard small-area flat-earth approximation -
+// 1 degree of latitude is ~111.32km everywhere, 1 degree of longitude is
+// that same ~111.32km scaled by cos(latitude), since meridians converge
+// toward the poles), then plotted on an ordinary x/y grid. This is
+// exactly the "north-up" property a local inset map is expected to
+// have, which matters most for a non-north-up native grid (HRDPS's
+// Rotated Lat/Lon, or any Polar Stereographic/Lambert Conformal/
+// Mercator domain) - rendering this view directly in native row/column
+// order, the way renderGridToCanvas does for the full-domain flat view,
+// would visibly tilt the local area by however far the native grid's
+// own "up" direction happens to differ from true north at that point.
+//
+// Shares colorscale()'s ratio values (computeRatios' output, the exact
+// same `ratios` array renderGridToCanvas/renderGridToGlobeCanvas use) -
+// not a locally-rescaled min/max - so a color here always means the
+// same physical value it means in the other two views and on the shared
+// colorbar legend; a field that happens to be nearly uniform within
+// this particular window will accordingly look nearly uniform here too,
+// same as it would if you zoomed a photo into a patch of clear sky.
+//
+// Unlike the globe's splat/quad-fill pipeline (built to cope with
+// multi-million-point domains under a fixed render budget), this view
+// only ever has to draw the handful to few hundred native points that
+// fall within the window - HRDPS at ~2.5km spacing over a 100km-wide
+// box is on the order of 40x40 - so there's no stride/supersampling
+// machinery here at all: every point in range is drawn, as a single
+// plain filled rectangle sized to its own local grid spacing, directly
+// via the ordinary Canvas 2D API (no manual ImageData writes) - ctx
+// fully composites each opaque fillRect for us, so blendOverColor is
+// still used (for the same cross-browser-consistency reason given on
+// its own comment) but there's no need for plotBlock's manual
+// overlapping-write handling, since these rects don't overlap.
+function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, radiusKm) {
+    var size = canvas.width; // caller sets a fixed square size, same convention as the globe
+    var cx = size / 2;
+    var cy = size / 2;
+    var scale = size / (2 * radiusKm); // canvas pixels per kilometer
+    var KM_PER_DEG_LAT = 111.32;
+    var cosLat = Math.cos(centerLat * Math.PI / 180);
+    // A degenerate cosLat (a window centered within a hair of either
+    // pole) would make a degree of longitude span ~0km, i.e. an
+    // effectively infinite east/west stretch - not a real scenario for
+    // any bundled or realistically-uploaded domain, but floored well
+    // above actual 0 so this can never divide into Infinity/NaN rather
+    // than just a very large (and quickly clipped) number.
+    var kmPerDegLon = KM_PER_DEG_LAT * Math.max(0.01, cosLat);
+
+    var ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, size, size);
+
+    // Local tangent-plane offset (kilometers east/north of the center)
+    // for an arbitrary lon/lat - shared by both the forward direction
+    // (plotting a grid point) and the reverse one (the page's own hover
+    // handler turns a mouse position back into a lon/lat by inverting
+    // this same pair of formulas). Longitude difference is normalized
+    // into (-180, 180] first so a window straddling the antimeridian
+    // (lon wrapping from 179.9 to -179.9) still measures the short way
+    // around rather than nearly all the way around the planet the long
+    // way - the same wraparound a plain subtraction would otherwise get
+    // wrong.
+    function localOffsetKm (lonDeg, latDeg) {
+        var dLon = lonDeg - centerLon;
+        dLon = ((dLon + 180) % 360 + 360) % 360 - 180;
+        return {
+            east: dLon * kmPerDegLon,
+            north: (latDeg - centerLat) * KM_PER_DEG_LAT
+        };
+    }
+
+    var nx = grid.Nx;
+    var ny = grid.Ny;
+
+    // The window's own geographic box, then straight to a native ix/iy
+    // index range via getIxIy (the inverse of getLonLat, already
+    // implemented for every projection type this library supports - see
+    // its own comment) at the box's 4 corners - min/max across whichever
+    // corners resolve to a real index (a corner can fall outside a
+    // projection's own valid domain and come back undefined; skipped
+    // rather than treated as 0, which would otherwise silently pull the
+    // index range toward the grid's own corner instead of leaving it
+    // alone).
+    var dLatDeg = radiusKm / KM_PER_DEG_LAT;
+    var dLonDeg = radiusKm / kmPerDegLon;
+    var corners = [
+        [centerLon - dLonDeg, centerLat - dLatDeg],
+        [centerLon - dLonDeg, centerLat + dLatDeg],
+        [centerLon + dLonDeg, centerLat - dLatDeg],
+        [centerLon + dLonDeg, centerLat + dLatDeg]
+    ];
+    var ixMin = Infinity; var ixMax = -Infinity;
+    var iyMin = Infinity; var iyMax = -Infinity;
+    for (var i = 0; i < corners.length; i++) {
+        var ixiy = grid.getIxIy(corners[i][0], corners[i][1]);
+        if (ixiy[0] === undefined || isNaN(ixiy[0]) || ixiy[1] === undefined || isNaN(ixiy[1])) continue;
+        ixMin = Math.min(ixMin, ixiy[0]);
+        ixMax = Math.max(ixMax, ixiy[0]);
+        iyMin = Math.min(iyMin, ixiy[1]);
+        iyMax = Math.max(iyMax, ixiy[1]);
+    }
+    if (ixMin === Infinity) return; // every corner fell outside this grid's own domain - nothing to draw
+
+    // Padded by 1 index in every direction, then clamped to the grid's
+    // real bounds: the 4 geographic corners above only bound the exact
+    // requested window, but a coarse domain (CanSIPS, GEPS/REPS, ...)
+    // can easily have zero native points strictly inside that box while
+    // still having a perfectly good neighbor just outside it - this
+    // still shows that neighbor rather than rendering nothing just
+    // because the window's edges happened to land between grid points.
+    ixMin = Math.max(0, Math.floor(ixMin) - 1);
+    ixMax = Math.min(nx - 1, Math.ceil(ixMax) + 1);
+    iyMin = Math.max(0, Math.floor(iyMin) - 1);
+    iyMax = Math.min(ny - 1, Math.ceil(iyMax) + 1);
+    if (ixMin > ixMax || iyMin > iyMax) return; // window and grid don't overlap at all
+
+    // Cell half-size in screen pixels, from this grid's own local
+    // spacing - computed once, from a single neighboring pair in each
+    // native direction, rather than per-cell: GRIB2's own regular-grid
+    // formats (every projection this library supports) step by a
+    // constant native increment, so the local east/north spacing is
+    // already extremely close to constant across a window this small,
+    // and reusing one measurement for every cell is both simpler and
+    // cheaper than re-deriving it at each one.
+    //
+    // u and v below are the native ix-step and iy-step as vectors in
+    // local east/north kilometers, not just their magnitudes: for an
+    // unrotated lat/lon grid u is pure east and v is pure north, but for
+    // a Rotated Lat/Lon grid (HRDPS) or any map-projected one, a single
+    // native index step generally moves diagonally in true east/north
+    // terms. Two axis-aligned squares (half-size r) centered a vector
+    // w=(wx,wy) apart just touch, with no gap, exactly when
+    // r = max(|wx|,|wy|)/2 - so that quantity, maximized not just over u
+    // and v themselves but also their diagonal combinations u+v and u-v
+    // (the grid's actual diagonal neighbors, (ix+1,iy+1) and
+    // (ix+1,iy-1)), is the smallest r that leaves no gap in any
+    // direction. Checking only u and v and skipping the diagonals - this
+    // function's first two versions did - undersizes the square whenever
+    // the diagonal neighbor's own required r happens to exceed both
+    // individual axis steps', which is generically true for a rotated
+    // grid (confirmed on HRDPS: u and v each need r~1.1km, but u+v and
+    // u-v each need r~1.68km) - the result was a regular diagonal
+    // lattice of visible gaps, worst exactly along the grid's own actual
+    // row/column direction. Taking the max across all 4 overcovers a
+    // non-square native cell slightly in the other directions (some
+    // harmless overlap with its neighbors, resolved by whichever cell
+    // happens to draw last) rather than undercovering it in any -
+    // overlap is the direction this approximation should err in, since
+    // a gap reads as a rendering bug and a little overlap doesn't.
+    // Falls back to a fixed, reasonable default only in the degenerate
+    // case where the window has just a single column or row to measure
+    // from (nothing to difference against) - rare, but possible for a
+    // very coarse grid zoomed in tightly.
+    var hereForSpacing = grid.getLonLat(ixMin, iyMin);
+    var hereOffset = localOffsetKm(hereForSpacing[0], hereForSpacing[1]);
+    var u = { east: 0, north: 0 };
+    var v = { east: 0, north: 0 };
+    if (ixMax > ixMin) {
+        var xNeighbor = grid.getLonLat(ixMin + 1, iyMin);
+        var xOffset = localOffsetKm(xNeighbor[0], xNeighbor[1]);
+        u = { east: xOffset.east - hereOffset.east, north: xOffset.north - hereOffset.north };
+    }
+    if (iyMax > iyMin) {
+        var yNeighbor = grid.getLonLat(ixMin, iyMin + 1);
+        var yOffset = localOffsetKm(yNeighbor[0], yNeighbor[1]);
+        v = { east: yOffset.east - hereOffset.east, north: yOffset.north - hereOffset.north };
+    }
+    var halfPx = 6; // fallback default, in pixels, only used if u and v are both still zero
+    var candidates = [u, v, { east: u.east + v.east, north: u.north + v.north }, { east: u.east - v.east, north: u.north - v.north }];
+    var requiredKm = 0;
+    for (var ci = 0; ci < candidates.length; ci++) {
+        requiredKm = Math.max(requiredKm, Math.max(Math.abs(candidates[ci].east), Math.abs(candidates[ci].north)) / 2);
+    }
+    if (requiredKm > 0) halfPx = Math.max(0.5, requiredKm * scale);
+
+    for (var iy = iyMin; iy <= iyMax; iy++) {
+        for (var ix = ixMin; ix <= ixMax; ix++) {
+            var lonLat = grid.getLonLat(ix, iy);
+            var offset = localOffsetKm(lonLat[0], lonLat[1]);
+            var sx = cx + offset.east * scale;
+            var sy = cy - offset.north * scale; // minus: north is up, canvas y grows downward
+            // Fully off-canvas cells are common right at the padded
+            // edge of the index window (that padding exists to catch a
+            // coarse grid's neighbors, not all of which land back
+            // on-screen) - skipped rather than drawn and clipped, pure
+            // wasted work either way.
+            if (sx + halfPx < 0 || sx - halfPx > size || sy + halfPx < 0 || sy - halfPx > size) continue;
+
+            var z = ratios[iy * nx + ix];
+            // Same mid-gray-at-roughly-half-alpha treatment as
+            // renderGridToCanvas's own NaN case (see its comment) -
+            // blended the same way, so a missing value reads identically
+            // across all three views.
+            var c = z === undefined ? { r: 127 / 255, g: 127 / 255, b: 127 / 255, a: 127 / 255 } : colorscale(z);
+            var blended = blendOverColor(c);
+            ctx.fillStyle = "rgb(" + Math.round(blended.r) + "," + Math.round(blended.g) + "," + Math.round(blended.b) + ")";
+            ctx.fillRect(sx - halfPx, sy - halfPx, halfPx * 2, halfPx * 2);
+        }
+    }
+}
+
 // Everything below is page wiring, not decoder logic: load bytes (either
 // a bundled sample under samples/, fetched relative to this page, or a
 // user-picked file via <input type="file">), decode with grib2class the
@@ -1016,6 +1222,11 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     var canvas = document.getElementById("plot");
     var globeCanvas = document.getElementById("globe");
     var globeFrame = globeCanvas.parentElement;
+    var localCanvas = document.getElementById("local");
+    var localFrame = localCanvas.parentElement;
+    var localLatInput = document.getElementById("localLat");
+    var localLonInput = document.getElementById("localLon");
+    var localRadiusInput = document.getElementById("localRadiusKm");
     var info = document.getElementById("info");
     var errorBox = document.getElementById("error");
     var sampleSelect = document.getElementById("sampleSelect");
@@ -1122,6 +1333,31 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         globeCanvas.width = displaySize;
         globeCanvas.height = displaySize;
         renderGridToGlobeCanvas(currentGrid, currentRatios, globeCanvas, pitch, roll, yaw);
+    }
+
+    // this view's own lat/lon/radius inputs, read fresh every call rather
+    // than cached - decodeAndRender, a window resize, and the inputs'
+    // own "change" handler below all just call this, with no need to
+    // separately track whether the inputs or the frame size are what
+    // actually changed. Radius is floored at a tiny positive number
+    // rather than 0 - a 0 or negative value would divide by zero (or
+    // flip the projection) inside renderGridToLocalCanvas's own scale
+    // calculation - and NaN (an emptied input box mid-edit) falls back
+    // to the same floor rather than passing NaN straight through.
+    function renderLocal () {
+        if (!currentGrid) return;
+        var displaySize = localFrame.clientWidth;
+        if (displaySize <= 0) return;
+
+        var lat = parseFloat(localLatInput.value);
+        var lon = parseFloat(localLonInput.value);
+        var radiusKm = parseFloat(localRadiusInput.value);
+        if (isNaN(lat) || isNaN(lon)) return;
+        if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
+
+        localCanvas.width = displaySize;
+        localCanvas.height = displaySize;
+        renderGridToLocalCanvas(currentGrid, currentRatios, localCanvas, lat, lon, radiusKm);
     }
 
     // Dragging the globe tilts it (pitch) and spins it around the N-S
@@ -1348,6 +1584,66 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     });
     globeCanvas.addEventListener("pointerleave", hideHoverTooltip);
 
+    // The local view's own inverse projection - screen position back to
+    // lon/lat - mirrors renderGridToLocalCanvas's forward one exactly
+    // (same center/scale, solved backward), rather than calling
+    // grid.getIxIy: that would answer "which native grid cell is this
+    // geographic point in", a question about the DATA's own coordinate
+    // system, whereas what's needed here is "what geographic point is
+    // under the cursor on THIS rendered picture" - a question about the
+    // view, answered by this view's own projection alone, independent
+    // of whatever grid happens to be loaded. grid.getValue (below) is
+    // what actually reads the data at that point, the same bilinear/
+    // nearest/circular lookup sampleGlobeValues above uses, for the same
+    // reasons given on its own comment - a hovered screen pixel only
+    // rarely lands exactly on a native grid vertex here either.
+    //
+    // No declinationDeg is passed to hoverLines for a direction field
+    // here, unlike the flat and globe views: this view is built to be
+    // north-up by construction (see renderGridToLocalCanvas's own
+    // comment), so "screen up" already *is* true north at every point in
+    // it, not just approximately near its center - directionArrowRotationDeg's
+    // own `declinationDeg || 0` default is exactly the correction this
+    // view needs (none).
+    localCanvas.addEventListener("pointermove", function (e) {
+        if (!currentGrid) return;
+
+        var lat = parseFloat(localLatInput.value);
+        var lon = parseFloat(localLonInput.value);
+        var radiusKm = parseFloat(localRadiusInput.value);
+        if (isNaN(lat) || isNaN(lon)) return;
+        if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
+
+        var rect = localCanvas.getBoundingClientRect();
+        var scalePx = localCanvas.width / rect.width;
+        var sx = (e.clientX - rect.left) * scalePx;
+        var sy = (e.clientY - rect.top) * scalePx;
+
+        var size = localCanvas.width;
+        var cx = size / 2;
+        var cy = size / 2;
+        var scale = size / (2 * radiusKm);
+        var cosLat = Math.cos(lat * Math.PI / 180);
+        var kmPerDegLon = 111.32 * Math.max(0.01, cosLat);
+
+        var eastKm = (sx - cx) / scale;
+        var northKm = (cy - sy) / scale;
+        var lonDeg = lon + eastKm / kmPerDegLon;
+        var latDeg = lat + northKm / 111.32;
+
+        var values = sampleGlobeValues(currentGrid, lonDeg, latDeg);
+        var anyValid = values.some(function (v) {
+            return v !== null;
+        });
+        if (!anyValid) {
+            hideHoverTooltip(); // in the view's own window, but outside this grid's own coverage
+            return;
+        }
+
+        showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, [lonDeg, latDeg], values));
+    });
+    localCanvas.addEventListener("pointerleave", hideHoverTooltip);
+
     // #plot is scaled down (never up) to fit entirely within its square
     // frame and centered there by CSS (see demo/index.html's own
     // comments on .plot-frame and #plot) - the full extent is always
@@ -1359,9 +1655,20 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // the two frames are sized purely by (the same) CSS now.
     if (typeof ResizeObserver !== "undefined") {
         new ResizeObserver(renderGlobe).observe(globeFrame);
+        new ResizeObserver(renderLocal).observe(localFrame);
     } else {
         window.addEventListener("resize", renderGlobe);
+        window.addEventListener("resize", renderLocal);
     }
+
+    // Re-centers/re-sizes the local view the moment any of its own three
+    // inputs change, without touching the sample selector, the currently
+    // decoded grid, or the globe's own camera - "input" (not "change")
+    // so a spinner click or an arrow-key nudge updates live rather than
+    // only once the field loses focus.
+    localLatInput.addEventListener("input", renderLocal);
+    localLonInput.addEventListener("input", renderLocal);
+    localRadiusInput.addEventListener("input", renderLocal);
 
     function showError (message) {
         errorBox.textContent = message;
@@ -1835,6 +2142,13 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
             roll = 0;
             yaw = 0;
             renderGlobe();
+            // Unlike the globe's camera, the local view's own center/
+            // radius aren't reset here - they're a place the person
+            // picked, not a per-domain exploration state, so switching
+            // samples or uploading a new file keeps looking at the same
+            // spot (most useful exactly when comparing how several
+            // domains cover - or don't cover - that one location).
+            renderLocal();
 
             var variable = describeVariable(grid);
             var level = describeLevel(grid);

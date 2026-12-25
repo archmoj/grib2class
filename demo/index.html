@@ -42,6 +42,23 @@
         flex-wrap: wrap;
         margin: 1rem 0;
     }
+    /* Mirrors .controls' own layout (a wrapping flex row of labeled
+       inputs) but scaled down to .plot-col's own heading size - this
+       sits directly under "Local (zoomed)", not up with the page's main
+       sample/upload controls, so it reads as that column's own setting
+       rather than a third global control alongside Sample/Choose file. */
+    .local-controls {
+        display: flex;
+        gap: 0.5rem;
+        align-items: center;
+        flex-wrap: wrap;
+        font-size: var(--font-size-meta);
+        color: #444;
+        margin: 0 0 0.35rem;
+    }
+    .local-controls input[type="number"] {
+        width: 5.5rem;
+    }
     /* The intro (title, blurb, sample/upload controls, data-source
        notes) reads best at a prose line length, same as before, but it
        no longer has the full page width to itself: top-row puts the
@@ -305,6 +322,15 @@
     #globe:active {
         cursor: grabbing;
     }
+    /* Like #globe (fills its frame exactly, drawn at exactly its own
+       backing-store resolution - see renderGridToLocalCanvas's own
+       comment), but not draggable - this view has a fixed, hover-only
+       camera (the lat/lon/radius inputs above it are how it's
+       repositioned), so none of #globe's cursor/touch-drag rules apply. */
+    #local {
+        width: 100%;
+        height: 100%;
+    }
     /* Follows the cursor over #plot/#globe (render.js's own pointermove
        handlers set left/top and toggle [hidden]) - fixed positioning so
        clientX/clientY (viewport-relative) can be used directly with no
@@ -464,38 +490,67 @@
         <h2>Globe (orthographic)</h2>
         <div class="plot-frame"><canvas id="globe"></canvas></div>
     </div>
+    <div class="plot-col">
+        <h2>Local (zoomed)</h2>
+        <!-- Defaults to Toronto - an arbitrary but fixed choice, same
+             reasoning as GDPS being the page's own default sample: picking
+             something rather than leaving the fields blank/zeroed means
+             there's always an immediately-useful render on first load,
+             without implying this location is special to the data itself. -->
+        <div class="local-controls">
+            <label>Lat <input type="number" id="localLat" value="43.6532" step="0.0001"></label>
+            <label>Lon <input type="number" id="localLon" value="-79.3832" step="0.0001"></label>
+            <label>&plusmn; <input type="number" id="localRadiusKm" value="50" min="1" step="1"> km</label>
+        </div>
+        <div class="plot-frame"><canvas id="local"></canvas></div>
+    </div>
 </div>
 <div id="hoverTooltip" class="hover-tooltip" hidden></div>
 <p id="error" hidden></p>
 
 <p>
     Color is a red/white/blue diverging scale over each file's own
-    min/max (not a shared physical scale across files); a mid-gray pixel
-    in the flat view is a missing value (the globe view just leaves
-    those untouched). Both views sit in an equal-sized square - the flat
-    view always shows a domain's full extent, scaled down to fit the
-    square (never stretched up past its real resolution). The globe
-    view is centered on each domain's own
+    min/max (not a shared physical scale across files, and not
+    re-stretched for the local view either - see below); a mid-gray
+    pixel in the flat view is a missing value (the globe and local views
+    just leave those untouched). All three views sit in an equal-sized
+    square - the flat view always shows a domain's full extent, scaled
+    down to fit the square (never stretched up past its real
+    resolution). The globe view is centered on each domain's own
     middle point and only plots the side of the sphere facing the
     viewer, with a 30-degree latitude/longitude grid for reference - a
     regional domain (RAP, HRRR, a Lake) fills in a small patch of it, a
     global domain (GFS, GDPS, GEFS, ...) fills most of the visible
     hemisphere. The globe renders at 2x the resolution it's displayed
     at and lets the browser downscale it, smoothing the hard pixel edges
-    from its data points. These are the same fixtures grib2class's own
-    test suite decodes, served as-is - a couple (REPS, HRDPS) are
+    from its data points. The local view is a fixed, north-up map
+    centered on whatever latitude/longitude and +/-radius its own inputs
+    above it are set to (defaulting to Toronto, +/-50km) - at this scale
+    the globe's curvature doesn't matter, so it's drawn as an ordinary
+    flat local map rather than a tiny patch of sphere, which also keeps
+    it genuinely north-up even for a domain whose native grid isn't
+    (HRDPS's Rotated Lat/Lon grid, for one). It shows every native grid
+    point in range as its own distinct colored cell rather than
+    smoothing between them, since seeing the actual underlying
+    resolution is the point of zooming in on a high-resolution domain
+    like HRDPS in the first place; a domain that doesn't reach the
+    chosen location at all, or whose own resolution is coarser than the
+    window, both show as a mostly- or entirely-blank square - there's
+    simply no data there to draw, same as the globe leaving an
+    uncovered region untouched. These are the same fixtures grib2class's
+    own test suite decodes, served as-is - a couple (REPS, HRDPS) are
     several megabytes, so give those a moment to fetch and decode. Two
     domains aren't offered here: HRDPA and RDPA are packed with PNG
     (Template 5.41) rather than simple or JPEG2000 packing, and this
     page doesn't wire up a PNG decoder - see grib2class's own README for
-    why that one, unlike JPEG2000, isn't bundled. Hover either view to
-    read the value(s) under the cursor (the globe's is bilinearly
-    interpolated between the 4 nearest grid points, since the cursor
-    rarely lands exactly on one - except for a categorical field, e.g. a
-    precipitation-type code table, where it instead reads off whichever
-    single grid point is actually closest, since there's no meaningful
-    "in-between" for a code number; the flat view's is read directly, one
-    canvas pixel per grid point). On an ensemble domain (GEPS, REPS) the
+    why that one, unlike JPEG2000, isn't bundled. Hover any view to
+    read the value(s) under the cursor (the globe's and local view's are
+    both bilinearly interpolated between the 4 nearest grid points, since
+    the cursor rarely lands exactly on one - except for a categorical
+    field, e.g. a precipitation-type code table, where it instead reads
+    off whichever single grid point is actually closest, since there's no
+    meaningful "in-between" for a code number; the flat view's is read
+    directly, one canvas pixel per grid point). On an ensemble domain (GEPS, REPS) the
     hover lists every member's own value, not just their mean - the color
     itself still shows the across-member average (see above), since
     coloring 21 separate values on top of each other isn't meaningful,
