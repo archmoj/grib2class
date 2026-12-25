@@ -268,6 +268,13 @@
         text-align: left;
         white-space: nowrap;
     }
+    /* A direction value's arrow glyph (render.js's buildArrowSpan) -
+       points where it's headed (already baked into the rotate() angle
+       render.js sets inline), not the raw "from" compass bearing. */
+    .hover-arrow {
+        display: inline-block;
+        margin-left: 0.3em;
+    }
     #error {
         color: #b00020;
     }

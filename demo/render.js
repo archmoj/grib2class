@@ -745,6 +745,19 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // echoed as markup, but there's no reason to introduce an HTML-
     // string code path when a DOM-node one is just as easy and remains
     // immune to that class of bug by construction.
+    // A small rotated-glyph span for a direction value (see
+    // formatMemberValues/directionArrowRotationDeg) - arrowDeg is
+    // already the "points where it's headed" angle, so this just
+    // applies it as a CSS rotation; styling (size/spacing) lives in
+    // index.html's .hover-arrow rule, since only the angle is per-value.
+    function buildArrowSpan (arrowDeg) {
+        var arrow = document.createElement("span");
+        arrow.className = "hover-arrow";
+        arrow.textContent = "\u2191";
+        arrow.style.transform = "rotate(" + arrowDeg + "deg)";
+        return arrow;
+    }
+
     function showHoverTooltip (clientX, clientY, blocks) {
         hoverTooltip.replaceChildren();
         blocks.forEach(function (block) {
@@ -755,7 +768,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
                     var tr = document.createElement("tr");
                     rowCells.forEach(function (cell) {
                         var td = document.createElement("td");
-                        if (cell && typeof cell === "object") {
+                        if (cell && typeof cell === "object" && "label" in cell) {
                             var label = document.createElement("span");
                             label.className = "hover-stat-label";
                             label.textContent = cell.label;
@@ -764,6 +777,15 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
                             value.textContent = cell.value;
                             td.appendChild(label);
                             td.appendChild(value);
+                        } else if (cell && typeof cell === "object" && "text" in cell) {
+                            // A per-member direction cell: number, then
+                            // the arrow, then the trailing "," (if any) -
+                            // see formatMemberValues' own comment for why
+                            // this needs its own shape instead of one
+                            // concatenated string.
+                            td.appendChild(document.createTextNode(cell.text));
+                            if (cell.arrowDeg !== undefined) td.appendChild(buildArrowSpan(cell.arrowDeg));
+                            if (cell.suffix) td.appendChild(document.createTextNode(cell.suffix));
                         } else {
                             td.textContent = cell;
                         }
@@ -774,7 +796,8 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
                 hoverTooltip.appendChild(table);
             } else {
                 var div = document.createElement("div");
-                div.textContent = block.text;
+                div.appendChild(document.createTextNode(block.text));
+                if (block.arrowDeg !== undefined) div.appendChild(buildArrowSpan(block.arrowDeg));
                 hoverTooltip.appendChild(div);
             }
         });
@@ -1097,6 +1120,15 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         return unit ? text + " " + unit : text;
     }
 
+    // A direction value is "the direction FROM which it's blowing/
+    // flowing" (GRIB2 convention) - the arrow should point where it's
+    // headed, i.e. the opposite way, so +180 (wrapped back into 0-360
+    // for a tidy transform: rotate() accepts any value, but keeping it
+    // in range matches what roundForDisplay's own values look like).
+    function directionArrowRotationDeg (value) {
+        return (value + 180) % 360;
+    }
+
     // values is one entry per ensemble member (null where that member is
     // missing/masked at this exact point) - see sampleFlatValues/
     // sampleGlobeValues above. A single-member domain (GDPS, GFS, ...)
@@ -1105,16 +1137,30 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // computeNormals' 9 representative values (normal.js) as a 3x3
     // table, then every raw member value as a 3-column table below it.
     //
+    // isDirection (isCircularDirectionVariable(grid), passed down from
+    // hoverLines) adds a little rotated-arrow glyph next to the single
+    // value and next to every raw per-member value below - real
+    // readings, always meaningful to point an arrow at. The 3x3 normals
+    // table deliberately never gets one: computeNormals (normal.js) does
+    // plain linear min/max/percentile/average math, which isn't circular-
+    // aware - an "average" of members at 350 and 10 degrees comes out
+    // 180, backwards for a direction. Fixing that is a separate, bigger
+    // change; until then those 9 cells stay numbers-only even for a
+    // direction field.
+    //
     // Builds the hover tooltip's content as a list of "blocks" -
     // {type:"text", text} for an ordinary line, {type:"table", ...} for
     // the two ensemble tables below - rather than plain lines of text,
     // so showHoverTooltip can render the tables as real <table>
     // elements (see its own comment for why: a 3x3/3-column grid reads
     // far better as actual table cells than as space-padded text).
-    function formatMemberValues (values, unit) {
+    function formatMemberValues (values, unit, isDirection) {
         if (values.length <= 1) {
             var only = values.length === 1 ? values[0] : null;
-            return [{ type: "text", text: only === null ? "no data" : formatHoverValue(only, unit) }];
+            if (only === null) return [{ type: "text", text: "no data" }];
+            var block = { type: "text", text: formatHoverValue(only, unit) };
+            if (isDirection) block.arrowDeg = directionArrowRotationDeg(only);
+            return [block];
         }
 
         var normals = computeNormals(values);
@@ -1125,6 +1171,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         // The 9 normals as a 3x3 table, one cell per STAT_N_Title entry,
         // in the same row grouping normal.pde's own comment uses:
         // [MidLow, Middle, MidHigh] / [M25, M50, M75] / [Min, Ave, Max].
+        // No arrowDeg here - see this function's own doc comment above.
         blocks.push({
             type: "table",
             className: "hover-normals",
@@ -1150,14 +1197,22 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         // The raw per-member values as a 3-column table (so 21 members,
         // GEPS/REPS, comes out 3 columns x 7 rows), filled left-to-right
         // top-to-bottom, same reading order the old 4-per-line text used.
+        // Each cell is {text, suffix, arrowDeg} rather than one
+        // concatenated string whenever isDirection, so showHoverTooltip
+        // can insert the arrow glyph between the number and the trailing
+        // comma instead of after it.
         var perRow = 3;
         var memberRows = [];
         for (var start = 0; start < values.length; start += perRow) {
             var row = [];
             for (var j = start; j < Math.min(start + perRow, values.length); j++) {
-                var cell = "m" + j + ": " + (values[j] === null ? "-" : roundForDisplay(values[j]));
-                if (j < values.length - 1) cell += ",";
-                row.push(cell);
+                var v = values[j];
+                var suffix = j < values.length - 1 ? "," : "";
+                if (isDirection && v !== null) {
+                    row.push({ text: "m" + j + ": " + roundForDisplay(v), suffix: suffix, arrowDeg: directionArrowRotationDeg(v) });
+                } else {
+                    row.push("m" + j + ": " + (v === null ? "-" : roundForDisplay(v)) + suffix);
+                }
             }
             memberRows.push(row);
         }
@@ -1179,7 +1234,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         var level = describeLevel(grid);
         if (variable) blocks.push({ type: "text", text: variable + (level ? " @ " + level : "") });
         blocks.push({ type: "text", text: "Longitude " + lonLat[0].toFixed(3) + ", Latitude " + lonLat[1].toFixed(3) });
-        Array.prototype.push.apply(blocks, formatMemberValues(values, describeUnit(grid)));
+        Array.prototype.push.apply(blocks, formatMemberValues(values, describeUnit(grid), isCircularDirectionVariable(grid)));
         return blocks;
     }
 
