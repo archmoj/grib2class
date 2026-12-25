@@ -1910,8 +1910,25 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // dropped file) - there's no URL that could reopen an arbitrary
     // local file, so the address bar is deliberately left alone there,
     // still showing whatever sample it last pointed at.
-    function updateUrlForSample (name) {
-        history.replaceState(null, "", baseUrlPath + name.replace(/\.grib2$/, ""));
+    //
+    // Takes the selected <option>'s own LABEL (e.g. "Lake Erie"), not
+    // its value (e.g. "Lake-Erie.grib2") - an earlier version of this
+    // instead stripped a trailing ".grib2" off the value with
+    // name.replace(/\.grib2$/, ""), which only works for as long as
+    // every sample's value happens to end in exactly that literal
+    // string. The label was never built with a file extension in the
+    // first place, so there's nothing to strip here and nothing that
+    // could misbehave if a future sample's own name legitimately
+    // contained "grib2" as a non-extension substring (e.g. some
+    // American models' own raw naming conventions). encodeURIComponent
+    // guards against any other character a future label might contain
+    // that isn't safe to put straight into a URL path segment.
+    function updateUrlForSample (label) {
+        history.replaceState(null, "", baseUrlPath + encodeURIComponent(label.replace(/\s+/g, "-")));
+    }
+
+    function selectedSampleLabel () {
+        return sampleSelect.options[sampleSelect.selectedIndex].textContent;
     }
 
     // Applied once, at page load, before the initial loadSample() call
@@ -1922,12 +1939,12 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         var matchedValue = findSampleOptionValue(requestedName);
         if (!matchedValue) return;
         sampleSelect.value = matchedValue;
-        updateUrlForSample(matchedValue);
+        updateUrlForSample(selectedSampleLabel());
     }
 
     sampleSelect.addEventListener("change", function () {
         fileInput.value = "";
-        updateUrlForSample(sampleSelect.value);
+        updateUrlForSample(selectedSampleLabel());
         loadSample(sampleSelect.value);
     });
 
