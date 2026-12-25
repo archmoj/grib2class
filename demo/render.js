@@ -434,29 +434,39 @@ function unprojectFromScreen (screenX, screenY, lon0, sinLat0, cosLat0, cosRoll,
 // Anti-aliasing factor for renderGridToGlobeCanvas's own internal
 // supersampling - see that function's header comment for why this is
 // done by hand, in plain JS, rather than by handing the browser an
-// oversized canvas and letting its own image-scaling resolve it. 2x
-// (4 samples per final pixel) is the same ratio this used to run the
-// browser's own downscale at, and was already shown to cost little
-// (see renderGlobe()'s own comment): the per-source-point visit budget
-// below, not resolution, is what already dominated this function's
-// running time.
-var GLOBE_AA_SUPERSAMPLE = 2;
+// oversized canvas and letting its own image-scaling resolve it. Picked
+// per grid, not fixed: a coarse domain (few native points - CanSIPS's
+// 360x180 = 64800, say) ends up with much larger splatted blocks
+// (plotBlock, via pointSize/stride - see their own comments) than a
+// dense one does once projected onto the sphere, so those blocks' now-
+// diagonal edges need more supersampling to read as a clean line rather
+// than a visible staircase. A dense domain's blocks are already small
+// enough that 2x smooths them well, and this function's own box-filter
+// cost scales with the CANVAS's pixel count (supersample^2), not the
+// grid's, so there's no reason to pay a coarse domain's higher cost on
+// a domain where the extra smoothing wouldn't even be visible.
+function chooseGlobeAntialiasSupersample (grid) {
+    var nPoints = grid.Nx * grid.Ny;
+    if (nPoints <= 100000) return 4; // e.g. CanSIPS's 360x180 = 64800 points
+    return 2; // e.g. RAP's 451x337 = 151987 points - already smooth at 2x
+}
 
 function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
     // size is this function's real output resolution - exactly what the
     // caller's canvas.width/height already is (see renderGlobe()), which
     // in turn is exactly the canvas's own CSS display size. Everything
     // in this function up through the box-filter downsample a little
-    // further down actually happens at `size * GLOBE_AA_SUPERSAMPLE`,
-    // on a throwaway offscreen canvas (renderSize/offCanvas/ctx below) -
+    // further down actually happens at `size * supersample`, on a
+    // throwaway offscreen canvas (renderSize/offCanvas/ctx below) -
     // never on the real, visible one - so nothing before that downsample
     // is what ends up on screen. Only the final, already-downsampled,
     // already-opaque result gets written to the real canvas, at its
     // exact display resolution, with no further scaling left for
     // anything downstream (CSS, the browser's compositor, ...) to do -
     // see this function's own closing comment for why that matters.
+    var supersample = chooseGlobeAntialiasSupersample(grid);
     var size = canvas.width; // caller sets a fixed square size
-    var renderSize = size * GLOBE_AA_SUPERSAMPLE;
+    var renderSize = size * supersample;
     var cx = renderSize / 2;
     var cy = renderSize / 2;
     var margin = Math.max(2, Math.round(renderSize / 300));
@@ -639,9 +649,9 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
 
     drawGraticule(ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, renderSize);
 
-    // The box filter: averages each GLOBE_AA_SUPERSAMPLE x
-    // GLOBE_AA_SUPERSAMPLE block of the oversized offscreen image into
-    // one final pixel, in plain per-channel arithmetic - the same
+    // The box filter: averages each supersample x supersample block of
+    // the oversized offscreen image into one final pixel, in plain
+    // per-channel arithmetic - the same
     // anti-aliasing effect the browser's own downscale used to produce
     // (smoothing the hard edges of plotBlock's splats and the
     // graticule's stroked lines together), but computed here, in our
@@ -667,7 +677,7 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
     var srcData = ctx.getImageData(0, 0, renderSize, renderSize).data;
     var destCtx = canvas.getContext("2d");
     var destImg = destCtx.createImageData(size, size);
-    var samplesPerPixel = GLOBE_AA_SUPERSAMPLE * GLOBE_AA_SUPERSAMPLE;
+    var samplesPerPixel = supersample * supersample;
 
     for (var dy = 0; dy < size; dy++) {
         for (var dx = 0; dx < size; dx++) {
@@ -675,11 +685,11 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
             var sumG = 0;
             var sumB = 0;
             var sumA = 0;
-            var sy0 = dy * GLOBE_AA_SUPERSAMPLE;
-            var sx0 = dx * GLOBE_AA_SUPERSAMPLE;
+            var sy0 = dy * supersample;
+            var sx0 = dx * supersample;
 
-            for (var sdy = 0; sdy < GLOBE_AA_SUPERSAMPLE; sdy++) {
-                for (var sdx = 0; sdx < GLOBE_AA_SUPERSAMPLE; sdx++) {
+            for (var sdy = 0; sdy < supersample; sdy++) {
+                for (var sdx = 0; sdx < supersample; sdx++) {
                     var sq = 4 * ((sy0 + sdy) * renderSize + (sx0 + sdx));
                     sumR += srcData[sq + 0];
                     sumG += srcData[sq + 1];
