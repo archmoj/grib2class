@@ -265,10 +265,24 @@
        its own comment). It's also draggable (see render.js) to tilt/yaw
        it - touch-action: none stops a touch-drag here from also
        scrolling the page, and the cursor states are the usual hint that
-       it's grabbable. */
+       it's grabbable.
+       image-rendering: pixelated matches #plot: colorscale() computes
+       the exact same color per grid point for both views (they share
+       one computeRatios() result - see render.js), so without this the
+       browser's own smooth downscale of the supersampled backing store
+       (see GLOBE_SUPERSAMPLE in render.js) was quietly blending each
+       pixel with its neighbors wherever they differ - invisible on a
+       spatially smooth deterministic field, but visibly washing out an
+       ensemble-derived field's more pixel-to-pixel-varied colors toward
+       something paler than the palette actually calls for. Trade-off:
+       the globe's splatted data blocks (render.js's own plotBlock) now
+       show their real hard edges instead of being anti-aliased away by
+       that same smoothing - color fidelity was chosen over a seamless-
+       looking sphere. */
     #globe {
         width: 100%;
         height: 100%;
+        image-rendering: pixelated;
         cursor: grab;
         touch-action: none;
         user-select: none;
