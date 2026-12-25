@@ -1061,13 +1061,13 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 //               the window reads as uniform here regardless of its
 //               value, same as it would zooming a photo into clear sky).
 //   "windowed" - stretches a fixed slice of the *shared* ratio scale
-//               (windowRatioRange, one of 3 thirds - {0,1/3}, {1/3,2/3}
-//               or {2/3,1} - chosen by the caller's pickWindowRatioRange)
-//               across the full color range instead. Less contrast than
-//               "fit" in general, but a color here still means roughly
-//               the same physical value it does on the shared colorbar,
-//               the flat view and the globe - just zoomed into a third
-//               of that scale rather than all of it.
+//               (windowRatioRange, one of 2 halves - {0,0.5} or {0.5,1} -
+//               chosen by the caller's pickWindowRatioRange) across the
+//               full color range instead. Less contrast than "fit" in
+//               general, but a color here still means roughly the same
+//               physical value it does on the shared colorbar, the flat
+//               view and the globe - just zoomed into half of that scale
+//               rather than all of it.
 // Returns the {ratioMin, ratioMax} actually used (so the caller can
 // label its colorbar key in physical units - see updateLocalColorbar),
 // or null if nothing in the window had any data to draw at all.
@@ -1926,22 +1926,28 @@ function drawGlobeContour (contourCanvasEl, grid, pitch, roll, yaw, valueThresho
             currentContourRatio === null ? null : ratioToValue(currentContourRatio));
     }
 
-    // Picks which third of the shared ratio scale the "windowed" panel
+    // Picks which half of the shared ratio scale the "windowed" panel
     // (see renderGridToLocalCanvas's own header comment) should stretch
-    // across its full color range: whichever third contains the value
+    // across its full color range: whichever half contains the value
     // exactly at the chosen center point (lat/lon, averaged across
     // members the same way sampleGlobeValues reports them individually -
-    // a single scalar is needed here to pick ONE of the 3 thirds, so an
+    // a single scalar is needed here to pick ONE of the 2 halves, so an
     // ensemble's spread isn't meaningful to preserve at this step the
-    // way it is for the hover tooltip). Falls back to the middle third
-    // when there's no usable value there at all - the chosen point sits
-    // outside every member's own coverage, or the file's whole range is
-    // degenerate (displayRange.max === displayRange.min, nothing to zoom
-    // into anyway) - since neither "closer to min" nor "closer to max" is
-    // a meaningful read with nothing to compare, and the middle third is
-    // the least misleading of the 3 fixed choices on offer.
+    // way it is for the hover tooltip). Stretched across colorscale()'s
+    // own black-blue-white-red-black gradient (see renderColorbar's
+    // comment), the lower half {0, 0.5} always reads black-to-white and
+    // the upper half {0.5, 1} always reads white-to-black - "dark" is
+    // always the end nearest the file's overall min or max, "white" is
+    // always the end nearest its overall midpoint, whichever half is
+    // picked. Falls back to the lower half when there's no usable value
+    // at the chosen point at all - the point sits outside every member's
+    // own coverage, or the file's whole range is degenerate
+    // (displayRange.max === displayRange.min, nothing to zoom into
+    // anyway) - an arbitrary but fixed choice, same reasoning as any
+    // other "has to pick something" default on this page (see e.g.
+    // index.html's own comment on the local view's default lat/lon).
     function pickWindowRatioRange (grid, centerLat, centerLon, displayRange) {
-        var fallback = { min: 1 / 3, max: 2 / 3 };
+        var fallback = { min: 0, max: 0.5 };
         if (!displayRange) return fallback;
         var delta = displayRange.max - displayRange.min;
         if (delta <= 0) return fallback;
@@ -1958,11 +1964,8 @@ function drawGlobeContour (contourCanvasEl, grid, pitch, roll, yaw, valueThresho
         if (count === 0) return fallback;
         var centerValue = sum / count;
 
-        var lowerThird = displayRange.min + delta / 3;
-        var upperThird = displayRange.min + delta * 2 / 3;
-        if (centerValue <= lowerThird) return { min: 0, max: 1 / 3 };
-        if (centerValue >= upperThird) return { min: 2 / 3, max: 1 };
-        return fallback;
+        var midpoint = displayRange.min + delta / 2;
+        return (centerValue < midpoint) ? { min: 0, max: 0.5 } : { min: 0.5, max: 1 };
     }
 
     // Updates one local panel's own colorbar labels from the
