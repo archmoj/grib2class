@@ -495,22 +495,24 @@ function unprojectFromScreen (screenX, screenY, lon0, sinLat0, cosLat0, cosRoll,
 // Anti-aliasing factor for renderGridToGlobeCanvas's own internal
 // supersampling - see that function's header comment for why this is
 // done by hand, in plain JS, rather than by handing the browser an
-// oversized canvas and letting its own image-scaling resolve it. Picked
-// per grid, not fixed: a coarse domain (few native points - CanSIPS's
-// 360x180 = 64800, say) ends up with much larger splatted blocks
-// (plotBlock, via pointSize/stride - see their own comments) than a
-// dense one does once projected onto the sphere, so those blocks' now-
-// diagonal edges need more supersampling to read as a clean line rather
-// than a visible staircase. A dense domain's blocks are already small
-// enough that 2x smooths them well, and this function's own box-filter
-// cost scales with the CANVAS's pixel count (supersample^2), not the
-// grid's, so there's no reason to pay a coarse domain's higher cost on
-// a domain where the extra smoothing wouldn't even be visible.
-function chooseGlobeAntialiasSupersample (grid) {
-    var nPoints = grid.Nx * grid.Ny;
-    if (nPoints <= 100000) return 4; // e.g. CanSIPS's 360x180 = 64800 points
-    return 2; // e.g. RAP's 451x337 = 151987 points - already smooth at 2x
-}
+// oversized canvas and letting its own image-scaling resolve it.
+//
+// This used to be chosen per grid (4x for coarse domains like CanSIPS,
+// 2x otherwise), because back then the splat loop's blocky per-point
+// squares were the ONLY thing drawn, and a coarse domain's much larger
+// blocks needed more supersampling for their diagonal/curved edges to
+// read as clean rather than a staircase. That's no longer true: the
+// quad-fill pass below (see its own comment) now Gouraud-shades each
+// native grid cell as true interpolated triangles, so the interior of
+// a coarse-but-smooth field like CanSIPS is already continuous at ANY
+// supersample factor - the 4x bucket was paying a 4x-bigger render
+// buffer (e.g. 4000x4000 vs 2000x2000 for a 1000px canvas) for a
+// mosaic texture the quad-fill pass had already eliminated. What 2x
+// still has to do - smoothing the sphere's outer limb and the
+// graticule lines, plus the splat loop's own fallback blocks at
+// domain edges where the quad-fill is skipped - it does just as well
+// as 4x did, so this is now a plain constant rather than a function.
+var GLOBE_AA_SUPERSAMPLE = 2;
 
 function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
     // size is this function's real output resolution - exactly what the
@@ -525,7 +527,7 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
     // exact display resolution, with no further scaling left for
     // anything downstream (CSS, the browser's compositor, ...) to do -
     // see this function's own closing comment for why that matters.
-    var supersample = chooseGlobeAntialiasSupersample(grid);
+    var supersample = GLOBE_AA_SUPERSAMPLE;
     var size = canvas.width; // caller sets a fixed square size
     var renderSize = size * supersample;
     var cx = renderSize / 2;
