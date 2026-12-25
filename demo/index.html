@@ -178,7 +178,7 @@
     .local-colorbar {
         display: block;
         width: 100%;
-        height: 10px;
+        height: 20px;
         border: 1px solid #ccc;
         border-radius: 0.2rem;
         cursor: crosshair;
@@ -337,7 +337,7 @@
        grid's own actual decoded range on every file loaded, so the
        labels always match whatever's currently drawn rather than being
        a generic 0..1 scale.
-       Positioned as an overlay pinned to the bottom of #plot's own
+       Positioned as an overlay pinned to the top of #plot's own
        square frame, rather than taking extra height above or below
        either column, so the Flat/Globe frames stay the same size as
        each other (adding a same-height element to only one column
@@ -354,7 +354,7 @@
         position: absolute;
         left: 0.5rem;
         right: 0.5rem;
-        bottom: 0.5rem;
+        top: 0.5rem;
         pointer-events: none;
         background: rgba(255, 255, 255, 0.85);
         border: 1px solid #ccc;
@@ -435,7 +435,7 @@
         inset: 0;
         /* A <canvas> is a replaced element, so inset: 0 alone does NOT
            stretch it to fill its containing block the way it would a
-           plain <div> (.colorbar-wrap's own left/right/bottom trio, for
+           plain <div> (.colorbar-wrap's own left/right/top trio, for
            instance) - without an explicit width/height a replaced
            element instead keeps its intrinsic size (a canvas with no
            width/height attribute defaults to 300x150) and just sits
@@ -706,7 +706,7 @@
             <div class="local-controls">
                 <label>Lat <input type="number" id="localLat" value="43.6532" step="0.0001"></label>
                 <label>Lon <input type="number" id="localLon" value="-79.3832" step="0.0001"></label>
-                <label>&plusmn; <input type="number" id="localRadiusKm" value="50" min="1" step="1"> km</label>
+                <label>&plusmn; <input type="number" id="localRadiusKm" value="200" min="1" step="1"> km</label>
             </div>
             <div class="local-pair">
                 <div class="local-panel">

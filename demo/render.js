@@ -1552,7 +1552,7 @@ function drawLocalContour (contourCanvasEl, grid, centerLat, centerLon, radiusKm
     var projector = makeLocalProjector(centerLat, centerLon, radiusKm, rect.width);
     var nx = grid.Nx;
     var nMembers = grid.DataValues.length;
-    var alpha = nMembers > 1 ? 0.25 : 0.85;
+    var alpha = nMembers > 1 ? 0.2 : 0.85;
 
     var posWidth = win.ixMax - win.ixMin + 1;
     var posCache = new Array((win.iyMax - win.iyMin + 1) * posWidth);
@@ -1668,7 +1668,7 @@ function drawGlobeContour (contourCanvasEl, grid, pitch, roll, yaw, valueThresho
     var ny = grid.Ny;
     var projector = makeGlobeProjector(grid, pitch, roll, yaw, rect.width);
     var nMembers = grid.DataValues.length;
-    var alpha = nMembers > 1 ? 0.25 : 0.85;
+    var alpha = nMembers > 1 ? 0.2 : 0.85;
 
     // Corner screen positions, cached for the whole sphere (not just one
     // member's own pass) for the same reason drawLocalContour's own
@@ -2292,9 +2292,9 @@ function drawGlobeContour (contourCanvasEl, grid, pitch, roll, yaw, valueThresho
     // grid. For an ordinary single-member domain that's one line, drawn
     // solid (85% opacity): exactly the one honest isoline the fill
     // underneath implies. For a genuine ensemble (GEPS/REPS) it's one
-    // fainter (25%-opacity) line per member instead - a "spaghetti
+    // fainter (20%-opacity) line per member instead - a "spaghetti
     // plot": wherever members agree, their lines sit on top of each
-    // other and the overlapping 25%-opacity strokes compound into a
+    // other and the overlapping 20%-opacity strokes compound into a
     // visibly darker, more solid-looking line (each member gets its own
     // beginPath()/stroke() call specifically so that compounding
     // happens - a single shared path's self-overlaps would not double
@@ -2340,7 +2340,7 @@ function drawGlobeContour (contourCanvasEl, grid, pitch, roll, yaw, valueThresho
         var offsetX = (rect.width - nx * scale) / 2;
         var offsetY = (rect.height - ny * scale) / 2;
         var nMembers = currentGrid.DataValues.length;
-        var alpha = nMembers > 1 ? 0.25 : 0.85;
+        var alpha = nMembers > 1 ? 0.2 : 0.85;
 
         function screenPos (col, srcRow) {
             var destRow = flipRows ? (ny - 1 - srcRow) : srcRow;
