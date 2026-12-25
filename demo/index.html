@@ -234,20 +234,28 @@
     /* #plot's own canvas.width/height (set in render.js) is always the
        grid's exact native Nx x Ny resolution internally - the full
        data is always decoded and drawn at one real pixel per grid
-       point, nothing is thrown away - but it's DISPLAYED scaled down
-       to fit entirely within the square frame (max-width/max-height:
-       100% with width/height:auto is the classic responsive-image
-       technique, and works the same way for a canvas), so the whole
-       extent is always visible rather than cropped to a native-
-       resolution window into it. image-rendering: pixelated only
-       matters at 1:1 (a tiny domain smaller than the frame, or a
-       browser zoom/retina pixel ratio that lands back on a whole
-       multiple) - elsewhere the scaling is necessarily smooth. */
+       point, nothing is thrown away - but it's DISPLAYED scaled to fit
+       entirely within the square frame, so the whole extent is always
+       visible rather than cropped to (or, for a coarse domain, lost
+       inside) a native-resolution window into it.
+       object-fit: contain (width/height:100% on the box, the actual
+       fit done by object-fit) scales the drawn content BOTH ways -
+       up for a coarse domain whose native resolution is smaller than
+       the frame (e.g. a 360x180 1-degree global grid - was previously
+       left at its tiny native size, nowhere near filling the frame,
+       since the old max-width/max-height:100% + width/height:auto
+       approach is a pure upper bound and never enlarges anything
+       below it), down for a fine one bigger than the frame (HRDPS,
+       RRFS, ...) - either way preserving aspect ratio, so a non-square
+       domain still letterboxes/pillarboxes evenly rather than
+       stretching. image-rendering: pixelated keeps the result crisp
+       and blocky at any non-1:1 scale factor in either direction,
+       rather than blurring a coarse grid's now much more visible
+       individual pixels. */
     #plot {
-        max-width: 100%;
-        max-height: 100%;
-        width: auto;
-        height: auto;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
         image-rendering: pixelated;
     }
     /* Unlike #plot, #globe fills its frame exactly (width/height:100%)
