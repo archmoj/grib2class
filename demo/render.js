@@ -1025,13 +1025,36 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 // would visibly tilt the local area by however far the native grid's
 // own "up" direction happens to differ from true north at that point.
 //
-// Shares colorscale()'s ratio values (computeRatios' output, the exact
-// same `ratios` array renderGridToCanvas/renderGridToGlobeCanvas use) -
-// not a locally-rescaled min/max - so a color here always means the
-// same physical value it means in the other two views and on the shared
-// colorbar legend; a field that happens to be nearly uniform within
-// this particular window will accordingly look nearly uniform here too,
-// same as it would if you zoomed a photo into a patch of clear sky.
+// Built from computeRatios' own output (the exact same `ratios` array
+// renderGridToCanvas/renderGridToGlobeCanvas use), never a freshly
+// recomputed local min/max of the raw physical values - so this stays
+// exactly consistent with however an ensemble's own per-member
+// normalization already works elsewhere on the page, rather than
+// quietly reintroducing a second, slightly different notion of "this
+// point's value" just for this view. What differs between this view's
+// two side-by-side panels (see the page-wiring section's renderLocal)
+// is only how that existing 0..1 ratio gets remapped onto the visible
+// color range before calling colorscale() - controlled by `mode`:
+//   "fit"     - stretches this window's OWN min/max ratio (recomputed
+//               fresh on every render, from whatever's actually in
+//               view) across the full color range - maximum contrast
+//               for this specific window, at the cost of a color no
+//               longer meaning the same physical value it does
+//               elsewhere on the page (a field that's uniform within
+//               the window reads as uniform here regardless of its
+//               value, same as it would zooming a photo into clear sky).
+//   "windowed" - stretches a fixed slice of the *shared* ratio scale
+//               (windowRatioRange, one of 3 thirds - {0,1/3}, {1/3,2/3}
+//               or {2/3,1} - chosen by the caller's pickWindowRatioRange)
+//               across the full color range instead. Less contrast than
+//               "fit" in general, but a color here still means roughly
+//               the same physical value it does on the shared colorbar,
+//               the flat view and the globe - just zoomed into a third
+//               of that scale rather than all of it.
+// Returns the {ratioMin, ratioMax} actually used (so the caller can draw
+// a matching colorbar slice and label it in physical units - see
+// renderColorbarSlice), or null if nothing in the window had any data
+// to draw at all.
 //
 // Unlike the globe's splat/quad-fill pipeline (built to cope with
 // multi-million-point domains under a fixed render budget), this view
@@ -1045,7 +1068,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 // still used (for the same cross-browser-consistency reason given on
 // its own comment) but there's no need for plotBlock's manual
 // overlapping-write handling, since these rects don't overlap.
-function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, radiusKm) {
+function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, radiusKm, mode, windowRatioRange) {
     var size = canvas.width; // caller sets a fixed square size, same convention as the globe
     var cx = size / 2;
     var cy = size / 2;
@@ -1112,7 +1135,7 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
         iyMin = Math.min(iyMin, ixiy[1]);
         iyMax = Math.max(iyMax, ixiy[1]);
     }
-    if (ixMin === Infinity) return; // every corner fell outside this grid's own domain - nothing to draw
+    if (ixMin === Infinity) return null; // every corner fell outside this grid's own domain - nothing to draw
 
     // Padded by 1 index in every direction, then clamped to the grid's
     // real bounds: the 4 geographic corners above only bound the exact
@@ -1125,7 +1148,7 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     ixMax = Math.min(nx - 1, Math.ceil(ixMax) + 1);
     iyMin = Math.max(0, Math.floor(iyMin) - 1);
     iyMax = Math.min(ny - 1, Math.ceil(iyMax) + 1);
-    if (ixMin > ixMax || iyMin > iyMax) return; // window and grid don't overlap at all
+    if (ixMin > ixMax || iyMin > iyMax) return null; // window and grid don't overlap at all
 
     // Cell half-size in screen pixels, from this grid's own local
     // spacing - computed once, from a single neighboring pair in each
@@ -1186,6 +1209,31 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     }
     if (requiredKm > 0) halfPx = Math.max(0.5, requiredKm * scale);
 
+    // Work out the {ratioMin, ratioMax} this panel actually stretches
+    // across its full color range - see this function's own header
+    // comment for what "fit" vs "windowed" mean. Done as a separate pass
+    // over the window (rather than folded into the draw loop below)
+    // because "fit" needs to know the window's own min/max ratio BEFORE
+    // any cell can be colored, not after.
+    var ratioMin, ratioMax;
+    if (mode === "fit") {
+        ratioMin = Infinity;
+        ratioMax = -Infinity;
+        for (var scanIy = iyMin; scanIy <= iyMax; scanIy++) {
+            for (var scanIx = ixMin; scanIx <= ixMax; scanIx++) {
+                var scanZ = ratios[scanIy * nx + scanIx];
+                if (scanZ === undefined) continue;
+                if (scanZ < ratioMin) ratioMin = scanZ;
+                if (scanZ > ratioMax) ratioMax = scanZ;
+            }
+        }
+        if (ratioMin > ratioMax) return null; // every cell in the window is missing data
+    } else {
+        ratioMin = windowRatioRange.min;
+        ratioMax = windowRatioRange.max;
+    }
+    var ratioSpan = ratioMax - ratioMin;
+
     for (var iy = iyMin; iy <= iyMax; iy++) {
         for (var ix = ixMin; ix <= ixMax; ix++) {
             var lonLat = grid.getLonLat(ix, iy);
@@ -1203,13 +1251,56 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
             // Same mid-gray-at-roughly-half-alpha treatment as
             // renderGridToCanvas's own NaN case (see its comment) -
             // blended the same way, so a missing value reads identically
-            // across all three views.
-            var c = z === undefined ? { r: 127 / 255, g: 127 / 255, b: 127 / 255, a: 127 / 255 } : colorscale(z);
+            // across all three views. A real value is remapped from
+            // [ratioMin, ratioMax] onto the full [0, 1] color range first
+            // (clamped - a "windowed" cell outside its own third still
+            // gets drawn, just pinned to that end's color, rather than
+            // disappearing) before going through colorscale(), which is
+            // the whole difference between this view's two panels.
+            var c;
+            if (z === undefined) {
+                c = { r: 127 / 255, g: 127 / 255, b: 127 / 255, a: 127 / 255 };
+            } else {
+                var remapped = ratioSpan > 0 ? (z - ratioMin) / ratioSpan : 0.5;
+                if (remapped < 0) remapped = 0; else if (remapped > 1) remapped = 1;
+                c = colorscale(remapped);
+            }
             var blended = blendOverColor(c);
             ctx.fillStyle = "rgb(" + Math.round(blended.r) + "," + Math.round(blended.g) + "," + Math.round(blended.b) + ")";
             ctx.fillRect(sx - halfPx, sy - halfPx, halfPx * 2, halfPx * 2);
         }
     }
+
+    return { ratioMin: ratioMin, ratioMax: ratioMax };
+}
+
+// Draws a slice [ratioMin, ratioMax] of colorscale()'s own gradient -
+// not necessarily the full 0..1 range - across the canvas, the same way
+// renderColorbar draws the full thing. Used for the two local-view
+// panels' own small colorbar keys: each panel remaps its own
+// [ratioMin, ratioMax] onto the full visible color range (see
+// renderGridToLocalCanvas), so the key drawn for it must show that same
+// slice of the gradient, not the whole scale, or its colors wouldn't
+// match what the panel actually displays.
+function renderColorbarSlice (canvas, ratioMin, ratioMax) {
+    var w = 256;
+    var h = 1;
+    canvas.width = w;
+    canvas.height = h;
+    var ctx = canvas.getContext("2d");
+    var img = ctx.createImageData(w, h);
+    var span = ratioMax - ratioMin;
+    for (var x = 0; x < w; x++) {
+        var ratio = span > 0 ? ratioMin + (x / (w - 1)) * span : 0.5;
+        var c = colorscale(ratio);
+        var blended = blendOverColor(c);
+        var q = 4 * x;
+        img.data[q + 0] = blended.r;
+        img.data[q + 1] = blended.g;
+        img.data[q + 2] = blended.b;
+        img.data[q + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
 }
 
 // Everything below is page wiring, not decoder logic: load bytes (either
@@ -1222,8 +1313,22 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     var canvas = document.getElementById("plot");
     var globeCanvas = document.getElementById("globe");
     var globeFrame = globeCanvas.parentElement;
-    var localCanvas = document.getElementById("local");
-    var localFrame = localCanvas.parentElement;
+    // Two side-by-side copies of the same place (see renderLocal below) -
+    // one "fit" panel, one "windowed" panel - sharing one set of
+    // lat/lon/radius inputs, so they're always looking at exactly the
+    // same window and only ever differ in how they color it.
+    var localFitCanvas = document.getElementById("localFit");
+    var localFitFrame = localFitCanvas.parentElement;
+    var localFitColorbar = document.getElementById("localFitColorbar");
+    var localFitColorbarMin = document.getElementById("localFitColorbarMin");
+    var localFitColorbarMid = document.getElementById("localFitColorbarMid");
+    var localFitColorbarMax = document.getElementById("localFitColorbarMax");
+    var localWindowCanvas = document.getElementById("localWindow");
+    var localWindowFrame = localWindowCanvas.parentElement;
+    var localWindowColorbar = document.getElementById("localWindowColorbar");
+    var localWindowColorbarMin = document.getElementById("localWindowColorbarMin");
+    var localWindowColorbarMid = document.getElementById("localWindowColorbarMid");
+    var localWindowColorbarMax = document.getElementById("localWindowColorbarMax");
     var localLatInput = document.getElementById("localLat");
     var localLonInput = document.getElementById("localLon");
     var localRadiusInput = document.getElementById("localRadiusKm");
@@ -1286,6 +1391,12 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     // decode) rather than needing the source file again.
     var currentGrid = null;
     var currentRatios = null;
+    // This file's own actual decoded min/max in physical units (see
+    // computeDisplayRange's own comment) - cached alongside currentRatios
+    // so the local view's "windowed" panel (see pickWindowRatioRange and
+    // renderLocal below) and both panels' own colorbar labels can convert
+    // a ratio back to a physical value without recomputing it.
+    var currentDisplayRange = null;
 
     // Current view orientation, in radians - reset to centered/unrotated
     // whenever a new domain is decoded (see decodeAndRender), so each
@@ -1335,7 +1446,70 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
         renderGridToGlobeCanvas(currentGrid, currentRatios, globeCanvas, pitch, roll, yaw);
     }
 
-    // this view's own lat/lon/radius inputs, read fresh every call rather
+    // Picks which third of the shared ratio scale the "windowed" panel
+    // (see renderGridToLocalCanvas's own header comment) should stretch
+    // across its full color range: whichever third contains the value
+    // exactly at the chosen center point (lat/lon, averaged across
+    // members the same way sampleGlobeValues reports them individually -
+    // a single scalar is needed here to pick ONE of the 3 thirds, so an
+    // ensemble's spread isn't meaningful to preserve at this step the
+    // way it is for the hover tooltip). Falls back to the middle third
+    // when there's no usable value there at all - the chosen point sits
+    // outside every member's own coverage, or the file's whole range is
+    // degenerate (displayRange.max === displayRange.min, nothing to zoom
+    // into anyway) - since neither "closer to min" nor "closer to max" is
+    // a meaningful read with nothing to compare, and the middle third is
+    // the least misleading of the 3 fixed choices on offer.
+    function pickWindowRatioRange (grid, centerLat, centerLon, displayRange) {
+        var fallback = { min: 1 / 3, max: 2 / 3 };
+        if (!displayRange) return fallback;
+        var delta = displayRange.max - displayRange.min;
+        if (delta <= 0) return fallback;
+
+        var values = sampleGlobeValues(grid, centerLon, centerLat);
+        var sum = 0;
+        var count = 0;
+        for (var i = 0; i < values.length; i++) {
+            if (values[i] !== null) {
+                sum += values[i];
+                count++;
+            }
+        }
+        if (count === 0) return fallback;
+        var centerValue = sum / count;
+
+        var lowerThird = displayRange.min + delta / 3;
+        var upperThird = displayRange.min + delta * 2 / 3;
+        if (centerValue <= lowerThird) return { min: 0, max: 1 / 3 };
+        if (centerValue >= upperThird) return { min: 2 / 3, max: 1 };
+        return fallback;
+    }
+
+    // Draws one panel's own small colorbar key and labels from the
+    // {ratioMin, ratioMax} renderGridToLocalCanvas actually used (null if
+    // it drew nothing at all, e.g. the window missed the grid's coverage
+    // entirely) - converting ratio back to a physical value via
+    // currentDisplayRange's own min/max and delta, the same affine
+    // mapping computeRatios/computeDisplayRange already share for a
+    // single-member domain (an approximation for a genuine ensemble, the
+    // same one the page's main shared colorbar already makes - see
+    // computeDisplayRange's own comment).
+    function updateLocalColorbar (colorbarCanvas, minEl, midEl, maxEl, ratioRange, unit) {
+        if (!ratioRange || !currentDisplayRange) {
+            renderColorbarSlice(colorbarCanvas, 0, 1);
+            minEl.textContent = midEl.textContent = maxEl.textContent = "no data";
+            return;
+        }
+        renderColorbarSlice(colorbarCanvas, ratioRange.ratioMin, ratioRange.ratioMax);
+        var delta = currentDisplayRange.max - currentDisplayRange.min;
+        var physMin = currentDisplayRange.min + ratioRange.ratioMin * delta;
+        var physMax = currentDisplayRange.min + ratioRange.ratioMax * delta;
+        minEl.textContent = formatHoverValue(physMin, unit);
+        midEl.textContent = formatHoverValue((physMin + physMax) / 2, unit);
+        maxEl.textContent = formatHoverValue(physMax, unit);
+    }
+
+    // This view's own lat/lon/radius inputs, read fresh every call rather
     // than cached - decodeAndRender, a window resize, and the inputs'
     // own "change" handler below all just call this, with no need to
     // separately track whether the inputs or the frame size are what
@@ -1344,10 +1518,15 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     // flip the projection) inside renderGridToLocalCanvas's own scale
     // calculation - and NaN (an emptied input box mid-edit) falls back
     // to the same floor rather than passing NaN straight through.
+    // Drives both of the view's two side-by-side panels - same place,
+    // same radius, only the color mapping differs (see
+    // renderGridToLocalCanvas's own header comment) - and each panel's
+    // own colorbar key underneath it.
     function renderLocal () {
         if (!currentGrid) return;
-        var displaySize = localFrame.clientWidth;
-        if (displaySize <= 0) return;
+        var fitSize = localFitFrame.clientWidth;
+        var windowSize = localWindowFrame.clientWidth;
+        if (fitSize <= 0 || windowSize <= 0) return;
 
         var lat = parseFloat(localLatInput.value);
         var lon = parseFloat(localLonInput.value);
@@ -1355,9 +1534,18 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
         if (isNaN(lat) || isNaN(lon)) return;
         if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
 
-        localCanvas.width = displaySize;
-        localCanvas.height = displaySize;
-        renderGridToLocalCanvas(currentGrid, currentRatios, localCanvas, lat, lon, radiusKm);
+        var unit = describeUnit(currentGrid);
+
+        localFitCanvas.width = fitSize;
+        localFitCanvas.height = fitSize;
+        var fitRange = renderGridToLocalCanvas(currentGrid, currentRatios, localFitCanvas, lat, lon, radiusKm, "fit");
+        updateLocalColorbar(localFitColorbar, localFitColorbarMin, localFitColorbarMid, localFitColorbarMax, fitRange, unit);
+
+        var windowRatioRange = pickWindowRatioRange(currentGrid, lat, lon, currentDisplayRange);
+        localWindowCanvas.width = windowSize;
+        localWindowCanvas.height = windowSize;
+        var windowRange = renderGridToLocalCanvas(currentGrid, currentRatios, localWindowCanvas, lat, lon, radiusKm, "windowed", windowRatioRange);
+        updateLocalColorbar(localWindowColorbar, localWindowColorbarMin, localWindowColorbarMid, localWindowColorbarMax, windowRange, unit);
     }
 
     // Dragging the globe tilts it (pitch) and spins it around the N-S
@@ -1605,7 +1793,12 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     // it, not just approximately near its center - directionArrowRotationDeg's
     // own `declinationDeg || 0` default is exactly the correction this
     // view needs (none).
-    localCanvas.addEventListener("pointermove", function (e) {
+    // Shared by both of the view's panels (see renderLocal) - the
+    // inverse projection and the sampled value are identical either way,
+    // since both panels always show the same place/radius and differ
+    // only in color, not geometry. canvasEl is whichever of
+    // localFitCanvas/localWindowCanvas the event actually fired on.
+    function handleLocalPointerMove (canvasEl, e) {
         if (!currentGrid) return;
 
         var lat = parseFloat(localLatInput.value);
@@ -1614,12 +1807,12 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
         if (isNaN(lat) || isNaN(lon)) return;
         if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
 
-        var rect = localCanvas.getBoundingClientRect();
-        var scalePx = localCanvas.width / rect.width;
+        var rect = canvasEl.getBoundingClientRect();
+        var scalePx = canvasEl.width / rect.width;
         var sx = (e.clientX - rect.left) * scalePx;
         var sy = (e.clientY - rect.top) * scalePx;
 
-        var size = localCanvas.width;
+        var size = canvasEl.width;
         var cx = size / 2;
         var cy = size / 2;
         var scale = size / (2 * radiusKm);
@@ -1641,8 +1834,13 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
         }
 
         showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, [lonDeg, latDeg], values));
+    }
+    [localFitCanvas, localWindowCanvas].forEach(function (canvasEl) {
+        canvasEl.addEventListener("pointermove", function (e) {
+            handleLocalPointerMove(canvasEl, e);
+        });
+        canvasEl.addEventListener("pointerleave", hideHoverTooltip);
     });
-    localCanvas.addEventListener("pointerleave", hideHoverTooltip);
 
     // #plot is scaled down (never up) to fit entirely within its square
     // frame and centered there by CSS (see demo/index.html's own
@@ -1655,7 +1853,8 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     // the two frames are sized purely by (the same) CSS now.
     if (typeof ResizeObserver !== "undefined") {
         new ResizeObserver(renderGlobe).observe(globeFrame);
-        new ResizeObserver(renderLocal).observe(localFrame);
+        new ResizeObserver(renderLocal).observe(localFitFrame);
+        new ResizeObserver(renderLocal).observe(localWindowFrame);
     } else {
         window.addEventListener("resize", renderGlobe);
         window.addEventListener("resize", renderLocal);
@@ -2133,6 +2332,7 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
 
             currentGrid = grid;
             currentRatios = ratios;
+            currentDisplayRange = displayRange;
 
             // A new domain starts from the same centered, unrotated
             // globe view every time, regardless of how the previous
