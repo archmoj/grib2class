@@ -1884,6 +1884,53 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
     });
     globeCanvas.addEventListener("pointerleave", hideHoverTooltip);
 
+    // Right-click on the globe accepts the clicked point as the Local
+    // view's new center, instead of popping up the browser's native
+    // context menu - a quicker way to jump the local viewport to
+    // somewhere of interest than typing lat/lon into the inputs by hand.
+    // Shares its screen-to-lon/lat inversion with the hover handler just
+    // above (same unprojectFromScreen call, same sphere/coverage checks):
+    // a point that can't be hovered (off the sphere, or on the sphere but
+    // outside this grid's coverage) isn't a valid center either, so the
+    // click is simply ignored rather than moving the local view somewhere
+    // with nothing to show.
+    globeCanvas.addEventListener("contextmenu", function (e) {
+        e.preventDefault();
+        if (!currentGrid) return;
+
+        var rect = globeCanvas.getBoundingClientRect();
+        var scale = globeCanvas.width / rect.width;
+        var screenX = (e.clientX - rect.left) * scale;
+        var screenY = (e.clientY - rect.top) * scale;
+
+        var size = globeCanvas.width;
+        var cx = size / 2;
+        var cy = size / 2;
+        var margin = Math.max(2, Math.round(size / 300));
+        var radius = size / 2 - margin;
+
+        var midLonLat = currentGrid.getLonLat(Math.floor((currentGrid.Nx - 1) / 2), Math.floor((currentGrid.Ny - 1) / 2));
+        var lon0 = midLonLat[0] * Math.PI / 180 + yaw;
+        var lat0 = midLonLat[1] * Math.PI / 180;
+
+        var lonLat = unprojectFromScreen(
+            screenX, screenY, lon0, Math.sin(lat0), Math.cos(lat0),
+            Math.cos(roll), Math.sin(roll), Math.cos(pitch), Math.sin(pitch),
+            radius, cx, cy
+        );
+        if (lonLat === null) return; // clicked off the sphere entirely (space)
+
+        var values = sampleGlobeValues(currentGrid, lonLat[0], lonLat[1]);
+        var anyValid = values.some(function (v) {
+            return v !== null;
+        });
+        if (!anyValid) return; // on the sphere, but outside this grid's own coverage
+
+        localLatInput.value = lonLat[1].toFixed(4);
+        localLonInput.value = lonLat[0].toFixed(4);
+        renderLocal();
+    });
+
     // The local view's own inverse projection - screen position back to
     // lon/lat - mirrors renderGridToLocalCanvas's forward one exactly
     // (same center/scale, solved backward), rather than calling

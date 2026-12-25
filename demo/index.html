@@ -59,6 +59,14 @@
     .local-controls input[type="number"] {
         width: 4.2rem;
     }
+    /* Small aside above the Lat/Lon/radius inputs, same sizing/color as
+       .local-controls itself, pointing out the right-click shortcut on
+       the globe so it isn't only discoverable by reading render.js. */
+    .local-hint {
+        font-size: var(--font-size-meta);
+        color: #666;
+        margin: 0 0 0.4rem;
+    }
     /* The local view is no longer its own flex column (it used to sit
        beside Flat/Globe at the same full square size) - it's a smaller
        panel stacked below the globe, in the same .plot-col, rather than
@@ -600,6 +608,7 @@
              special to the data itself. -->
         <div class="local-overlay">
             <h3>Local (zoomed)</h3>
+            <p class="local-hint">Right-click a point on the globe to set it as the center here.</p>
             <div class="local-controls">
                 <label>Lat <input type="number" id="localLat" value="43.6532" step="0.0001"></label>
                 <label>Lon <input type="number" id="localLon" value="-79.3832" step="0.0001"></label>
