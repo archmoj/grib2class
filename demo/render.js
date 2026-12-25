@@ -431,26 +431,54 @@ function unprojectFromScreen (screenX, screenY, lon0, sinLat0, cosLat0, cosRoll,
     return [lon * 180 / Math.PI, lat * 180 / Math.PI];
 }
 
-function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
-    // size is deliberately larger than this canvas's own CSS display
-    // size (see the caller, which sets canvas.width/height well above
-    // the on-page box the shared `canvas { max-width }` rule gives it) -
-    // supersampling: the browser's own downscale when it paints this
-    // oversized backing store into a smaller CSS box is what anti-
-    // aliases the hard-edged pixel writes below, without this function
-    // needing to do any blending of its own at their boundaries.
-    // pointSize/margin/lineWidth all scale with size rather than being
-    // fixed pixel counts, so the drawing looks the same proportions at
-    // any resolution, not just the one this was tuned at.
-    var size = canvas.width; // caller sets a fixed square size
-    var cx = size / 2;
-    var cy = size / 2;
-    var margin = Math.max(2, Math.round(size / 300));
-    var radius = size / 2 - margin;
-    var pointSize = Math.max(1, Math.round(size / 300)); // half-width of each splatted block, in pixels
+// Anti-aliasing factor for renderGridToGlobeCanvas's own internal
+// supersampling - see that function's header comment for why this is
+// done by hand, in plain JS, rather than by handing the browser an
+// oversized canvas and letting its own image-scaling resolve it. 2x
+// (4 samples per final pixel) is the same ratio this used to run the
+// browser's own downscale at, and was already shown to cost little
+// (see renderGlobe()'s own comment): the per-source-point visit budget
+// below, not resolution, is what already dominated this function's
+// running time.
+var GLOBE_AA_SUPERSAMPLE = 2;
 
-    var ctx = canvas.getContext("2d");
-    var img = ctx.createImageData(size, size);
+function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
+    // size is this function's real output resolution - exactly what the
+    // caller's canvas.width/height already is (see renderGlobe()), which
+    // in turn is exactly the canvas's own CSS display size. Everything
+    // in this function up through the box-filter downsample a little
+    // further down actually happens at `size * GLOBE_AA_SUPERSAMPLE`,
+    // on a throwaway offscreen canvas (renderSize/offCanvas/ctx below) -
+    // never on the real, visible one - so nothing before that downsample
+    // is what ends up on screen. Only the final, already-downsampled,
+    // already-opaque result gets written to the real canvas, at its
+    // exact display resolution, with no further scaling left for
+    // anything downstream (CSS, the browser's compositor, ...) to do -
+    // see this function's own closing comment for why that matters.
+    var size = canvas.width; // caller sets a fixed square size
+    var renderSize = size * GLOBE_AA_SUPERSAMPLE;
+    var cx = renderSize / 2;
+    var cy = renderSize / 2;
+    var margin = Math.max(2, Math.round(renderSize / 300));
+    var radius = renderSize / 2 - margin;
+    var pointSize = Math.max(1, Math.round(renderSize / 300)); // half-width of each splatted block, in pixels
+
+    // A throwaway canvas, never attached to the page or returned from
+    // this function - purely a scratch surface to draw the oversized
+    // (renderSize x renderSize) image on, exactly as this function
+    // always has, before this function's own downsample reduces it to
+    // the real canvas's actual resolution. Needed (rather than drawing
+    // everything straight into `canvas` at renderSize and relying on
+    // CSS/object-fit to shrink it for display) specifically so that
+    // shrink is done once, here, in our own plain-JS box filter just
+    // below - not left to the browser's own canvas-scaling or page-
+    // compositing behavior, which is exactly what was producing
+    // inconsistent colors across browsers earlier.
+    var offCanvas = document.createElement("canvas");
+    offCanvas.width = renderSize;
+    offCanvas.height = renderSize;
+    var ctx = offCanvas.getContext("2d");
+    var img = ctx.createImageData(renderSize, renderSize);
 
     // Background fill: opaque white inside the disc (so a domain with
     // gaps or no data still reads as a sphere, not holes punched in
@@ -473,9 +501,9 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
     // like it's sitting in a dark void again without that void ever
     // touching, or biasing the look of, an actual data pixel.
     var oceanR = 255; var oceanG = 255; var oceanB = 255;
-    for (var py = 0; py < size; py++) {
-        for (var px = 0; px < size; px++) {
-            var q0 = 4 * (py * size + px);
+    for (var py = 0; py < renderSize; py++) {
+        for (var px = 0; px < renderSize; px++) {
+            var q0 = 4 * (py * renderSize + px);
             var inside = (px - cx) * (px - cx) + (py - cy) * (py - cy) <= radius * radius;
             img.data[q0 + 0] = oceanR;
             img.data[q0 + 1] = oceanG;
@@ -502,12 +530,12 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
 
     function plotBlock (sx, sy, r, g, b, a) {
         var x0 = Math.max(0, Math.round(sx) - pointSize);
-        var x1 = Math.min(size - 1, Math.round(sx) + pointSize);
+        var x1 = Math.min(renderSize - 1, Math.round(sx) + pointSize);
         var y0 = Math.max(0, Math.round(sy) - pointSize);
-        var y1 = Math.min(size - 1, Math.round(sy) + pointSize);
+        var y1 = Math.min(renderSize - 1, Math.round(sy) + pointSize);
         for (var y = y0; y <= y1; y++) {
             for (var x = x0; x <= x1; x++) {
-                var q = 4 * (y * size + x);
+                var q = 4 * (y * renderSize + x);
                 // Alpha-blend against the fixed ocean color, not
                 // img.data[q]'s current (already-written) value: blocks
                 // from nearby source points overlap heavily once
@@ -609,7 +637,66 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
 
     ctx.putImageData(img, 0, 0);
 
-    drawGraticule(ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, size);
+    drawGraticule(ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, renderSize);
+
+    // The box filter: averages each GLOBE_AA_SUPERSAMPLE x
+    // GLOBE_AA_SUPERSAMPLE block of the oversized offscreen image into
+    // one final pixel, in plain per-channel arithmetic - the same
+    // anti-aliasing effect the browser's own downscale used to produce
+    // (smoothing the hard edges of plotBlock's splats and the
+    // graticule's stroked lines together), but computed here, in our
+    // own code, the same way on every browser, rather than handed to a
+    // compositing step - page box-painting, canvas minification,
+    // whichever a given browser/display happens to use - that isn't
+    // guaranteed to agree across them (see renderGlobe()'s comment).
+    // This isn't a color-managed, linear-light-correct resize - it's a
+    // plain average of sRGB-encoded byte values, the simplest resize
+    // filter there is - but "plain and identical everywhere" is exactly
+    // the property being chased here, more than strict photometric
+    // correctness for a few edge pixels.
+    // Alpha is averaged the same simple way, un-premultiplied: every
+    // pixel this function itself ever writes at full alpha coverage is
+    // already fully opaque (255) - plotBlock and the background fill
+    // both only ever write 0 or 255 - so the only pixels that end up
+    // with a fractional alpha after this average are the ones straddling
+    // the sphere's own outer edge, where some of their source samples
+    // were inside the disc and some weren't; that's the one place a
+    // soft, partially-transparent edge is actually wanted, so the
+    // sphere's limb still reads as a circle and not a jagged ring of
+    // full-alpha pixels against #globe's own CSS "space" background.
+    var srcData = ctx.getImageData(0, 0, renderSize, renderSize).data;
+    var destCtx = canvas.getContext("2d");
+    var destImg = destCtx.createImageData(size, size);
+    var samplesPerPixel = GLOBE_AA_SUPERSAMPLE * GLOBE_AA_SUPERSAMPLE;
+
+    for (var dy = 0; dy < size; dy++) {
+        for (var dx = 0; dx < size; dx++) {
+            var sumR = 0;
+            var sumG = 0;
+            var sumB = 0;
+            var sumA = 0;
+            var sy0 = dy * GLOBE_AA_SUPERSAMPLE;
+            var sx0 = dx * GLOBE_AA_SUPERSAMPLE;
+
+            for (var sdy = 0; sdy < GLOBE_AA_SUPERSAMPLE; sdy++) {
+                for (var sdx = 0; sdx < GLOBE_AA_SUPERSAMPLE; sdx++) {
+                    var sq = 4 * ((sy0 + sdy) * renderSize + (sx0 + sdx));
+                    sumR += srcData[sq + 0];
+                    sumG += srcData[sq + 1];
+                    sumB += srcData[sq + 2];
+                    sumA += srcData[sq + 3];
+                }
+            }
+
+            var dq = 4 * (dy * size + dx);
+            destImg.data[dq + 0] = sumR / samplesPerPixel;
+            destImg.data[dq + 1] = sumG / samplesPerPixel;
+            destImg.data[dq + 2] = sumB / samplesPerPixel;
+            destImg.data[dq + 3] = sumA / samplesPerPixel;
+        }
+    }
+
+    destCtx.putImageData(destImg, 0, 0);
 }
 
 // Lines of constant latitude (parallels) and longitude (meridians),
@@ -772,47 +859,28 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // reads its own frame's current size directly, rather than
     // #plot's, since the two are already the same size by construction.
     //
-    // That resolution is tied directly to the frame's current display
-    // size (not a fixed constant) so the supersample ratio stays the
-    // same regardless of how big the page's layout happens to make the
-    // frame.
-    //
-    // Kept at 1 (no supersampling) rather than >1: a backing store
-    // bigger than the CSS display size means the browser has to
-    // minify (downscale) it to paint it, and per the CSS spec's own
-    // history, image-rendering: pixelated (see #globe in index.html)
-    // is only guaranteed to force nearest-neighbor on magnification -
-    // the spec's earlier requirement that it do the same on
-    // minification was dropped, so browsers remain free to fall back
-    // to their smooth default there. That's exactly the scaling
-    // direction a >1 supersample factor creates, and it was blending
-    // colorscale()'s already-correct per-pixel colors together on
-    // display even for an ordinary deterministic field, not just a
-    // visually noisier ensemble-derived one - a 2x-supersampled globe
-    // and a 1:1 one compute the exact same colors per data point
-    // (colorscale() never changes), they just differ in whether the
-    // browser gets a chance to soften the result afterwards. At 1x,
-    // backing-store size equals display size, so there's no
-    // minification step left for that fallback to apply to; the only
-    // scaling case possible then is magnifying for a high-DPI screen's
-    // extra device pixels, which pixelated does reliably cover. This
-    // was briefly a user-facing 1x/2x toggle, and measuring both across
-    // every bundled domain had already shown the gap between them was
-    // small (resolution isn't the dominant cost here - the per-source-
-    // point visit loop in renderGridToGlobeCanvas, capped by its own
-    // fixed budget regardless of resolution, is), so there's no
-    // meaningful performance cost to settling on the one that also
-    // renders correctly.
-    var GLOBE_SUPERSAMPLE = 1;
-
+    // This is set to exactly the frame's own CSS size, not a multiple of
+    // it: #globe's backing store and its displayed size are always the
+    // same, so the browser never has to scale this canvas at all to
+    // paint it (pixelated, set on #globe in index.html, covers the only
+    // scaling case left - magnifying for a high-DPI screen's extra
+    // device pixels - reliably). Any anti-aliasing the globe wants is
+    // produced internally, inside renderGridToGlobeCanvas itself (see
+    // its own comment), rather than by handing the browser an
+    // oversized backing store and letting its own downscale soften the
+    // result - that used to be how this worked, but a browser's
+    // minify-scaling behavior isn't guaranteed to stay nearest-neighbor
+    // under image-rendering: pixelated the way magnification is, so it
+    // was quietly blending colorscale()'s already-correct per-pixel
+    // colors together on display, for every field, not just a visually
+    // noisier ensemble-derived one.
     function renderGlobe () {
         if (!currentGrid) return;
         var displaySize = globeFrame.clientWidth;
         if (displaySize <= 0) return;
 
-        var backingSize = Math.round(displaySize * GLOBE_SUPERSAMPLE);
-        globeCanvas.width = backingSize;
-        globeCanvas.height = backingSize;
+        globeCanvas.width = displaySize;
+        globeCanvas.height = displaySize;
         renderGridToGlobeCanvas(currentGrid, currentRatios, globeCanvas, pitch, roll, yaw);
     }
 
