@@ -1998,18 +1998,17 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
         ctx.stroke();
     }
 
-    // The same variable-name/level line hoverLines puts above a point's
-    // own value, followed by the single physical value this ratio
-    // converts to (currentDisplayRange, same conversion
-    // updateLocalColorbar already does for the local view's own two
-    // colorbars) - no lon/lat line here, since a ratio on the colorbar
-    // isn't tied to any one location the way a hovered point on #plot
-    // or the globe is.
+    // Just the variable's own name (no level - unlike hoverLines' point
+    // tooltip, this isn't naming a specific place/level on the grid, so
+    // the shorter "Temperature (K)" reads better than repeating
+    // "@ Specified Height Level Above Ground" on every single hover),
+    // followed by the single physical value this ratio converts to
+    // (currentDisplayRange, same conversion updateLocalColorbar already
+    // does for the local view's own two colorbars).
     function colorbarHoverBlocks (ratio) {
         var blocks = [];
         var variable = describeVariable(currentGrid);
-        var level = describeLevel(currentGrid);
-        if (variable) blocks.push({ type: "text", text: variable + (level ? " @ " + level : "") });
+        if (variable) blocks.push({ type: "text", text: variable });
         var value = currentDisplayRange.min + ratio * (currentDisplayRange.max - currentDisplayRange.min);
         blocks.push({ type: "text", text: formatHoverValue(value, describeUnit(currentGrid)) });
         return blocks;
