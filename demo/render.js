@@ -1372,7 +1372,37 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
 
     ctx.putImageData(img, 0, 0);
 
+    drawLocalCrosshair(ctx, cx, cy, size);
+
     return { ratioMin: ratioMin, ratioMax: ratioMax };
+}
+
+// Marks the exact chosen center point (centerLat/centerLon, the window's
+// own middle) with a horizontal and a vertical line crossing at (cx, cy)
+// - the same reference-line style drawGraticule uses for the globe's own
+// lat/lon grid (same color, same size-relative line width), so the two
+// views read as a matching pair rather than one having a different kind
+// of overlay than the other. Unlike the globe's graticule this isn't a
+// coordinate grid - just the one crosshair - since a local view has no
+// other fixed lines of latitude/longitude worth drawing at this scale;
+// it mainly exists so the chosen point stays visually anchored as the
+// radius changes (zooming in or out around it shouldn't make it look
+// like the view recentered on something else). Drawn after
+// putImageData, directly on the canvas via the ordinary Canvas 2D API
+// (not into `img` with the rest of this function's own pixels), since a
+// stroked line is exactly what that API is for and there's no need to
+// hand-rasterize one into the raw buffer the way fillTriangle has to.
+function drawLocalCrosshair (ctx, cx, cy, size) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.25)";
+    ctx.lineWidth = Math.max(1, size / 600);
+    ctx.beginPath();
+    ctx.moveTo(0, cy);
+    ctx.lineTo(size, cy);
+    ctx.moveTo(cx, 0);
+    ctx.lineTo(cx, size);
+    ctx.stroke();
+    ctx.restore();
 }
 
 // Everything below is page wiring, not decoder logic: load bytes (either
