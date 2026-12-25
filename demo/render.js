@@ -1443,6 +1443,7 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
     var colorbarMin = document.getElementById("colorbarMin");
     var colorbarMid = document.getElementById("colorbarMid");
     var colorbarMax = document.getElementById("colorbarMax");
+    var plotContourCanvas = document.getElementById("plotContour");
 
     // Grid-independent (colorscale() takes only a 0..1 ratio - see its
     // own comment), so this runs once here rather than on every decode;
@@ -1506,6 +1507,12 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
     // renderLocal below) and both panels' own colorbar labels can convert
     // a ratio back to a physical value without recomputing it.
     var currentDisplayRange = null;
+    // Whatever ratio the colorbar is currently being hovered at, or null
+    // when it isn't - kept around only so a window resize (see the
+    // ResizeObserver below) can redraw drawFlatContour's line at its
+    // same threshold instead of it staying stretched to the old size
+    // until the next mousemove.
+    var currentContourRatio = null;
 
     // Current view orientation, in radians - reset to centered/unrotated
     // whenever a new domain is decoded (see decodeAndRender), so each
@@ -1876,6 +1883,140 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
         renderLocal();
     });
 
+    // Draws a black contour line on #plotContour (an otherwise-empty
+    // overlay sitting right on top of #plot - see its own CSS comment)
+    // tracing every point where the flat view's own ratios cross
+    // ratioThreshold, via marching squares over each 2x2 cell of native
+    // grid points. Traces ratios - the same 0..1 values renderGridToCanvas
+    // already colors every pixel with - rather than re-deriving a
+    // separate physical-value grid, so the line always lines up with a
+    // real boundary in what's actually drawn, including for an ensemble
+    // domain whose per-member values have already been blended down to
+    // one ratio per point long before this ever runs. Pass null to just
+    // clear any previous line (mouse left the colorbar, or nothing's
+    // loaded yet); also doubles as the one place this canvas's own
+    // backing resolution gets kept in sync with its CSS size, so it's
+    // safe to call after a resize even with threshold null.
+    //
+    // Corner/edge geometry mirrors flatCanvasColRow's own screen<->grid
+    // mapping (object-fit: contain's centered, uniform-scale placement),
+    // just running it forwards (grid index -> screen position) instead
+    // of backwards - see that function's own comment for why a naive
+    // per-axis scale would be wrong here for the same reason. A grid
+    // point (col, srcRow) is treated as sitting at its own pixel's
+    // center, exactly as renderGridToCanvas draws it: screenPos() is an
+    // affine map, so interpolating its two corners' already-transformed
+    // screen positions (rather than interpolating in grid space and
+    // transforming the result) gives the identical answer with less
+    // work. Each cell's 4 corners/edges are numbered going around
+    // top -> right -> bottom -> left, starting at (col, srcRow); since
+    // that's a 4-cycle, the number of edges actually crossed by the
+    // threshold is always 0, 2, or 4, never odd. The 4-edge ("saddle")
+    // case is the one genuine ambiguity in marching squares - resolved
+    // here with the standard asymptotic decider (compare the cell's own
+    // average value against the threshold) rather than always picking
+    // the same diagonal, which would otherwise visibly disconnect the
+    // line at some saddle cells and not others depending on which way
+    // the threshold happens to straddle them.
+    function drawFlatContour (ratioThreshold) {
+        var ctx = plotContourCanvas.getContext("2d");
+        var rect = plotContourCanvas.getBoundingClientRect();
+        var dpr = window.devicePixelRatio || 1;
+        var w = Math.max(1, Math.round(rect.width * dpr));
+        var h = Math.max(1, Math.round(rect.height * dpr));
+        if (plotContourCanvas.width !== w || plotContourCanvas.height !== h) {
+            plotContourCanvas.width = w;
+            plotContourCanvas.height = h;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, rect.width, rect.height);
+
+        if (ratioThreshold === null || !currentGrid || !currentRatios) return;
+
+        var nx = currentGrid.Nx;
+        var ny = currentGrid.Ny;
+        var flipRows = flatRowIsFlipped(currentGrid);
+        var scale = Math.min(rect.width / nx, rect.height / ny);
+        var offsetX = (rect.width - nx * scale) / 2;
+        var offsetY = (rect.height - ny * scale) / 2;
+        var threshold = ratioThreshold;
+
+        function screenPos (col, srcRow) {
+            var destRow = flipRows ? (ny - 1 - srcRow) : srcRow;
+            return [offsetX + (col + 0.5) * scale, offsetY + (destRow + 0.5) * scale];
+        }
+        function lerpPoint (t, p0, p1) {
+            return [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t];
+        }
+
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.85)";
+        ctx.lineWidth = Math.max(1, Math.min(rect.width, rect.height) / 400);
+        ctx.beginPath();
+
+        for (var row = 0; row < ny - 1; row++) {
+            for (var col = 0; col < nx - 1; col++) {
+                var v00 = currentRatios[row * nx + col];
+                var v10 = currentRatios[row * nx + col + 1];
+                var v01 = currentRatios[(row + 1) * nx + col];
+                var v11 = currentRatios[(row + 1) * nx + col + 1];
+                if (v00 === undefined || v10 === undefined || v01 === undefined || v11 === undefined) continue;
+
+                var a0 = v00 >= threshold;
+                var a1 = v10 >= threshold;
+                var a2 = v11 >= threshold;
+                var a3 = v01 >= threshold;
+                var eTop = a0 !== a1; // between (col, row) and (col+1, row)
+                var eRight = a1 !== a2; // between (col+1, row) and (col+1, row+1)
+                var eBottom = a3 !== a2; // between (col, row+1) and (col+1, row+1)
+                var eLeft = a0 !== a3; // between (col, row) and (col, row+1)
+                if (!eTop && !eRight && !eBottom && !eLeft) continue;
+
+                var pTop = eTop ? lerpPoint((threshold - v00) / (v10 - v00), screenPos(col, row), screenPos(col + 1, row)) : null;
+                var pRight = eRight ? lerpPoint((threshold - v10) / (v11 - v10), screenPos(col + 1, row), screenPos(col + 1, row + 1)) : null;
+                var pBottom = eBottom ? lerpPoint((threshold - v01) / (v11 - v01), screenPos(col, row + 1), screenPos(col + 1, row + 1)) : null;
+                var pLeft = eLeft ? lerpPoint((threshold - v00) / (v01 - v00), screenPos(col, row), screenPos(col, row + 1)) : null;
+
+                var pairs;
+                if (eTop && eRight && eBottom && eLeft) {
+                    var avg = (v00 + v10 + v11 + v01) / 4;
+                    pairs = (a0 === (avg >= threshold)) ? [[pTop, pLeft], [pRight, pBottom]] : [[pTop, pRight], [pLeft, pBottom]];
+                } else {
+                    var active = [];
+                    if (eTop) active.push(pTop);
+                    if (eRight) active.push(pRight);
+                    if (eBottom) active.push(pBottom);
+                    if (eLeft) active.push(pLeft);
+                    pairs = [active];
+                }
+
+                for (var k = 0; k < pairs.length; k++) {
+                    ctx.moveTo(pairs[k][0][0], pairs[k][0][1]);
+                    ctx.lineTo(pairs[k][1][0], pairs[k][1][1]);
+                }
+            }
+        }
+        ctx.stroke();
+    }
+
+    // Hovering the main colorbar traces the exact value under the cursor
+    // back onto the flat view, via drawFlatContour above - ratio is just
+    // the fraction of the way across the bar's own width, since
+    // renderColorbar draws colorscale()'s full 0..1 gradient edge to
+    // edge with no margin. Doesn't attempt the same on the globe: the
+    // globe's splatted points don't form a complete grid of screen
+    // positions the way #plot's one-pixel-per-point raster does, so
+    // there's no clean cell to run marching squares over there.
+    colorbarCanvas.addEventListener("pointermove", function (e) {
+        var rect = colorbarCanvas.getBoundingClientRect();
+        var ratio = (e.clientX - rect.left) / rect.width;
+        currentContourRatio = Math.max(0, Math.min(1, ratio));
+        drawFlatContour(currentContourRatio);
+    });
+    colorbarCanvas.addEventListener("pointerleave", function () {
+        currentContourRatio = null;
+        drawFlatContour(null);
+    });
+
     // The globe is a continuous projection rather than a 1:1 pixel grid,
     // so recovering a grid value takes the actual inverse projection
     // (unprojectFromScreen) rather than a direct index lookup - see that
@@ -2066,6 +2207,14 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
         new ResizeObserver(renderGlobe).observe(globeFrame);
         new ResizeObserver(renderLocal).observe(localFitFrame);
         new ResizeObserver(renderLocal).observe(localWindowFrame);
+        // #plot itself needs no JS on resize (plain CSS scaling of a
+        // fixed raster), but #plotContour's backing store has to track
+        // its own CSS size, and only drawFlatContour knows how to do
+        // that - redraw at whatever ratio (if any) is currently hovered,
+        // same idea as the three observers just above.
+        new ResizeObserver(function () {
+            drawFlatContour(currentContourRatio);
+        }).observe(canvas.parentElement);
     } else {
         window.addEventListener("resize", renderGlobe);
         window.addEventListener("resize", renderLocal);
@@ -2525,6 +2674,12 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
 
             var ratios = computeRatios(grid);
             renderGridToCanvas(grid, ratios, canvas);
+            // A fresh domain's own cells don't line up with whatever
+            // ratio the cursor happened to be over on the PREVIOUS
+            // domain's colorbar, so any contour line left over from it
+            // would be stale/meaningless here - clear it rather than
+            // letting it linger until the next colorbar hover.
+            drawFlatContour(null);
 
             // The gradient itself (renderColorbar) is grid-independent
             // and was already drawn once at page load - only the end

@@ -349,6 +349,17 @@
         height: 14px;
         border: 1px solid #ccc;
         border-radius: 0.2rem;
+        /* .colorbar-wrap sets pointer-events: none on itself so the
+           flat view's own hover/right-click still reaches #plot right
+           through the legend sitting over it (see that rule's own
+           comment) - that none is inherited by every descendant
+           including this canvas, which would otherwise make it
+           impossible to hover for drawFlatContour's own contour line
+           (render.js). auto opts this one element back in without
+           touching .colorbar-wrap's own labels, which should stay
+           click-through. */
+        pointer-events: auto;
+        cursor: crosshair;
     }
     .colorbar-labels {
         display: flex;
@@ -387,6 +398,42 @@
         height: 100%;
         object-fit: contain;
         image-rendering: pixelated;
+    }
+    /* Transparent overlay, exactly covering #plot's own square frame
+       (position: absolute + inset: 0 takes it out of the flex layout
+       #plot itself sits in, same trick .colorbar-wrap already uses) -
+       drawn into by drawFlatContour() in render.js, which sizes its
+       backing store to match this element's own CSS box every time it
+       draws, so it's declared empty/unsized here. Sits above #plot but
+       below .colorbar-wrap (DOM order) so the legend stays legible over
+       it. pointer-events: none for the same reason .colorbar-wrap has
+       it - the flat view's own hover/right-click handling is on #plot
+       itself and must keep receiving events right through this. */
+    .plot-contour {
+        position: absolute;
+        inset: 0;
+        /* A <canvas> is a replaced element, so inset: 0 alone does NOT
+           stretch it to fill its containing block the way it would a
+           plain <div> (.colorbar-wrap's own left/right/bottom trio, for
+           instance) - without an explicit width/height a replaced
+           element instead keeps its intrinsic size (a canvas with no
+           width/height attribute defaults to 300x150) and just sits
+           inside the inset box at that size. Explicit 100%/100% here is
+           what actually makes it cover the square frame; drawFlatContour
+           (render.js) then reads this element's own resulting CSS box
+           via getBoundingClientRect() to size its backing store. */
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        /* Overrides the generic canvas { background: #fff } rule above -
+           that's meant for a canvas that draws its own fully-opaque
+           image (#plot, #globe, ...) so it never shows the page's own
+           background through any gap, but this one is mostly empty by
+           design (only ever has a thin contour line drawn on it) and
+           sits directly on top of #plot - an opaque white background
+           here would hide the entire map underneath it rather than
+           just adding a line over it. */
+        background: transparent;
     }
     /* Unlike #plot, #globe fills its frame exactly (width/height:100%)
        - it has no "native resolution" to preserve, so there's no reason
@@ -590,6 +637,7 @@
         <h2>Flat (grid-indexed)</h2>
         <div class="plot-frame">
             <canvas id="plot"></canvas>
+            <canvas id="plotContour" class="plot-contour"></canvas>
             <div class="colorbar-wrap">
                 <canvas id="colorbar" class="colorbar"></canvas>
                 <div class="colorbar-labels">
