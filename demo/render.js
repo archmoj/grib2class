@@ -73,6 +73,67 @@ function blendOverColor (c, bgR, bgG, bgB) {
     };
 }
 
+// Gouraud-shades one triangle directly into a pixel buffer: each of the
+// 3 vertices carries its own already-blended, fully opaque {r,g,b}
+// (see blendOverColor() above), and every pixel inside the triangle
+// gets a color linearly interpolated between them by its barycentric
+// position - the standard software-rasterizer technique for smoothly
+// shading a polygon between known vertex colors, used here (by
+// renderGridToGlobeCanvas) so one native grid cell's color blends
+// continuously into its neighbors' instead of each grid point reading
+// as its own flat-colored tile.
+// p0/p1/p2 are [x, y] screen positions (any winding order - the sign
+// of `area` below is allowed to be either, as long as it's used
+// consistently, which the division by it here guarantees); c0/c1/c2 are
+// {r,g,b} objects, 0..255, matched to p0/p1/p2 respectively. Writes
+// directly into `data` (a Uint8ClampedArray, e.g. an ImageData's own
+// .data), always at alpha 255 - this never draws anything meant to be
+// transparent, so there's no blending-against-what's-already-there to
+// get wrong, just an overwrite.
+function edgeFn (ax, ay, bx, by, px, py) {
+    return (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+}
+
+function fillTriangle (data, bufferWidth, p0, c0, p1, c1, p2, c2) {
+    var minX = Math.max(0, Math.floor(Math.min(p0[0], p1[0], p2[0])));
+    var maxX = Math.min(bufferWidth - 1, Math.ceil(Math.max(p0[0], p1[0], p2[0])));
+    var minY = Math.max(0, Math.floor(Math.min(p0[1], p1[1], p2[1])));
+    var maxY = Math.min(bufferWidth - 1, Math.ceil(Math.max(p0[1], p1[1], p2[1])));
+    if (minX > maxX || minY > maxY) return; // triangle is entirely off-buffer
+
+    // Twice the triangle's signed area - the shared denominator for all
+    // 3 barycentric weights below. Zero only for a degenerate
+    // (zero-area, e.g. collinear-vertex) triangle, which a cell right
+    // at the sphere's grazing limb can produce.
+    var area2 = edgeFn(p0[0], p0[1], p1[0], p1[1], p2[0], p2[1]);
+    if (area2 === 0) return;
+
+    for (var y = minY; y <= maxY; y++) {
+        for (var x = minX; x <= maxX; x++) {
+            var px = x + 0.5;
+            var py = y + 0.5;
+            // Each weight is the (signed) area of the sub-triangle
+            // formed by the pixel and the edge OPPOSITE that weight's
+            // own vertex, divided by the whole triangle's own area -
+            // dividing by the same (possibly negative) area2 on every
+            // weight keeps them mutually consistent regardless of the
+            // 3 vertices' winding order, so "all three weights share
+            // the same sign" is always the correct inside-the-triangle
+            // test, never flipped by how p0/p1/p2 happened to be passed in.
+            var w0 = edgeFn(p1[0], p1[1], p2[0], p2[1], px, py) / area2;
+            var w1 = edgeFn(p2[0], p2[1], p0[0], p0[1], px, py) / area2;
+            var w2 = edgeFn(p0[0], p0[1], p1[0], p1[1], px, py) / area2;
+            if (w0 < 0 || w1 < 0 || w2 < 0) continue; // outside the triangle
+
+            var q = 4 * (y * bufferWidth + x);
+            data[q + 0] = w0 * c0.r + w1 * c1.r + w2 * c2.r;
+            data[q + 1] = w0 * c0.g + w1 * c1.g + w2 * c2.g;
+            data[q + 2] = w0 * c0.b + w1 * c1.b + w2 * c2.b;
+            data[q + 3] = 255;
+        }
+    }
+}
+
 // grid is a decoded grib2class instance (Nx, Ny, DataValues - see
 // README.md's "Browser usage" section). Returns one 0..1 ratio per grid
 // point (same index order as DataValues itself), shared by both
@@ -642,6 +703,58 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
 
             var c = colorscale(z);
             plotBlock(screen[0], screen[1], 255 * c.r, 255 * c.g, 255 * c.b, c.a);
+        }
+    }
+
+    // Smoothly shade the interior on top of the splats above, wherever
+    // there's a complete native cell to do it with: each cell spanning
+    // 4 neighboring (stride-apart) grid points is split into 2
+    // triangles (sharing the diagonal from the cell's first corner to
+    // its opposite one) and Gouraud-shaded via fillTriangle() - each
+    // vertex gets its own grid point's already-blended, fully opaque
+    // color (blendOverColor(colorscale(...))), smoothly interpolated
+    // across the triangle. Since a shared edge between two adjacent
+    // cells always gets the exact same two vertex colors from both
+    // sides, the colors agree exactly along that edge and the two
+    // cells blend into each other with no visible seam - replacing
+    // plotBlock's mosaic-of-flat-tiles look with a continuously-shaded
+    // surface, which is what actually fixes a coarse, spatially smooth
+    // field looking speckled rather than just further anti-aliasing
+    // each tile's own edges (see renderGlobe()'s/this function's
+    // earlier history for that distinction).
+    // Left to the splat loop above, deliberately not filled in here, is
+    // anywhere a full cell isn't available: past the domain's last row
+    // or column (no "next" corner to complete a cell with), a NaN
+    // corner, or a corner on the back of the globe - the splat loop
+    // already guarantees full, gap-free coverage everywhere, including
+    // those cases, so skipping an incomplete cell here only means
+    // missing a chance to smooth an edge cell, never leaving a hole.
+    for (var qy = 0; qy + stride < ny; qy += stride) {
+        for (var qx = 0; qx + stride < nx; qx += stride) {
+            var z00 = ratios[qy * nx + qx];
+            var z10 = ratios[qy * nx + (qx + stride)];
+            var z11 = ratios[(qy + stride) * nx + (qx + stride)];
+            var z01 = ratios[(qy + stride) * nx + qx];
+            if (z00 === undefined || z10 === undefined || z11 === undefined || z01 === undefined) continue;
+
+            var ll00 = grid.getLonLat(qx, qy);
+            var ll10 = grid.getLonLat(qx + stride, qy);
+            var ll11 = grid.getLonLat(qx + stride, qy + stride);
+            var ll01 = grid.getLonLat(qx, qy + stride);
+
+            var p00 = projectToScreen(ll00[0], ll00[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+            var p10 = projectToScreen(ll10[0], ll10[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+            var p11 = projectToScreen(ll11[0], ll11[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+            var p01 = projectToScreen(ll01[0], ll01[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+            if (p00 === null || p10 === null || p11 === null || p01 === null) continue; // a corner is on the back of the globe
+
+            var cc00 = blendOverColor(colorscale(z00));
+            var cc10 = blendOverColor(colorscale(z10));
+            var cc11 = blendOverColor(colorscale(z11));
+            var cc01 = blendOverColor(colorscale(z01));
+
+            fillTriangle(img.data, renderSize, p00, cc00, p10, cc10, p11, cc11);
+            fillTriangle(img.data, renderSize, p00, cc00, p11, cc11, p01, cc01);
         }
     }
 
