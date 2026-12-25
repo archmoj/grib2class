@@ -1400,29 +1400,55 @@ var JpxImage = (function JpxImageClosure() {
       }
       var tile0 = transformedTiles[0];
       var isSigned = components[0].isSigned;
-      // Sized from the component's own declared precision (its SIZ marker
-      // byte - see parseSiz above), not hardcoded to 16 bits: a component
-      // can legitimately declare up to 24+ bits of precision (seen in
-      // practice on a GRIB2 Template 5.40 field whose own decimal/binary
-      // scale factors need that much raw integer range - e.g. 0-360
-      // degrees at 4 decimal places needs ~16.7 million distinct values,
-      // about 24 bits), and the clamp a few dozen lines below
-      // (precisionMax = Math.pow(2, components[c].precision) - 1) already
-      // computes a value up to that full range. Writing a value above
-      // 65535 into a 16-bit typed array element doesn't throw or clamp -
-      // JS typed arrays silently wrap it modulo 2^16 (ToUint16/ToInt16) -
-      // so every sample whose true value exceeded 65535 came out as that
-      // value's low 16 bits instead, silently corrupting the entire
-      // decoded field. 16/8-bit components (the overwhelmingly common
-      // case - most JPEG2000-encoded imagery and most other GRIB2 fields'
-      // own scale factors) still get the smaller, faster array exactly as
-      // before; only a genuinely-high-precision component is widened.
+      // Sized from the components' own declared precision (each one's
+      // SIZ marker byte - see parseSiz above), not hardcoded to 16 bits:
+      // a component can legitimately declare up to 24+ bits of precision
+      // (seen in practice on a GRIB2 Template 5.40 field whose own
+      // decimal/binary scale factors need that much raw integer range -
+      // e.g. 0-360 degrees at 4 decimal places needs ~16.7 million
+      // distinct values, about 24 bits), and the clamp a few dozen lines
+      // below (precisionMax = Math.pow(2, components[c].precision) - 1)
+      // already computes a value up to that full range. Writing a value
+      // above 65535 into a 16-bit typed array element doesn't throw or
+      // clamp - JS typed arrays silently wrap it modulo 2^16
+      // (ToUint16/ToInt16) - so every sample whose true value exceeded
+      // 65535 came out as that value's low 16 bits instead, silently
+      // corrupting the entire decoded field. 16/8-bit components (the
+      // overwhelmingly common case - most JPEG2000-encoded imagery and
+      // most other GRIB2 fields' own scale factors) still get the
+      // smaller, faster array exactly as before; only a genuinely-high-
+      // precision component is widened.
+      //
+      // Checked across every component's own precision, not just
+      // component 0's: for the single-component case (every GRIB2
+      // JPEG2000 field this project has ever seen - one band of data,
+      // never a multi-band color image) the two are identical, since
+      // there's only one component to check either way; this only
+      // matters for a genuinely multi-component image, where components
+      // could in principle declare different precisions.
+      //
+      // multipleComponentTransform further guards this: when a
+      // reversible/irreversible component transform (RGB<->YCbCr-style)
+      // is in effect, the transform's own intermediate math doesn't
+      // preserve each component's declared precision in a way this
+      // widening can safely assume, so a transformed multi-component
+      // image is deliberately left at the original, narrower buffer
+      // rather than risk mis-sizing it. Never triggers for a single-
+      // component image (nothing to transform between), so it never
+      // affects the GRIB2 case this fix exists for.
+      var maxPrecision = 0;
+      for (var precisionIndex = 0; precisionIndex < componentsCount; precisionIndex++) {
+        if (components[precisionIndex].precision > maxPrecision) {
+          maxPrecision = components[precisionIndex].precision;
+        }
+      }
+      var needsWideOutput = !tile.codingStyleDefaultParameters.multipleComponentTransform && maxPrecision > 16;
       if (isSigned) {
-        var out = components[0].precision > 16 ?
+        var out = needsWideOutput ?
           new Int32Array(tile0.items.length * componentsCount) :
           new Int16Array(tile0.items.length * componentsCount);
       } else {
-        var out = components[0].precision > 16 ?
+        var out = needsWideOutput ?
           new Uint32Array(tile0.items.length * componentsCount) :
           new Uint16Array(tile0.items.length * componentsCount);
       }
