@@ -721,14 +721,35 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // That resolution is tied directly to the frame's current display
     // size (not a fixed constant) so the supersample ratio stays the
     // same regardless of how big the page's layout happens to make the
-    // frame. This was briefly a user-facing toggle (1x, the fastest
-    // option, vs. 2x supersampled for smoother edges); measuring both
-    // across every bundled domain showed the gap between them was small
-    // (resolution isn't the dominant cost here - the per-source-point
-    // visit loop in renderGridToGlobeCanvas, capped by its own fixed
-    // budget regardless of resolution, is), so 2x is worth keeping
-    // always rather than asking anyone to choose.
-    var GLOBE_SUPERSAMPLE = 2;
+    // frame.
+    //
+    // Kept at 1 (no supersampling) rather than >1: a backing store
+    // bigger than the CSS display size means the browser has to
+    // minify (downscale) it to paint it, and per the CSS spec's own
+    // history, image-rendering: pixelated (see #globe in index.html)
+    // is only guaranteed to force nearest-neighbor on magnification -
+    // the spec's earlier requirement that it do the same on
+    // minification was dropped, so browsers remain free to fall back
+    // to their smooth default there. That's exactly the scaling
+    // direction a >1 supersample factor creates, and it was blending
+    // colorscale()'s already-correct per-pixel colors together on
+    // display even for an ordinary deterministic field, not just a
+    // visually noisier ensemble-derived one - a 2x-supersampled globe
+    // and a 1:1 one compute the exact same colors per data point
+    // (colorscale() never changes), they just differ in whether the
+    // browser gets a chance to soften the result afterwards. At 1x,
+    // backing-store size equals display size, so there's no
+    // minification step left for that fallback to apply to; the only
+    // scaling case possible then is magnifying for a high-DPI screen's
+    // extra device pixels, which pixelated does reliably cover. This
+    // was briefly a user-facing 1x/2x toggle, and measuring both across
+    // every bundled domain had already shown the gap between them was
+    // small (resolution isn't the dominant cost here - the per-source-
+    // point visit loop in renderGridToGlobeCanvas, capped by its own
+    // fixed budget regardless of resolution, is), so there's no
+    // meaningful performance cost to settling on the one that also
+    // renders correctly.
+    var GLOBE_SUPERSAMPLE = 1;
 
     function renderGlobe () {
         if (!currentGrid) return;
