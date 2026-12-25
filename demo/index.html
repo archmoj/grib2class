@@ -21,7 +21,7 @@
     body {
         font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
         max-width: 1920px;
-        margin: 2rem auto;
+        margin: 0.75rem auto;
         padding: 0 1rem;
         color: #222;
     }
@@ -35,6 +35,24 @@
     p {
         line-height: 1.5;
     }
+    /* The header text (title, blurb, controls, notes) sits above the
+       plots, so every rem it takes up pushes the actual graphs further
+       below the fold on a normal-height window. h1 and p both carry
+       sizable default top/bottom margins (browser UA stylesheet) that
+       made sense as free-standing prose but just add dead space when
+       several of them are stacked tightly above something people open
+       this page to see - tightened here instead of left at the default,
+       with the long CMC/NOAA source list (see the fresher-data-details
+       disclosure below) moved out of flow entirely rather than just
+       shrunk, since that paragraph alone was taller than everything
+       else in .intro-col combined. */
+    .intro-col h1 {
+        margin: 0 0 0.3rem;
+        font-size: 1.3rem;
+    }
+    .intro-col > p {
+        margin: 0 0 0.5rem;
+    }
     /* The <details> disclosure holding the demo's background notes - its
        own p's still pick up the h1,p max-width/line-height rules above
        (that selector matches by tag, not nesting depth), so only the
@@ -42,6 +60,22 @@
     .more-details {
         max-width: 40rem;
         margin-top: 0.5rem;
+    }
+    /* The "fresher data" source list (see the matching <details> markup
+       below) - same collapsed-by-default pattern as .more-details, and
+       deliberately a separate class from it rather than reusing
+       .more-details: that one sits below the plots and is fine taking
+       its own line there, this one sits in .intro-col above the plots,
+       where its job is specifically to get out of the way until opened,
+       so it also needs the tighter margin below. */
+    .fresher-data-details {
+        max-width: 40rem;
+        margin: 0 0 0.5rem;
+    }
+    .fresher-data-details summary {
+        cursor: pointer;
+        color: #666;
+        font-size: var(--font-size-meta);
     }
     .more-details summary {
         cursor: pointer;
@@ -625,27 +659,30 @@
             <span id="dropZone" class="drop-zone">or drag a <code>.grib2</code> file here</span>
         </div>
         <p class="upload-note">(decoded entirely in your browser - nothing leaves your computer)</p>
-        <p class="upload-note">
-            Want something fresher than the bundled samples? CMC's open-data site
-            publishes today's raw model output as plain <code>.grib2</code> files
-            (NOAA's NOMADS mirrors do too, but unfiltered files there tend to be
-            much larger), e.g.
-            <a href="https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/00/">model_hrdps/continental/2.5km/00</a>,
-            <a href="https://dd.weather.gc.ca/today/model_rdps/10km/00/">model_rdps/10km/00</a>,
-            <a href="https://dd.weather.gc.ca/today/model_gdps/15km/00/">model_gdps/15km/00</a>,
-            <a href="https://dd.weather.gc.ca/today/model_gdwps/25km/00/">model_gdwps/25km/00</a>,
-            <a href="https://dd.weather.gc.ca/today/model_cansips/100km/forecast/">model_cansips/100km/forecast</a>
-            (pick the current year/month - a coarser, 1&deg; global
-            ensemble-probability product), or the
-            Great Lakes wave directories under
-            <a href="https://dd.weather.gc.ca/today/model_rdwps/erie/1km/00/">model_rdwps/erie</a>,
-            <a href="https://dd.weather.gc.ca/today/model_rdwps/huron-michigan/1km/00/">huron-michigan</a>,
-            <a href="https://dd.weather.gc.ca/today/model_rdwps/ontario/1km/00/">ontario</a> and
-            <a href="https://dd.weather.gc.ca/today/model_rdwps/superior/1km/00/">superior</a>.
-            Download a file from any of these listings, then drag it onto the
-            drop zone above (or open it with "Choose file") to render it
-            straight away.
-        </p>
+        <details class="fresher-data-details">
+            <summary>Want fresher data than the bundled samples?</summary>
+            <p class="upload-note">
+                CMC's open-data site
+                publishes today's raw model output as plain <code>.grib2</code> files
+                (NOAA's NOMADS mirrors do too, but unfiltered files there tend to be
+                much larger), e.g.
+                <a href="https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/00/">model_hrdps/continental/2.5km/00</a>,
+                <a href="https://dd.weather.gc.ca/today/model_rdps/10km/00/">model_rdps/10km/00</a>,
+                <a href="https://dd.weather.gc.ca/today/model_gdps/15km/00/">model_gdps/15km/00</a>,
+                <a href="https://dd.weather.gc.ca/today/model_gdwps/25km/00/">model_gdwps/25km/00</a>,
+                <a href="https://dd.weather.gc.ca/today/model_cansips/100km/forecast/">model_cansips/100km/forecast</a>
+                (pick the current year/month - a coarser, 1&deg; global
+                ensemble-probability product), or the
+                Great Lakes wave directories under
+                <a href="https://dd.weather.gc.ca/today/model_rdwps/erie/1km/00/">model_rdwps/erie</a>,
+                <a href="https://dd.weather.gc.ca/today/model_rdwps/huron-michigan/1km/00/">huron-michigan</a>,
+                <a href="https://dd.weather.gc.ca/today/model_rdwps/ontario/1km/00/">ontario</a> and
+                <a href="https://dd.weather.gc.ca/today/model_rdwps/superior/1km/00/">superior</a>.
+                Download a file from any of these listings, then drag it onto the
+                drop zone above (or open it with "Choose file") to render it
+                straight away.
+            </p>
+        </details>
     </div>
     <div class="info-col">
         <h2>Decoded info</h2>
