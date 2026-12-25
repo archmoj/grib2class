@@ -49,15 +49,66 @@
        rather than a third global control alongside Sample/Choose file. */
     .local-controls {
         display: flex;
-        gap: 0.5rem;
+        gap: 0.4rem;
         align-items: center;
         flex-wrap: wrap;
         font-size: var(--font-size-meta);
         color: #444;
-        margin: 0 0 0.35rem;
+        margin: 0 0 0.3rem;
     }
     .local-controls input[type="number"] {
-        width: 5.5rem;
+        width: 4.2rem;
+    }
+    /* The local view is no longer its own flex column (it used to sit
+       beside Flat/Globe at the same full square size) - it's now a
+       picture-in-picture inset drawn on top of the globe, in the square
+       corners that the inscribed circle never reaches. width: 50% makes
+       it exactly half the globe's own frame size ("half scale"); left:
+       50% + translateX(-50%) centers it horizontally on the globe
+       frame's own center line regardless of that frame's actual pixel
+       width, rather than hard-coding a pixel offset that would only be
+       right at one window size. top: 0 plus that horizontal centering
+       puts it right at the top of the frame, straddling the globe's own
+       north-polar area - the circle does reach the top-center point, so
+       this isn't perfectly empty space either, but it's the smallest
+       overlap available while still keeping the inset's own center
+       aligned with the globe's, which is what was actually asked for
+       over a literal top-right corner placement (the latter would read
+       as visually unrelated to the globe beneath it). The semi-opaque
+       card background, border and shadow below are what make it read as
+       a distinct inset layered on top, rather than looking like a torn
+       corner of the globe's own square frame. */
+    .local-overlay {
+        position: absolute;
+        top: 0;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 50%;
+        z-index: 2;
+        background: rgba(255, 255, 255, 0.92);
+        border: 1px solid #ccc;
+        border-radius: 0 0 0.4rem 0.4rem;
+        padding: 0.4rem 0.4rem 0.35rem;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+    .local-overlay h3 {
+        margin: 0 0 0.3rem;
+        font-size: var(--font-size-meta);
+        font-weight: 600;
+        color: #444;
+        text-align: center;
+    }
+    /* Mirrors .plot-frame (square, clipped, bordered) but doesn't need
+       .plot-frame's own position:relative/flex-centering - those exist
+       there only to host the colorbar overlay and to center a
+       smaller-than-frame #plot, neither of which applies to #local
+       (which always fills this box exactly, like #globe fills
+       .plot-frame). */
+    .local-frame {
+        width: 100%;
+        aspect-ratio: 1;
+        overflow: hidden;
+        border: 1px solid #ccc;
     }
     /* The intro (title, blurb, sample/upload controls, data-source
        notes) reads best at a prose line length, same as before, but it
@@ -488,21 +539,27 @@
     </div>
     <div class="plot-col">
         <h2>Globe (orthographic)</h2>
-        <div class="plot-frame"><canvas id="globe"></canvas></div>
-    </div>
-    <div class="plot-col">
-        <h2>Local (zoomed)</h2>
-        <!-- Defaults to Toronto - an arbitrary but fixed choice, same
-             reasoning as GDPS being the page's own default sample: picking
-             something rather than leaving the fields blank/zeroed means
-             there's always an immediately-useful render on first load,
-             without implying this location is special to the data itself. -->
-        <div class="local-controls">
-            <label>Lat <input type="number" id="localLat" value="43.6532" step="0.0001"></label>
-            <label>Lon <input type="number" id="localLon" value="-79.3832" step="0.0001"></label>
-            <label>&plusmn; <input type="number" id="localRadiusKm" value="50" min="1" step="1"> km</label>
+        <div class="plot-frame">
+            <canvas id="globe"></canvas>
+            <!-- Local (zoomed) is now a picture-in-picture inset on top
+                 of the globe rather than its own flex column - see
+                 .local-overlay's own comment for why it's sized/placed
+                 the way it is. Defaults to Toronto - an arbitrary but
+                 fixed choice, same reasoning as GDPS being the page's
+                 own default sample: picking something rather than
+                 leaving the fields blank/zeroed means there's always an
+                 immediately-useful render on first load, without
+                 implying this location is special to the data itself. -->
+            <div class="local-overlay">
+                <h3>Local (zoomed)</h3>
+                <div class="local-controls">
+                    <label>Lat <input type="number" id="localLat" value="43.6532" step="0.0001"></label>
+                    <label>Lon <input type="number" id="localLon" value="-79.3832" step="0.0001"></label>
+                    <label>&plusmn; <input type="number" id="localRadiusKm" value="50" min="1" step="1"> km</label>
+                </div>
+                <div class="local-frame"><canvas id="local"></canvas></div>
+            </div>
         </div>
-        <div class="plot-frame"><canvas id="local"></canvas></div>
     </div>
 </div>
 <div id="hoverTooltip" class="hover-tooltip" hidden></div>
@@ -513,19 +570,21 @@
     min/max (not a shared physical scale across files, and not
     re-stretched for the local view either - see below); a mid-gray
     pixel in the flat view is a missing value (the globe and local views
-    just leave those untouched). All three views sit in an equal-sized
-    square - the flat view always shows a domain's full extent, scaled
-    down to fit the square (never stretched up past its real
-    resolution). The globe view is centered on each domain's own
+    just leave those untouched). The flat and globe views sit in an
+    equal-sized square - the flat view always shows a domain's full
+    extent, scaled down to fit the square (never stretched up past its
+    real resolution). The globe view is centered on each domain's own
     middle point and only plots the side of the sphere facing the
     viewer, with a 30-degree latitude/longitude grid for reference - a
     regional domain (RAP, HRRR, a Lake) fills in a small patch of it, a
     global domain (GFS, GDPS, GEFS, ...) fills most of the visible
     hemisphere. The globe renders at 2x the resolution it's displayed
     at and lets the browser downscale it, smoothing the hard pixel edges
-    from its data points. The local view is a fixed, north-up map
-    centered on whatever latitude/longitude and +/-radius its own inputs
-    above it are set to (defaulting to Toronto, +/-50km) - at this scale
+    from its data points. The local view is a small inset drawn on top
+    of the globe, at half its size and centered on the globe's own
+    midline, rather than a crop of the globe beneath it - a fixed,
+    north-up map of whatever latitude/longitude and +/-radius its own
+    inputs are set to (defaulting to Toronto, +/-50km). At this scale
     the globe's curvature doesn't matter, so it's drawn as an ordinary
     flat local map rather than a tiny patch of sphere, which also keeps
     it genuinely north-up even for a domain whose native grid isn't
