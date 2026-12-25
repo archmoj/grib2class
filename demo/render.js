@@ -1068,23 +1068,20 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 //               the same physical value it does on the shared colorbar,
 //               the flat view and the globe - just zoomed into a third
 //               of that scale rather than all of it.
-// Returns the {ratioMin, ratioMax} actually used (so the caller can draw
-// a matching colorbar slice and label it in physical units - see
-// renderColorbarSlice), or null if nothing in the window had any data
-// to draw at all.
+// Returns the {ratioMin, ratioMax} actually used (so the caller can
+// label its colorbar key in physical units - see updateLocalColorbar),
+// or null if nothing in the window had any data to draw at all.
 //
-// Unlike the globe's splat/quad-fill pipeline (built to cope with
-// multi-million-point domains under a fixed render budget), this view
-// only ever has to draw the handful to few hundred native points that
-// fall within the window - HRDPS at ~2.5km spacing over a 100km-wide
-// box is on the order of 40x40 - so there's no stride/supersampling
-// machinery here at all: every point in range is drawn, as a single
-// plain filled rectangle sized to its own local grid spacing, directly
-// via the ordinary Canvas 2D API (no manual ImageData writes) - ctx
-// fully composites each opaque fillRect for us, so blendOverColor is
-// still used (for the same cross-browser-consistency reason given on
-// its own comment) but there's no need for plotBlock's manual
-// overlapping-write handling, since these rects don't overlap.
+// Draws in 2 passes onto one shared pixel buffer: a flat, single-color
+// block per native point (same idea as the globe's own splat pass),
+// then a Gouraud-shaded quad-fill pass on top wherever a full native
+// cell is available - exactly renderGridToGlobeCanvas's own 2-pass
+// technique (see its own comment for the full rationale, and this
+// function's body for why there's no stride/supersampling/visit-budget
+// machinery needed here the way the globe's own passes have: this view
+// only ever has a handful to a few hundred native points in range in
+// the first place - HRDPS at ~2.5km spacing over a 100km-wide box is on
+// the order of 40x40).
 function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, radiusKm, mode, windowRatioRange) {
     var size = canvas.width; // caller sets a fixed square size, same convention as the globe
     var cx = size / 2;
@@ -1101,7 +1098,6 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     var kmPerDegLon = KM_PER_DEG_LAT * Math.max(0.01, cosLat);
 
     var ctx = canvas.getContext("2d");
-    ctx.clearRect(0, 0, size, size);
 
     // Local tangent-plane offset (kilometers east/north of the center)
     // for an arbitrary lon/lat - shared by both the forward direction
@@ -1251,6 +1247,57 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     }
     var ratioSpan = ratioMax - ratioMin;
 
+    // Converts one grid point's ratio (or undefined, for missing data)
+    // to an opaque {r,g,b} 0..255 color already blended against white -
+    // shared by both passes below so a given point always comes out the
+    // exact same color no matter which pass ends up drawing (or
+    // overdrawing) it. Same mid-gray-at-roughly-half-alpha treatment as
+    // renderGridToCanvas's own NaN case (see its comment), and the same
+    // [ratioMin, ratioMax] clamped remap documented on this function's
+    // own header comment for a real value.
+    function colorFor (z) {
+        var c;
+        if (z === undefined) {
+            c = { r: 127 / 255, g: 127 / 255, b: 127 / 255, a: 127 / 255 };
+        } else {
+            var remapped = ratioSpan > 0 ? (z - ratioMin) / ratioSpan : 0.5;
+            if (remapped < 0) remapped = 0; else if (remapped > 1) remapped = 1;
+            c = colorscale(remapped);
+        }
+        return blendOverColor(c);
+    }
+
+    // Drawn into a raw pixel buffer (like renderGridToGlobeCanvas's own
+    // img), not via ctx.fillRect calls as this function used to - the
+    // quad-fill pass below needs fillTriangle()'s direct per-pixel
+    // writes to Gouraud-shade a triangle, and both passes have to share
+    // one buffer so the second can paint over the first. An untouched
+    // pixel stays alpha 0 (createImageData's own default), same as the
+    // plain ctx.clearRect() this replaces, so the canvas's own CSS white
+    // background still shows through anywhere neither pass draws.
+    var img = ctx.createImageData(size, size);
+
+    function plotLocalBlock (sx, sy, half, color) {
+        var x0 = Math.max(0, Math.round(sx - half));
+        var x1 = Math.min(size - 1, Math.round(sx + half));
+        var y0 = Math.max(0, Math.round(sy - half));
+        var y1 = Math.min(size - 1, Math.round(sy + half));
+        for (var y = y0; y <= y1; y++) {
+            for (var x = x0; x <= x1; x++) {
+                var q = 4 * (y * size + x);
+                img.data[q + 0] = color.r;
+                img.data[q + 1] = color.g;
+                img.data[q + 2] = color.b;
+                img.data[q + 3] = 255;
+            }
+        }
+    }
+
+    // First pass: exactly the flat, single-color-per-point blocks this
+    // function always drew - guarantees full, gap-free coverage
+    // everywhere, including missing-data points and the window's own
+    // edge, before the smoothing pass below improves on it wherever it
+    // can.
     for (var iy = iyMin; iy <= iyMax; iy++) {
         for (var ix = ixMin; ix <= ixMax; ix++) {
             var lonLat = grid.getLonLat(ix, iy);
@@ -1264,29 +1311,66 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
             // wasted work either way.
             if (sx + halfPx < 0 || sx - halfPx > size || sy + halfPx < 0 || sy - halfPx > size) continue;
 
-            var z = ratios[iy * nx + ix];
-            // Same mid-gray-at-roughly-half-alpha treatment as
-            // renderGridToCanvas's own NaN case (see its comment) -
-            // blended the same way, so a missing value reads identically
-            // across all three views. A real value is remapped from
-            // [ratioMin, ratioMax] onto the full [0, 1] color range first
-            // (clamped - a "windowed" cell outside its own third still
-            // gets drawn, just pinned to that end's color, rather than
-            // disappearing) before going through colorscale(), which is
-            // the whole difference between this view's two panels.
-            var c;
-            if (z === undefined) {
-                c = { r: 127 / 255, g: 127 / 255, b: 127 / 255, a: 127 / 255 };
-            } else {
-                var remapped = ratioSpan > 0 ? (z - ratioMin) / ratioSpan : 0.5;
-                if (remapped < 0) remapped = 0; else if (remapped > 1) remapped = 1;
-                c = colorscale(remapped);
-            }
-            var blended = blendOverColor(c);
-            ctx.fillStyle = "rgb(" + Math.round(blended.r) + "," + Math.round(blended.g) + "," + Math.round(blended.b) + ")";
-            ctx.fillRect(sx - halfPx, sy - halfPx, halfPx * 2, halfPx * 2);
+            plotLocalBlock(sx, sy, halfPx, colorFor(ratios[iy * nx + ix]));
         }
     }
+
+    // Second pass, painted directly on top of the first: smoothly
+    // Gouraud-shades the interior of every COMPLETE native cell (4
+    // neighboring grid points, none of them missing data) as 2
+    // triangles sharing the cell's own diagonal - exactly the technique
+    // renderGridToGlobeCanvas's own quad-fill pass uses to stop a
+    // coarse-but-smooth domain like CanSIPS reading as a mosaic of flat
+    // tiles (see that function's own comment for the full rationale).
+    // Each corner gets its own point's color, interpolated continuously
+    // across the triangle by fillTriangle(), which replaces the first
+    // pass's flat blocks with a continuously-shaded surface wherever a
+    // full cell is available. Left to the first pass, deliberately not
+    // overdrawn here: the window's last row/column (no "next" corner to
+    // complete a cell with) and any cell touching a missing-data point -
+    // the first pass already guarantees those stay covered, just not
+    // smoothed.
+    //
+    // Unlike the globe, this runs unconditionally, at a flat stride of
+    // 1, over every point in the window - there's no 100000-point gate
+    // or visit-budget stride here because there's nothing to budget for:
+    // this view only ever has a handful to a few hundred native points
+    // in range in the first place (see this function's own header
+    // comment), nowhere near where quad-filling becomes expensive.
+    for (var qy = iyMin; qy < iyMax; qy++) {
+        for (var qx = ixMin; qx < ixMax; qx++) {
+            var z00 = ratios[qy * nx + qx];
+            var z10 = ratios[qy * nx + (qx + 1)];
+            var z11 = ratios[(qy + 1) * nx + (qx + 1)];
+            var z01 = ratios[(qy + 1) * nx + qx];
+            if (z00 === undefined || z10 === undefined || z11 === undefined || z01 === undefined) continue;
+
+            var ll00 = grid.getLonLat(qx, qy);
+            var ll10 = grid.getLonLat(qx + 1, qy);
+            var ll11 = grid.getLonLat(qx + 1, qy + 1);
+            var ll01 = grid.getLonLat(qx, qy + 1);
+
+            var o00 = localOffsetKm(ll00[0], ll00[1]);
+            var o10 = localOffsetKm(ll10[0], ll10[1]);
+            var o11 = localOffsetKm(ll11[0], ll11[1]);
+            var o01 = localOffsetKm(ll01[0], ll01[1]);
+
+            var p00 = [cx + o00.east * scale, cy - o00.north * scale];
+            var p10 = [cx + o10.east * scale, cy - o10.north * scale];
+            var p11 = [cx + o11.east * scale, cy - o11.north * scale];
+            var p01 = [cx + o01.east * scale, cy - o01.north * scale];
+
+            var c00 = colorFor(z00);
+            var c10 = colorFor(z10);
+            var c11 = colorFor(z11);
+            var c01 = colorFor(z01);
+
+            fillTriangle(img.data, size, p00, c00, p10, c10, p11, c11);
+            fillTriangle(img.data, size, p00, c00, p11, c11, p01, c01);
+        }
+    }
+
+    ctx.putImageData(img, 0, 0);
 
     return { ratioMin: ratioMin, ratioMax: ratioMax };
 }
