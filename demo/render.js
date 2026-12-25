@@ -731,32 +731,46 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
     // already guarantees full, gap-free coverage everywhere, including
     // those cases, so skipping an incomplete cell here only means
     // missing a chance to smooth an edge cell, never leaving a hole.
-    for (var qy = 0; qy + stride < ny; qy += stride) {
-        for (var qx = 0; qx + stride < nx; qx += stride) {
-            var z00 = ratios[qy * nx + qx];
-            var z10 = ratios[qy * nx + (qx + stride)];
-            var z11 = ratios[(qy + stride) * nx + (qx + stride)];
-            var z01 = ratios[(qy + stride) * nx + qx];
-            if (z00 === undefined || z10 === undefined || z11 === undefined || z01 === undefined) continue;
+    //
+    // Only worth doing at all on a coarse domain. The mosaic texture
+    // this fixes only becomes visible once a native cell's splatted
+    // block is large on screen - a dense grid's blocks are already
+    // sub-pixel-ish at any reasonable canvas size (confirmed visually:
+    // RAP's splat-only and quad-shaded renders are indistinguishable
+    // at 1000x1000), so for a dense grid this pass pays real per-pixel
+    // rasterization cost (measured ~4-5x slower than splat-only) for a
+    // difference nobody can see. Reuses the same 100000-point line that
+    // used to pick the (now-removed) 4x antialias supersample bucket -
+    // that was the same "few large native cells" condition this is.
+    var nPoints = nx * ny;
+    if (nPoints <= 100000) {
+        for (var qy = 0; qy + stride < ny; qy += stride) {
+            for (var qx = 0; qx + stride < nx; qx += stride) {
+                var z00 = ratios[qy * nx + qx];
+                var z10 = ratios[qy * nx + (qx + stride)];
+                var z11 = ratios[(qy + stride) * nx + (qx + stride)];
+                var z01 = ratios[(qy + stride) * nx + qx];
+                if (z00 === undefined || z10 === undefined || z11 === undefined || z01 === undefined) continue;
 
-            var ll00 = grid.getLonLat(qx, qy);
-            var ll10 = grid.getLonLat(qx + stride, qy);
-            var ll11 = grid.getLonLat(qx + stride, qy + stride);
-            var ll01 = grid.getLonLat(qx, qy + stride);
+                var ll00 = grid.getLonLat(qx, qy);
+                var ll10 = grid.getLonLat(qx + stride, qy);
+                var ll11 = grid.getLonLat(qx + stride, qy + stride);
+                var ll01 = grid.getLonLat(qx, qy + stride);
 
-            var p00 = projectToScreen(ll00[0], ll00[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
-            var p10 = projectToScreen(ll10[0], ll10[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
-            var p11 = projectToScreen(ll11[0], ll11[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
-            var p01 = projectToScreen(ll01[0], ll01[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
-            if (p00 === null || p10 === null || p11 === null || p01 === null) continue; // a corner is on the back of the globe
+                var p00 = projectToScreen(ll00[0], ll00[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+                var p10 = projectToScreen(ll10[0], ll10[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+                var p11 = projectToScreen(ll11[0], ll11[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+                var p01 = projectToScreen(ll01[0], ll01[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+                if (p00 === null || p10 === null || p11 === null || p01 === null) continue; // a corner is on the back of the globe
 
-            var cc00 = blendOverColor(colorscale(z00));
-            var cc10 = blendOverColor(colorscale(z10));
-            var cc11 = blendOverColor(colorscale(z11));
-            var cc01 = blendOverColor(colorscale(z01));
+                var cc00 = blendOverColor(colorscale(z00));
+                var cc10 = blendOverColor(colorscale(z10));
+                var cc11 = blendOverColor(colorscale(z11));
+                var cc01 = blendOverColor(colorscale(z01));
 
-            fillTriangle(img.data, renderSize, p00, cc00, p10, cc10, p11, cc11);
-            fillTriangle(img.data, renderSize, p00, cc00, p11, cc11, p01, cc01);
+                fillTriangle(img.data, renderSize, p00, cc00, p10, cc10, p11, cc11);
+                fillTriangle(img.data, renderSize, p00, cc00, p11, cc11, p01, cc01);
+            }
         }
     }
 
