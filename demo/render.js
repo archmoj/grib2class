@@ -772,6 +772,62 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
                 fillTriangle(img.data, renderSize, p00, cc00, p11, cc11, p01, cc01);
             }
         }
+
+        // The loop above never pairs qx = nx - 1 with qx = 0 - it only
+        // ever advances qx by stride, so it treats the grid's last
+        // column like any other domain edge with no "next" corner to
+        // complete a cell with. That's correct for a regional grid
+        // (RAP, HRDPS - Lo1/Lo2 don't come anywhere near spanning a
+        // full circle), but wrong for a grid whose Lo1/Lo2 already
+        // tile the whole 360 degrees (CanSIPS: Lo1=0.5, Lo2=359.5,
+        // 1-degree spacing - one more 1-degree step from Lo2 lands
+        // exactly back on Lo1). There, column nx-1 and column 0 are
+        // genuinely adjacent on the real sphere, one native cell apart
+        // like every other pair - leaving that seam unstitched fell
+        // through to the splat loop's fixed-pixel-size blocks, whose
+        // spacing doesn't adapt to the sphere's own foreshortening, so
+        // wherever the projection spreads rows further apart than a
+        // block's reach (most visibly near the equator - rows compress
+        // back together near the poles) gaps show through as a visible
+        // dashed line running pole-to-pole right along the seam.
+        // Stitching one extra ring of cells across it closes that gap
+        // the same way the main loop closes every other cell. Only
+        // valid at stride 1 (pairing native columns nx-1 and 0
+        // directly) - guaranteed true here, since this whole function
+        // only reaches this point under the nPoints<=100000 gate
+        // above, comfortably under targetVisitBudget, so stride is
+        // always 1.
+        var lonSpacing = (grid.Lo2 - grid.Lo1) / (nx - 1);
+        var isGlobalLonWrap = grid.TypeOfProjection === 0 && stride === 1 &&
+            Math.abs((grid.Lo2 - grid.Lo1) + lonSpacing - 360) < 1e-3;
+        if (isGlobalLonWrap) {
+            for (var wy = 0; wy + 1 < ny; wy++) {
+                var w00 = ratios[wy * nx + (nx - 1)];
+                var w10 = ratios[wy * nx + 0];
+                var w11 = ratios[(wy + 1) * nx + 0];
+                var w01 = ratios[(wy + 1) * nx + (nx - 1)];
+                if (w00 === undefined || w10 === undefined || w11 === undefined || w01 === undefined) continue;
+
+                var wll00 = grid.getLonLat(nx - 1, wy);
+                var wll10 = grid.getLonLat(0, wy);
+                var wll11 = grid.getLonLat(0, wy + 1);
+                var wll01 = grid.getLonLat(nx - 1, wy + 1);
+
+                var wp00 = projectToScreen(wll00[0], wll00[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+                var wp10 = projectToScreen(wll10[0], wll10[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+                var wp11 = projectToScreen(wll11[0], wll11[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+                var wp01 = projectToScreen(wll01[0], wll01[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+                if (wp00 === null || wp10 === null || wp11 === null || wp01 === null) continue;
+
+                var wc00 = blendOverColor(colorscale(w00));
+                var wc10 = blendOverColor(colorscale(w10));
+                var wc11 = blendOverColor(colorscale(w11));
+                var wc01 = blendOverColor(colorscale(w01));
+
+                fillTriangle(img.data, renderSize, wp00, wc00, wp10, wc10, wp11, wc11);
+                fillTriangle(img.data, renderSize, wp00, wc00, wp11, wc11, wp01, wc01);
+            }
+        }
     }
 
     ctx.putImageData(img, 0, 0);
