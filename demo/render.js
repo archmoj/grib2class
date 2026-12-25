@@ -1998,23 +1998,49 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
         ctx.stroke();
     }
 
+    // The same variable-name/level line hoverLines puts above a point's
+    // own value, followed by the single physical value this ratio
+    // converts to (currentDisplayRange, same conversion
+    // updateLocalColorbar already does for the local view's own two
+    // colorbars) - no lon/lat line here, since a ratio on the colorbar
+    // isn't tied to any one location the way a hovered point on #plot
+    // or the globe is.
+    function colorbarHoverBlocks (ratio) {
+        var blocks = [];
+        var variable = describeVariable(currentGrid);
+        var level = describeLevel(currentGrid);
+        if (variable) blocks.push({ type: "text", text: variable + (level ? " @ " + level : "") });
+        var value = currentDisplayRange.min + ratio * (currentDisplayRange.max - currentDisplayRange.min);
+        blocks.push({ type: "text", text: formatHoverValue(value, describeUnit(currentGrid)) });
+        return blocks;
+    }
+
     // Hovering the main colorbar traces the exact value under the cursor
-    // back onto the flat view, via drawFlatContour above - ratio is just
+    // back onto the flat view, via drawFlatContour above, and shows that
+    // same value as a regular hover tooltip (showHoverTooltip, shared
+    // with #plot's and the globe's own hover handling) - ratio is just
     // the fraction of the way across the bar's own width, since
     // renderColorbar draws colorscale()'s full 0..1 gradient edge to
-    // edge with no margin. Doesn't attempt the same on the globe: the
-    // globe's splatted points don't form a complete grid of screen
-    // positions the way #plot's one-pixel-per-point raster does, so
-    // there's no clean cell to run marching squares over there.
+    // edge with no margin. Doesn't attempt the contour line on the
+    // globe: the globe's splatted points don't form a complete grid of
+    // screen positions the way #plot's one-pixel-per-point raster does,
+    // so there's no clean cell to run marching squares over there.
     colorbarCanvas.addEventListener("pointermove", function (e) {
         var rect = colorbarCanvas.getBoundingClientRect();
         var ratio = (e.clientX - rect.left) / rect.width;
         currentContourRatio = Math.max(0, Math.min(1, ratio));
         drawFlatContour(currentContourRatio);
+
+        if (currentGrid && currentDisplayRange) {
+            showHoverTooltip(e.clientX, e.clientY, colorbarHoverBlocks(currentContourRatio));
+        } else {
+            hideHoverTooltip();
+        }
     });
     colorbarCanvas.addEventListener("pointerleave", function () {
         currentContourRatio = null;
         drawFlatContour(null);
+        hideHoverTooltip();
     });
 
     // The globe is a continuous projection rather than a 1:1 pixel grid,
