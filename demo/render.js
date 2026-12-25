@@ -203,11 +203,28 @@ function computeDisplayRange (grid) {
 // end (ratio 1) at the right - straight from that function, so the key
 // can never drift out of sync with what renderGridToCanvas/
 // renderGridToGlobeCanvas actually draw. Grid-independent (colorscale
-// takes only a 0..1 ratio), so this only needs to run once, not on
-// every decode - canvas.width stays modest (one column of pixels per
-// ratio step is already smoother than the eye can tell apart) and is
+// takes only a 0..1 ratio), so this only needs to run once per canvas,
+// not on every decode - canvas.width stays modest (one column of pixels
+// per ratio step is already smoother than the eye can tell apart) and is
 // upscaled to the full column width by CSS/the browser's own smooth
 // (non-pixelated) image scaling.
+//
+// Always the FULL 0..1 gradient, never a narrower slice of it - this is
+// also what the local view's two panels use for their own colorbar keys
+// (see updateLocalColorbar), even though each of them maps a different,
+// often narrower, physical range onto it: renderGridToLocalCanvas
+// remaps each panel's own [ratioMin, ratioMax] window onto the FULL
+// [0, 1] color range before calling colorscale() (see its own header
+// comment), so whatever's actually painted on screen already spans the
+// complete black-blue-white-red-black gradient drawn here - only the
+// physical values AT the gradient's two ends differ panel to panel,
+// which is exactly what updateLocalColorbar's own min/mid/max labels
+// capture. Drawing a narrower slice of the gradient here instead (an
+// earlier version of this function did, via a since-removed
+// renderColorbarSlice) would show a key whose colors don't match the
+// panel at all - a window with a narrow ratio range would get a key
+// that's mostly one washed-out shade instead of the full vivid range
+// actually visible in that panel.
 function renderColorbar (canvas) {
     var w = 256;
     var h = 1;
@@ -1274,35 +1291,6 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     return { ratioMin: ratioMin, ratioMax: ratioMax };
 }
 
-// Draws a slice [ratioMin, ratioMax] of colorscale()'s own gradient -
-// not necessarily the full 0..1 range - across the canvas, the same way
-// renderColorbar draws the full thing. Used for the two local-view
-// panels' own small colorbar keys: each panel remaps its own
-// [ratioMin, ratioMax] onto the full visible color range (see
-// renderGridToLocalCanvas), so the key drawn for it must show that same
-// slice of the gradient, not the whole scale, or its colors wouldn't
-// match what the panel actually displays.
-function renderColorbarSlice (canvas, ratioMin, ratioMax) {
-    var w = 256;
-    var h = 1;
-    canvas.width = w;
-    canvas.height = h;
-    var ctx = canvas.getContext("2d");
-    var img = ctx.createImageData(w, h);
-    var span = ratioMax - ratioMin;
-    for (var x = 0; x < w; x++) {
-        var ratio = span > 0 ? ratioMin + (x / (w - 1)) * span : 0.5;
-        var c = colorscale(ratio);
-        var blended = blendOverColor(c);
-        var q = 4 * x;
-        img.data[q + 0] = blended.r;
-        img.data[q + 1] = blended.g;
-        img.data[q + 2] = blended.b;
-        img.data[q + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-}
-
 // Everything below is page wiring, not decoder logic: load bytes (either
 // a bundled sample under samples/, fetched relative to this page, or a
 // user-picked file via <input type="file">), decode with grib2class the
@@ -1345,8 +1333,15 @@ function renderColorbarSlice (canvas, ratioMin, ratioMax) {
     // Grid-independent (colorscale() takes only a 0..1 ratio - see its
     // own comment), so this runs once here rather than on every decode;
     // decodeAndRender below only ever updates the three text labels
-    // beside it.
+    // beside it. The local view's own two colorbar keys are identically
+    // grid-independent and get the same one-time treatment (see
+    // updateLocalColorbar, which only ever touches their labels) -
+    // they're drawn here, not declared next to localFitCanvas etc. above,
+    // simply because this is where renderColorbar's own one-time-ness is
+    // already established and explained.
     renderColorbar(colorbarCanvas);
+    renderColorbar(localFitColorbar);
+    renderColorbar(localWindowColorbar);
 
     // demo/index.html loads grib2class.browser.min.js as a plain,
     // synchronous <script> right before this one (no defer/async), so by
@@ -1485,22 +1480,25 @@ function renderColorbarSlice (canvas, ratioMin, ratioMax) {
         return fallback;
     }
 
-    // Draws one panel's own small colorbar key and labels from the
+    // Updates one local panel's own colorbar labels from the
     // {ratioMin, ratioMax} renderGridToLocalCanvas actually used (null if
     // it drew nothing at all, e.g. the window missed the grid's coverage
-    // entirely) - converting ratio back to a physical value via
-    // currentDisplayRange's own min/max and delta, the same affine
-    // mapping computeRatios/computeDisplayRange already share for a
-    // single-member domain (an approximation for a genuine ensemble, the
-    // same one the page's main shared colorbar already makes - see
-    // computeDisplayRange's own comment).
-    function updateLocalColorbar (colorbarCanvas, minEl, midEl, maxEl, ratioRange, unit) {
+    // entirely). The key itself (colorbarCanvas's actual gradient
+    // pixels) was already drawn once, up above where renderColorbar is
+    // first called, and never needs redrawing - see that function's own
+    // comment for why it's always the same full gradient regardless of
+    // this panel's own range. Only the three labels change here,
+    // converting ratio back to a physical value via currentDisplayRange's
+    // own min/max and delta, the same affine mapping computeRatios/
+    // computeDisplayRange already share for a single-member domain (an
+    // approximation for a genuine ensemble, the same one the page's main
+    // shared colorbar already makes - see computeDisplayRange's own
+    // comment).
+    function updateLocalColorbar (minEl, midEl, maxEl, ratioRange, unit) {
         if (!ratioRange || !currentDisplayRange) {
-            renderColorbarSlice(colorbarCanvas, 0, 1);
             minEl.textContent = midEl.textContent = maxEl.textContent = "no data";
             return;
         }
-        renderColorbarSlice(colorbarCanvas, ratioRange.ratioMin, ratioRange.ratioMax);
         var delta = currentDisplayRange.max - currentDisplayRange.min;
         var physMin = currentDisplayRange.min + ratioRange.ratioMin * delta;
         var physMax = currentDisplayRange.min + ratioRange.ratioMax * delta;
@@ -1539,13 +1537,13 @@ function renderColorbarSlice (canvas, ratioMin, ratioMax) {
         localFitCanvas.width = fitSize;
         localFitCanvas.height = fitSize;
         var fitRange = renderGridToLocalCanvas(currentGrid, currentRatios, localFitCanvas, lat, lon, radiusKm, "fit");
-        updateLocalColorbar(localFitColorbar, localFitColorbarMin, localFitColorbarMid, localFitColorbarMax, fitRange, unit);
+        updateLocalColorbar(localFitColorbarMin, localFitColorbarMid, localFitColorbarMax, fitRange, unit);
 
         var windowRatioRange = pickWindowRatioRange(currentGrid, lat, lon, currentDisplayRange);
         localWindowCanvas.width = windowSize;
         localWindowCanvas.height = windowSize;
         var windowRange = renderGridToLocalCanvas(currentGrid, currentRatios, localWindowCanvas, lat, lon, radiusKm, "windowed", windowRatioRange);
-        updateLocalColorbar(localWindowColorbar, localWindowColorbarMin, localWindowColorbarMid, localWindowColorbarMax, windowRange, unit);
+        updateLocalColorbar(localWindowColorbarMin, localWindowColorbarMid, localWindowColorbarMax, windowRange, unit);
     }
 
     // Dragging the globe tilts it (pitch) and spins it around the N-S
