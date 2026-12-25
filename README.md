@@ -471,6 +471,11 @@ published to npm - without it, anyone decoding a real
 JPEG2000-packed GRIB2 file would have to go find and vendor a working
 decoder themselves, exactly as this package now does for you.
 
+As of this version, `vendor/jpeg2000/jpx.js` is built from
+[archmoj/pdf.js](https://github.com/archmoj/pdf.js)'s `jpx-medical`
+branch, which fixes >16-bit component truncation in the upstream
+decoder.
+
 ```js
 var grib2class = require("grib2class");
 var jpeg2000decoder = require("grib2class/jpeg2000decoder");
