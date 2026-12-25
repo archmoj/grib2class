@@ -836,8 +836,9 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         var row = flatRowIsFlipped(currentGrid) ? (currentGrid.Ny - 1 - destRow) : destRow;
         var lonLat = currentGrid.getLonLat(col, row);
         var values = sampleFlatValues(currentGrid, col, row);
+        var declinationDeg = isCircularDirectionVariable(currentGrid) ? flatScreenUpBearingDeg(currentGrid, col, row) : undefined;
 
-        showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, lonLat, values));
+        showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, lonLat, values, declinationDeg));
     });
     canvas.addEventListener("pointerleave", hideHoverTooltip);
 
@@ -888,7 +889,16 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
             return;
         }
 
-        showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, lonLat, values));
+        var declinationDeg;
+        if (isCircularDirectionVariable(currentGrid)) {
+            declinationDeg = globeTrueNorthScreenAngleDeg(
+                lonLat[0], lonLat[1], lon0, Math.sin(lat0), Math.cos(lat0),
+                Math.cos(roll), Math.sin(roll), Math.cos(pitch), Math.sin(pitch),
+                radius, cx, cy
+            );
+        }
+
+        showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, lonLat, values, declinationDeg));
     });
     globeCanvas.addEventListener("pointerleave", hideHoverTooltip);
 
@@ -1105,6 +1115,84 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         return values;
     }
 
+    // Great-circle initial bearing from (lon1,lat1) to (lon2,lat2), in
+    // degrees true (0 = north, clockwise) - the standard formula, used
+    // below to work out what a screen direction actually points at in
+    // real-world compass terms.
+    function greatCircleBearingDeg (lon1, lat1, lon2, lat2) {
+        var phi1 = lat1 * Math.PI / 180;
+        var phi2 = lat2 * Math.PI / 180;
+        var dLon = (lon2 - lon1) * Math.PI / 180;
+        var y = Math.sin(dLon) * Math.cos(phi2);
+        var x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLon);
+        return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    }
+
+    // Angle (degrees) of screen vector (dx, dy) - pixels, Y growing
+    // downward, same as clientX/clientY - using "0 = up (-Y), clockwise
+    // positive" convention, i.e. exactly what buildArrowSpan's rotate()
+    // transform expects for a glyph that points up at rotate(0deg).
+    function screenAngleDeg (dx, dy) {
+        return (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360;
+    }
+
+    // What true compass bearing "screen up" actually represents at this
+    // exact flat-view pixel (col, row) - needed because a projected
+    // grid's own row axis (the direction renderGridToCanvas/
+    // flatRowIsFlipped draws "up" in) isn't aligned with true north
+    // except by coincidence: a Rotated Lat/Lon grid like HRDPS's own
+    // (TypeOfProjection 1) can be tens of degrees off from true north
+    // away from its rotated "equator", and Polar Stereographic/Lambert
+    // Conformal/Mercator all have their own, differently-shaped
+    // distortion. Approximated as the real-world bearing of one native
+    // grid row step in the "up" direction (flatRowIsFlipped's own
+    // step), which is an excellent local tangent approximation given
+    // how fine actual grid spacing is - falls back to the backward
+    // difference at the one row where the forward step would run off
+    // the grid's own edge (still the same local "up" direction, just
+    // read from the other side of this same point).
+    function flatScreenUpBearingDeg (grid, col, row) {
+        var step = flatRowIsFlipped(grid) ? 1 : -1;
+        var row2 = row + step;
+        if (row2 < 0 || row2 >= grid.Ny) {
+            var rowPrev = row - step;
+            var pPrev = grid.getLonLat(col, rowPrev);
+            var pHere = grid.getLonLat(col, row);
+            return greatCircleBearingDeg(pPrev[0], pPrev[1], pHere[0], pHere[1]);
+        }
+        var p0 = grid.getLonLat(col, row);
+        var p1 = grid.getLonLat(col, row2);
+        return greatCircleBearingDeg(p0[0], p0[1], p1[0], p1[1]);
+    }
+
+    // What screen-space angle represents "pointing toward true north" at
+    // this exact hovered point on the globe, under whatever pitch/roll/
+    // yaw the view is currently at - projectToScreen already carries the
+    // full camera transform, so this just projects the hovered point and
+    // a point a hair further north, and reads the on-screen angle
+    // between them (same screenAngleDeg convention as the flat view's
+    // declination above). EPS_LAT is small enough to be a good local
+    // tangent approximation (only the local direction matters, not an
+    // exact great-circle) yet far enough from latDeg to avoid float
+    // noise. Falls back to stepping south (and flipping 180 degrees)
+    // if the northward step lands just past the visible limb - the
+    // hovered point itself is always visible here (the caller only
+    // reaches this after unprojectFromScreen already found it), so at
+    // least one of the two directions is too, except exactly at a pole.
+    function globeTrueNorthScreenAngleDeg (lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy) {
+        var EPS_LAT = 0.05;
+        var p0 = projectToScreen(lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+        if (!p0) return null;
+
+        var north = projectToScreen(lonDeg, Math.min(89.9, latDeg + EPS_LAT), lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+        if (north) return screenAngleDeg(north[0] - p0[0], north[1] - p0[1]);
+
+        var south = projectToScreen(lonDeg, Math.max(-89.9, latDeg - EPS_LAT), lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+        if (south) return (screenAngleDeg(south[0] - p0[0], south[1] - p0[1]) + 180) % 360;
+
+        return null; // shouldn't happen in practice - both neighbors hidden
+    }
+
     // value is already a plain number; 3 significant-ish decimal places
     // reads fine for both small percentages and large Pascal values
     // alike without this needing to know the variable's own typical
@@ -1122,11 +1210,20 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 
     // A direction value is "the direction FROM which it's blowing/
     // flowing" (GRIB2 convention) - the arrow should point where it's
-    // headed, i.e. the opposite way, so +180 (wrapped back into 0-360
-    // for a tidy transform: rotate() accepts any value, but keeping it
-    // in range matches what roundForDisplay's own values look like).
-    function directionArrowRotationDeg (value) {
-        return (value + 180) % 360;
+    // headed, i.e. the opposite way, so +180. declinationDeg (from
+    // flatScreenUpBearingDeg/globeTrueNorthScreenAngleDeg, passed down
+    // from hoverLines) is the true bearing "screen up" actually
+    // represents at this hovered point - without it (0 for a plain
+    // unrotated Lat/Lon grid dead center) the rotation below would
+    // silently assume screen-up is always true north, which isn't so
+    // for a Rotated Lat/Lon, Polar Stereographic or Lambert Conformal
+    // grid, or for a tilted/panned globe - see those two functions' own
+    // comments. Subtracting it re-expresses the true compass bearing as
+    // a rotation relative to whatever "up" actually is on screen here.
+    // The extra +360 before the final %360 keeps the result positive
+    // regardless of how negative value+180-declinationDeg gets.
+    function directionArrowRotationDeg (value, declinationDeg) {
+        return ((value + 180 - (declinationDeg || 0)) % 360 + 360) % 360;
     }
 
     // values is one entry per ensemble member (null where that member is
@@ -1154,12 +1251,12 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // so showHoverTooltip can render the tables as real <table>
     // elements (see its own comment for why: a 3x3/3-column grid reads
     // far better as actual table cells than as space-padded text).
-    function formatMemberValues (values, unit, isDirection) {
+    function formatMemberValues (values, unit, isDirection, declinationDeg) {
         if (values.length <= 1) {
             var only = values.length === 1 ? values[0] : null;
             if (only === null) return [{ type: "text", text: "no data" }];
             var block = { type: "text", text: formatHoverValue(only, unit) };
-            if (isDirection) block.arrowDeg = directionArrowRotationDeg(only);
+            if (isDirection) block.arrowDeg = directionArrowRotationDeg(only, declinationDeg);
             return [block];
         }
 
@@ -1209,7 +1306,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
                 var v = values[j];
                 var suffix = j < values.length - 1 ? "," : "";
                 if (isDirection && v !== null) {
-                    row.push({ text: "m" + j + ": " + roundForDisplay(v), suffix: suffix, arrowDeg: directionArrowRotationDeg(v) });
+                    row.push({ text: "m" + j + ": " + roundForDisplay(v), suffix: suffix, arrowDeg: directionArrowRotationDeg(v, declinationDeg) });
                 } else {
                     row.push("m" + j + ": " + (v === null ? "-" : roundForDisplay(v)) + suffix);
                 }
@@ -1228,13 +1325,18 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // describeLevel just read fields info.js already filled in at
     // decode time, so recomputing them on every pointermove costs
     // nothing extra.
-    function hoverLines (grid, lonLat, values) {
+    // declinationDeg - the true bearing "screen up" represents at this
+    // exact hovered point (see directionArrowRotationDeg's own comment)
+    // - is optional: the two callers below only compute and pass it for
+    // a direction field (no reason to do that trig for an ordinary
+    // physical field it'll never be used for).
+    function hoverLines (grid, lonLat, values, declinationDeg) {
         var blocks = [];
         var variable = describeVariable(grid);
         var level = describeLevel(grid);
         if (variable) blocks.push({ type: "text", text: variable + (level ? " @ " + level : "") });
         blocks.push({ type: "text", text: "Longitude " + lonLat[0].toFixed(3) + ", Latitude " + lonLat[1].toFixed(3) });
-        Array.prototype.push.apply(blocks, formatMemberValues(values, describeUnit(grid), isCircularDirectionVariable(grid)));
+        Array.prototype.push.apply(blocks, formatMemberValues(values, describeUnit(grid), isCircularDirectionVariable(grid), declinationDeg));
         return blocks;
     }
 
