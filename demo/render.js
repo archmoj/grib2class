@@ -1797,28 +1797,53 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
         hoverTooltip.hidden = true;
     }
 
-    // #plot is drawn one canvas pixel per native grid point (see
-    // renderGridToCanvas and flatRowIsFlipped), but displayed scaled
-    // down to fit its frame (demo/index.html's own comment on #plot) -
-    // getBoundingClientRect gives the on-page (CSS) size, and
-    // canvas.width/height the backing (native) one, so their ratio is
-    // exactly the scale factor needed to turn a mouse position back into
-    // a grid index.
+    // #plot is drawn one canvas pixel per native grid point, but
+    // DISPLAYED via object-fit: contain inside a square frame
+    // (demo/index.html's own comment on #plot) - for any domain whose
+    // Nx:Ny aspect ratio isn't square (virtually all of them), contain
+    // letterboxes/pillarboxes the actual drawn content within that
+    // square, centered, rather than stretching it to fill the square on
+    // both axes independently. getBoundingClientRect() still reports the
+    // full square box regardless (object-fit changes how the content is
+    // painted inside the box, never the box itself), so naively scaling
+    // by canvas.width/rect.width and canvas.height/rect.height
+    // separately - as if the content filled the box on both axes - is
+    // only correct for a perfectly square grid; for every other grid it
+    // silently maps clicks in the letterboxed margin to some wrong-but-
+    // still-in-range grid cell instead of recognizing them as off the
+    // drawn content, and distorts the mapping everywhere else by however
+    // much the two axes' assumed scale factors disagree with the single
+    // uniform one object-fit: contain actually used. This mirrors
+    // object-fit: contain's own placement algorithm (uniform scale =
+    // the smaller of the two axis ratios, content centered in the
+    // larger axis) to recover the correct grid index, or null if the
+    // position falls in the letterboxed margin rather than on the
+    // drawn content.
+    function flatCanvasColRow (canvasEl, grid, clientX, clientY) {
+        var rect = canvasEl.getBoundingClientRect();
+        var scale = Math.min(rect.width / grid.Nx, rect.height / grid.Ny);
+        var contentLeft = rect.left + (rect.width - grid.Nx * scale) / 2;
+        var contentTop = rect.top + (rect.height - grid.Ny * scale) / 2;
+
+        var col = Math.floor((clientX - contentLeft) / scale);
+        var destRow = Math.floor((clientY - contentTop) / scale);
+        if (col < 0 || col >= grid.Nx || destRow < 0 || destRow >= grid.Ny) return null;
+        return { col: col, destRow: destRow };
+    }
+
     canvas.addEventListener("pointermove", function (e) {
         if (!currentGrid) return;
 
-        var rect = canvas.getBoundingClientRect();
-        var col = Math.floor((e.clientX - rect.left) * (canvas.width / rect.width));
-        var destRow = Math.floor((e.clientY - rect.top) * (canvas.height / rect.height));
-        if (col < 0 || col >= currentGrid.Nx || destRow < 0 || destRow >= currentGrid.Ny) {
+        var hit = flatCanvasColRow(canvas, currentGrid, e.clientX, e.clientY);
+        if (!hit) {
             hideHoverTooltip();
             return;
         }
 
-        var row = flatRowIsFlipped(currentGrid) ? (currentGrid.Ny - 1 - destRow) : destRow;
-        var lonLat = currentGrid.getLonLat(col, row);
-        var values = sampleFlatValues(currentGrid, col, row);
-        var declinationDeg = isCircularDirectionVariable(currentGrid) ? flatScreenUpBearingDeg(currentGrid, col, row) : undefined;
+        var row = flatRowIsFlipped(currentGrid) ? (currentGrid.Ny - 1 - hit.destRow) : hit.destRow;
+        var lonLat = currentGrid.getLonLat(hit.col, row);
+        var values = sampleFlatValues(currentGrid, hit.col, row);
+        var declinationDeg = isCircularDirectionVariable(currentGrid) ? flatScreenUpBearingDeg(currentGrid, hit.col, row) : undefined;
 
         showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, lonLat, values, declinationDeg));
     });
@@ -1828,21 +1853,19 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
     // as the Local view's new center, instead of popping up the browser's
     // native context menu - the same shortcut as the globe's own
     // contextmenu handler below, just using this view's direct pixel-to-
-    // grid-index lookup (see the pointermove handler just above) rather
-    // than the globe's inverse projection, since #plot is a 1:1 pixel
-    // grid and the globe isn't.
+    // grid-index lookup (flatCanvasColRow, shared with the pointermove
+    // handler just above) rather than the globe's inverse projection,
+    // since #plot is a 1:1 pixel grid and the globe isn't.
     canvas.addEventListener("contextmenu", function (e) {
         e.preventDefault();
         if (!currentGrid) return;
 
-        var rect = canvas.getBoundingClientRect();
-        var col = Math.floor((e.clientX - rect.left) * (canvas.width / rect.width));
-        var destRow = Math.floor((e.clientY - rect.top) * (canvas.height / rect.height));
-        if (col < 0 || col >= currentGrid.Nx || destRow < 0 || destRow >= currentGrid.Ny) return;
+        var hit = flatCanvasColRow(canvas, currentGrid, e.clientX, e.clientY);
+        if (!hit) return; // clicked the letterboxed margin, not the drawn content
 
-        var row = flatRowIsFlipped(currentGrid) ? (currentGrid.Ny - 1 - destRow) : destRow;
-        var lonLat = currentGrid.getLonLat(col, row);
-        var values = sampleFlatValues(currentGrid, col, row);
+        var row = flatRowIsFlipped(currentGrid) ? (currentGrid.Ny - 1 - hit.destRow) : hit.destRow;
+        var lonLat = currentGrid.getLonLat(hit.col, row);
+        var values = sampleFlatValues(currentGrid, hit.col, row);
         var anyValid = values.some(function (v) {
             return v !== null;
         });
