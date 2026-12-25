@@ -278,11 +278,21 @@
        the globe's splatted data blocks (render.js's own plotBlock) now
        show their real hard edges instead of being anti-aliased away by
        that same smoothing - color fidelity was chosen over a seamless-
-       looking sphere. */
+       looking sphere.
+       background overrides the generic `canvas { background: #fff }`
+       rule above: render.js's own canvas pixels are now fully
+       transparent outside the sphere's disc (see
+       renderGridToGlobeCanvas's own comment), so this CSS color is what
+       actually shows through as "space" - a separate layer from the
+       disc's own data pixels, rather than opaque pixels baked in next
+       to them, so a dark space can no longer bias how a data color at
+       the sphere's edge looks (ordinary simultaneous contrast, chased
+       down and explained in render.js). */
     #globe {
         width: 100%;
         height: 100%;
         image-rendering: pixelated;
+        background: rgb(32, 32, 32);
         cursor: grab;
         touch-action: none;
         user-select: none;
