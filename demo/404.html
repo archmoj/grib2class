@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Redirecting&hellip;</title>
+</head>
+<body>
+<!--
+    GitHub Pages is a static host with no server-side routing: a
+    request for a path with no matching file or directory - such as
+    this demo's own deep-link URLs, e.g.
+    archmoj.github.io/grib2class/HRDPS - comes back as a 404, and
+    GitHub Pages serves this file for it instead of a generic error
+    page, while the browser's address bar still shows the originally
+    requested URL.
+
+    All that's needed here is to recover the path segment after this
+    repo's own base path (e.g. "HRDPS") and hand it to index.html as a
+    query parameter; render.js's own applyDeepLinkedSample() (see its
+    comment) reads that back out on load, selects the matching sample,
+    and fetches/decodes/renders it exactly as if it had been picked
+    from the dropdown - then tidies the address bar back to the
+    original pretty path via history.replaceState, with no further
+    navigation.
+-->
+<script>
+    var pathWithoutTrailingSlashes = location.pathname.replace(/\/+$/, "");
+    var segments = pathWithoutTrailingSlashes.split("/");
+    var requestedName = segments.pop();
+    // Deliberately no "|| '/'" fallback here: location.pathname always
+    // starts with "/", so segments[0] is always "" and this join
+    // always comes out either "" (repo served at the site's own root,
+    // e.g. username.github.io/HRDPS) or "/some/base/path" (a project
+    // page, e.g. /grib2class/HRDPS) - never undefined/falsy in a way
+    // that would need a fallback. A "/" fallback here would turn the
+    // root case into "//index.html...", which a browser parses as
+    // protocol-relative (treating "index.html" as a HOST), not a path.
+    var basePath = segments.join("/");
+    location.replace(basePath + "/index.html?sample=" + encodeURIComponent(requestedName) + location.hash);
+</script>
+</body>
+</html>

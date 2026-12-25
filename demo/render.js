@@ -1850,6 +1850,61 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         reader.readAsArrayBuffer(file);
     }
 
+    // Deep-linking: lets a URL name a sample directly (so a link like
+    // archmoj.github.io/grib2class/HRDPS, or this page's own
+    // ?sample=HRDPS / #HRDPS, loads straight into that sample instead
+    // of the dropdown's default). GitHub Pages is a static host with
+    // no server-side routing, so a "pretty" path with no matching file
+    // - /grib2class/HRDPS - comes back as a 404, and demo/404.html
+    // (see its own comment) is what turns that into a real load: it
+    // forwards the path's last segment here as ?sample=HRDPS before
+    // this script ever runs. The ?sample=/#hash forms need no such
+    // redirect - they're the same index.html request either way - so
+    // they're read directly, mainly for convenience while testing
+    // locally or linking without relying on 404.html.
+    function normalizeSampleName (s) {
+        return s.toLowerCase().replace(/\.grib2$/, "").replace(/[^a-z0-9]/g, "");
+    }
+
+    // Matches by either the <option>'s value (its real file name, e.g.
+    // "HRDPS.grib2") or its visible label (e.g. "Lake Erie", which
+    // differs from its value "Lake-Erie.grib2" by a dash vs a space) -
+    // normalizeSampleName strips punctuation and the extension from
+    // both sides so "HRDPS", "hrdps.grib2", "Lake-Erie" and
+    // "lake erie" all resolve the same way.
+    function findSampleOptionValue (requestedName) {
+        if (!requestedName) return null;
+        var target = normalizeSampleName(requestedName);
+        for (var i = 0; i < sampleSelect.options.length; i++) {
+            var opt = sampleSelect.options[i];
+            if (normalizeSampleName(opt.value) === target || normalizeSampleName(opt.textContent) === target) {
+                return opt.value;
+            }
+        }
+        return null;
+    }
+
+    // Applied once, at page load, before the initial loadSample() call
+    // below - a later change via the dropdown or a dropped file is
+    // untouched by this.
+    function applyDeepLinkedSample () {
+        var requestedName = new URLSearchParams(location.search).get("sample") || location.hash.replace(/^#/, "");
+        var matchedValue = findSampleOptionValue(requestedName);
+        if (!matchedValue) return;
+        sampleSelect.value = matchedValue;
+
+        // Cosmetic only: replaces a 404.html-forwarded
+        // ".../index.html?sample=HRDPS" (or a hand-typed
+        // "?sample=HRDPS") with the prettier
+        // ".../HRDPS" in the address bar, without
+        // triggering a reload - history.replaceState changes what's
+        // displayed, not what's loaded. Harmless if this isn't actually
+        // served from a path ending in index.html (falls back to
+        // appending to whatever directory path is already shown).
+        var base = location.pathname.replace(/index\.html$/, "");
+        history.replaceState(null, "", base + matchedValue.replace(/\.grib2$/, ""));
+    }
+
     sampleSelect.addEventListener("change", function () {
         fileInput.value = "";
         loadSample(sampleSelect.value);
@@ -1894,5 +1949,6 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         loadFile(file);
     });
 
+    applyDeepLinkedSample();
     loadSample(sampleSelect.value);
 }());
