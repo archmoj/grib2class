@@ -13,6 +13,15 @@
 // native <canvas> 2D context. ImageData's getImageData/putImageData
 // shape is the same either way, so the algorithm below is a direct,
 // unmodified port, not a reimplementation.
+//
+// One deliberate difference from that Node file: here, colorscale()'s
+// partial-alpha output is blended to an opaque color before being
+// written (see blendOverColor() below), rather than writing the raw
+// alpha and letting whatever composites the canvas resolve it.
+// test-support/basicPlotRender.js only ever runs once, deterministically,
+// in CI's own node-canvas, so it has no equivalent exposure to this -
+// this file runs across arbitrary browsers and displays, where that
+// resolution step was observed to vary (see blendOverColor()'s comment).
 function fn (v) {
     return Math.sin(v * Math.PI);
 }
@@ -25,6 +34,42 @@ function colorscale (ratio) { // 0 to 1
         g: 0,
         b: v > 0 ? 0 : fn(-v),
         a: Math.abs(v)
+    };
+}
+
+// colorscale()'s partial alpha is meant to fade its color toward
+// whatever sits behind it as the ratio approaches the diverging scale's
+// midpoint - by design, not a rendering accident (see colorscale()'s
+// own comment: NaN/near-midpoint reads as pale, not a hole). Blending
+// that here, against a known, explicit background, rather than writing
+// the raw alpha through putImageData and leaving a browser to resolve
+// it: putImageData bypasses the canvas's own compositing state entirely
+// (ctx.globalCompositeOperation has no effect on it - it's a direct
+// pixel write, not a drawing operation), so the only remaining place
+// that alpha could be resolved is the browser's ordinary box-painting
+// of the <canvas> element against its own CSS background (background:
+// #fff) - a step outside the Canvas 2D API altogether, and exactly
+// where Chrome and Firefox were observed to diverge on this page under
+// a non-default display color profile (Chrome maps that final
+// composite through the monitor's own ICC profile; Firefox, on this
+// platform, effectively didn't). renderGridToGlobeCanvas's own
+// plotBlock already avoids this by blending manually and writing fully
+// opaque pixels; this gives every other colorscale()-based renderer
+// (the flat view, the colorbar) that same guarantee - the exact bytes
+// written are the exact bytes displayed, independent of what paints
+// behind the canvas or how any particular browser composites it there.
+// bg{R,G,B} default to opaque white (plotBlock's own "ocean" color),
+// matching every current caller; a 0..255 blended {r,g,b} comes back,
+// always meant to be written alongside alpha 255.
+function blendOverColor (c, bgR, bgG, bgB) {
+    if (bgR === undefined) bgR = 255;
+    if (bgG === undefined) bgG = 255;
+    if (bgB === undefined) bgB = 255;
+
+    return {
+        r: 255 * c.r * c.a + bgR * (1 - c.a),
+        g: 255 * c.g * c.a + bgG * (1 - c.a),
+        b: 255 * c.b * c.a + bgB * (1 - c.a)
     };
 }
 
@@ -111,11 +156,12 @@ function renderColorbar (canvas) {
     var img = ctx.createImageData(w, h);
     for (var x = 0; x < w; x++) {
         var c = colorscale(x / (w - 1));
+        var blended = blendOverColor(c);
         var q = 4 * x;
-        img.data[q + 0] = 255 * c.r;
-        img.data[q + 1] = 255 * c.g;
-        img.data[q + 2] = 255 * c.b;
-        img.data[q + 3] = 255 * c.a;
+        img.data[q + 0] = blended.r;
+        img.data[q + 1] = blended.g;
+        img.data[q + 2] = blended.b;
+        img.data[q + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
 }
@@ -250,18 +296,20 @@ function renderGridToCanvas (grid, ratios, canvas) {
         for (var col = 0; col < nx; col++) {
             var z = ratios[srcRow * nx + col];
             var q = 4 * (destRow * nx + col);
-            if (z === undefined) {
-                img.data[q + 0] = 127;
-                img.data[q + 1] = 127;
-                img.data[q + 2] = 127;
-                img.data[q + 3] = 127;
-            } else {
-                var c = colorscale(z);
-                img.data[q + 0] = 255 * c.r;
-                img.data[q + 1] = 255 * c.g;
-                img.data[q + 2] = 255 * c.b;
-                img.data[q + 3] = 255 * c.a;
-            }
+            // Both branches write fully opaque pixels, blended here
+            // rather than left translucent for the browser to resolve
+            // against the canvas's own CSS background - see
+            // blendOverColor()'s own comment for why. NaN keeps its
+            // original mid-gray-at-roughly-half-alpha look (127,127,127
+            // at alpha 127/255) - expressed as a {r,g,b,a} object the
+            // same shape colorscale() returns, purely so it can share
+            // the one blend call below rather than needing its own.
+            var c = z === undefined ? { r: 127 / 255, g: 127 / 255, b: 127 / 255, a: 127 / 255 } : colorscale(z);
+            var blended = blendOverColor(c);
+            img.data[q + 0] = blended.r;
+            img.data[q + 1] = blended.g;
+            img.data[q + 2] = blended.b;
+            img.data[q + 3] = 255;
         }
     }
 
