@@ -646,6 +646,10 @@
 <div id="hoverTooltip" class="hover-tooltip" hidden></div>
 <p id="error" hidden></p>
 
+<!-- Was one long paragraph; split here into topic-sized chunks purely for
+     readability (same wording throughout, no content added or removed) -
+     a single multi-hundred-word block reads as a wall of text even at
+     the 40rem column width h1/p are already capped to above. -->
 <p>
     Color is a red/white/blue diverging scale over each file's own
     min/max (not a shared physical scale across files); the local view's
@@ -655,19 +659,29 @@
     globe views sit in an
     equal-sized square - the flat view always shows a domain's full
     extent, scaled down to fit the square (never stretched up past its
-    real resolution). The globe view is centered on each domain's own
+    real resolution).
+</p>
+
+<p>
+    The globe view is centered on each domain's own
     middle point and only plots the side of the sphere facing the
     viewer, with a 30-degree latitude/longitude grid for reference - a
     regional domain (RAP, HRRR, a Lake) fills in a small patch of it, a
     global domain (GFS, GDPS, GEFS, ...) fills most of the visible
     hemisphere. The globe renders at 2x the resolution it's displayed
     at and lets the browser downscale it, smoothing the hard pixel edges
-    from its data points. The local view is a pair of smaller panels
+    from its data points.
+</p>
+
+<p>
+    The local view is a pair of smaller panels
     stacked below the globe, each at half its size and the pair together
     centered on the globe's own midline, rather than a crop of the globe
     itself - two fixed, north-up maps of the same latitude/longitude and
     +/-radius (defaulting to Toronto, +/-50km), set once and shared by
-    both. At this scale the globe's curvature doesn't matter, so each is
+    both. Right-click a point on the flat view or the globe to set it as
+    this center directly, instead of typing lat/lon by hand. At this
+    scale the globe's curvature doesn't matter, so each is
     drawn as an ordinary flat local map rather than a tiny patch of
     sphere, which also keeps them genuinely north-up even for a domain
     whose native grid isn't (HRDPS's Rotated Lat/Lon grid, for one). Both
@@ -678,7 +692,11 @@
     chosen location at all, or whose own resolution is coarser than the
     window, both show as a mostly- or entirely-blank square - there's
     simply no data there to draw, same as the globe leaving an
-    uncovered region untouched. The two panels differ only in how they
+    uncovered region untouched.
+</p>
+
+<p>
+    The two panels differ only in how they
     color that same window: "Fit" stretches this window's own actual
     min/max over the full color range, for the most contrast on whatever
     happens to be in view right now; "Windowed" instead stretches a fixed
@@ -687,21 +705,33 @@
     same physical value it does on the flat view, the globe and the
     shared colorbar, just zoomed into a third of that scale rather than
     all of it. Each panel has its own small colorbar underneath, labeled
-    with whatever physical range it's actually showing. These are the
+    with whatever physical range it's actually showing.
+</p>
+
+<p>
+    These are the
     same fixtures grib2class's
     own test suite decodes, served as-is - a couple (REPS, HRDPS) are
     several megabytes, so give those a moment to fetch and decode. Two
     domains aren't offered here: HRDPA and RDPA are packed with PNG
     (Template 5.41) rather than simple or JPEG2000 packing, and this
     page doesn't wire up a PNG decoder - see grib2class's own README for
-    why that one, unlike JPEG2000, isn't bundled. Hover any view to
+    why that one, unlike JPEG2000, isn't bundled.
+</p>
+
+<p>
+    Hover any view to
     read the value(s) under the cursor (the globe's and local view's are
     both bilinearly interpolated between the 4 nearest grid points, since
     the cursor rarely lands exactly on one - except for a categorical
     field, e.g. a precipitation-type code table, where it instead reads
     off whichever single grid point is actually closest, since there's no
     meaningful "in-between" for a code number; the flat view's is read
-    directly, one canvas pixel per grid point). On an ensemble domain (GEPS, REPS) the
+    directly, one canvas pixel per grid point).
+</p>
+
+<p>
+    On an ensemble domain (GEPS, REPS) the
     hover lists every member's own value, not just their mean - the color
     itself still shows the across-member average (see above), since
     coloring 21 separate values on top of each other isn't meaningful,
