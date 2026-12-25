@@ -266,19 +266,24 @@
        it - touch-action: none stops a touch-drag here from also
        scrolling the page, and the cursor states are the usual hint that
        it's grabbable.
-       image-rendering: pixelated matches #plot: colorscale() computes
-       the exact same color per grid point for both views (they share
-       one computeRatios() result - see render.js), so without this the
-       browser's own smooth downscale of the supersampled backing store
-       (see GLOBE_SUPERSAMPLE in render.js) was quietly blending each
-       pixel with its neighbors wherever they differ - invisible on a
-       spatially smooth deterministic field, but visibly washing out an
-       ensemble-derived field's more pixel-to-pixel-varied colors toward
-       something paler than the palette actually calls for. Trade-off:
-       the globe's splatted data blocks (render.js's own plotBlock) now
-       show their real hard edges instead of being anti-aliased away by
-       that same smoothing - color fidelity was chosen over a seamless-
-       looking sphere.
+       Deliberately NOT image-rendering: pixelated, unlike #plot -
+       render.js's renderGridToGlobeCanvas now does its own internal
+       anti-aliasing (a 2x supersampled render, box-filtered down to the
+       canvas's exact CSS size, in plain JS - see its own comment) and
+       writes the result at exactly this element's display resolution,
+       so there's no longer any *intentional* scaling left for the
+       browser to do here at all - except one unintentional case this
+       rule would otherwise hijack: on a display that isn't running at
+       an exact 1x device pixel ratio (common with fractional/HiDPI
+       scaling), the browser still has to magnify the canvas's CSS
+       pixels up to the screen's actual physical pixel grid.
+       image-rendering: pixelated forces that magnification to nearest-
+       neighbor too, which would re-blockify an image this file just
+       finished smoothing on its own - undoing the whole point of that
+       internal anti-aliasing right at the last step. Leaving this at
+       its default lets that one unavoidable scaling case use ordinary
+       smooth magnification instead, which is what an already-anti-
+       aliased image actually wants.
        background overrides the generic `canvas { background: #fff }`
        rule above: render.js's own canvas pixels are now fully
        transparent outside the sphere's disc (see
@@ -291,7 +296,6 @@
     #globe {
         width: 100%;
         height: 100%;
-        image-rendering: pixelated;
         background: rgb(32, 32, 32);
         cursor: grab;
         touch-action: none;
