@@ -1,4 +1,4 @@
-/*! image-JPEG2000 - v0.3.1 - 2026-12-24 | https://github.com/OHIF/image-JPEG2000 */
+/*! image-JPEG2000 - v0.3.1 - 2015-08-26 | https://github.com/OHIF/image-JPEG2000 */
 /* -*- Mode: Java; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
 /* vim: set shiftwidth=2 tabstop=2 autoindent cindent expandtab: */
 /* Copyright 2012 Mozilla Foundation
@@ -1400,21 +1400,29 @@ var JpxImage = (function JpxImageClosure() {
       }
       var tile0 = transformedTiles[0];
       var isSigned = components[0].isSigned;
-      // >16-bit components (e.g. 24-bit scientific data) need a wider
-      // buffer, or values get silently truncated mod 65536.
-      var maxPrecision = 0;
-      for (var precisionIndex = 0; precisionIndex < componentsCount; precisionIndex++) {
-        if (components[precisionIndex].precision > maxPrecision) {
-          maxPrecision = components[precisionIndex].precision;
-        }
-      }
-      var needsWideOutput = !tile.codingStyleDefaultParameters.multipleComponentTransform && maxPrecision > 16;
+      // Sized from the component's own declared precision (its SIZ marker
+      // byte - see parseSiz above), not hardcoded to 16 bits: a component
+      // can legitimately declare up to 24+ bits of precision (seen in
+      // practice on a GRIB2 Template 5.40 field whose own decimal/binary
+      // scale factors need that much raw integer range - e.g. 0-360
+      // degrees at 4 decimal places needs ~16.7 million distinct values,
+      // about 24 bits), and the clamp a few dozen lines below
+      // (precisionMax = Math.pow(2, components[c].precision) - 1) already
+      // computes a value up to that full range. Writing a value above
+      // 65535 into a 16-bit typed array element doesn't throw or clamp -
+      // JS typed arrays silently wrap it modulo 2^16 (ToUint16/ToInt16) -
+      // so every sample whose true value exceeded 65535 came out as that
+      // value's low 16 bits instead, silently corrupting the entire
+      // decoded field. 16/8-bit components (the overwhelmingly common
+      // case - most JPEG2000-encoded imagery and most other GRIB2 fields'
+      // own scale factors) still get the smaller, faster array exactly as
+      // before; only a genuinely-high-precision component is widened.
       if (isSigned) {
-        var out = needsWideOutput ?
+        var out = components[0].precision > 16 ?
           new Int32Array(tile0.items.length * componentsCount) :
           new Int16Array(tile0.items.length * componentsCount);
       } else {
-        var out = needsWideOutput ?
+        var out = components[0].precision > 16 ?
           new Uint32Array(tile0.items.length * componentsCount) :
           new Uint16Array(tile0.items.length * componentsCount);
       }
@@ -2281,8 +2289,7 @@ var JpxImage = (function JpxImageClosure() {
   return JpxImage;
 })();
 
-if (typeof module !== 'undefined' && typeof module.exports !== 'undefined')
-  module.exports = JpxImage;
+
 /* -*- Mode: Java; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
 /* vim: set shiftwidth=2 tabstop=2 autoindent cindent expandtab: */
 /* Copyright 2012 Mozilla Foundation
@@ -2304,9 +2311,9 @@ if (typeof module !== 'undefined' && typeof module.exports !== 'undefined')
 
 /* This class implements the QM Coder decoding as defined in
  *   JPEG 2000 Part I Final Committee Draft Version 1.0
- *   Annex C.3 Arithmetic decoding procedure 
+ *   Annex C.3 Arithmetic decoding procedure
  * available at http://www.jpeg.org/public/fcd15444-1.pdf
- * 
+ *
  * The arithmetic decoder is used in conjunction with context models to decode
  * JPEG2000 and JBIG2 streams.
  */
@@ -4061,3 +4068,5 @@ function loadJpegStream(id, imageUrl, objs) {
   });
   img.src = imageUrl;
 }
+
+module.exports = JpxImage;
