@@ -67,6 +67,59 @@ function computeRatios (grid) {
     return ratios;
 }
 
+// The actual decoded range (ignoring NaN) across every member, in the
+// field's own physical units - used only for the colorbar's end labels,
+// never for the rendered colors themselves (those stay computeRatios'
+// own per-member-normalized blend, unchanged). For a single-member
+// domain (the common case here) this is exactly that member's own
+// min/max, i.e. exactly what ratio 0/1 correspond to. For a genuine
+// ensemble (GEPS/REPS) it's the pooled range across all members, a
+// reasonable "what range am I looking at" label even though no single
+// member's own 0..1 necessarily lines up with it exactly - same
+// caveat computeRatios' own per-member normalization already implies.
+function computeDisplayRange (grid) {
+    var min = Infinity;
+    var max = -Infinity;
+    for (var m = 0; m < grid.DataValues.length; m++) {
+        var values = grid.DataValues[m];
+        for (var i = 0; i < values.length; i++) {
+            var v = values[i];
+            if (isNaN(v)) continue;
+            if (v < min) min = v;
+            if (v > max) max = v;
+        }
+    }
+    return min === Infinity ? null : { min: min, max: max };
+}
+
+// Draws colorscale()'s own red/white/blue diverging scale as a
+// horizontal gradient, low end (ratio 0) at the left through to high
+// end (ratio 1) at the right - straight from that function, so the key
+// can never drift out of sync with what renderGridToCanvas/
+// renderGridToGlobeCanvas actually draw. Grid-independent (colorscale
+// takes only a 0..1 ratio), so this only needs to run once, not on
+// every decode - canvas.width stays modest (one column of pixels per
+// ratio step is already smoother than the eye can tell apart) and is
+// upscaled to the full column width by CSS/the browser's own smooth
+// (non-pixelated) image scaling.
+function renderColorbar (canvas) {
+    var w = 256;
+    var h = 1;
+    canvas.width = w;
+    canvas.height = h;
+    var ctx = canvas.getContext("2d");
+    var img = ctx.createImageData(w, h);
+    for (var x = 0; x < w; x++) {
+        var c = colorscale(x / (w - 1));
+        var q = 4 * x;
+        img.data[q + 0] = 255 * c.r;
+        img.data[q + 1] = 255 * c.g;
+        img.data[q + 2] = 255 * c.b;
+        img.data[q + 3] = 255 * c.a;
+    }
+    ctx.putImageData(img, 0, 0);
+}
+
 // GRIB2 messages are simply concatenated back-to-back in a file, with
 // no index or wrapper around them - one message per ensemble member
 // (grib2class's own numMembers option; see README.md's "Options" table:
@@ -587,6 +640,16 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     var sampleSelect = document.getElementById("sampleSelect");
     var fileInput = document.getElementById("fileInput");
     var hoverTooltip = document.getElementById("hoverTooltip");
+    var colorbarCanvas = document.getElementById("colorbar");
+    var colorbarMin = document.getElementById("colorbarMin");
+    var colorbarMid = document.getElementById("colorbarMid");
+    var colorbarMax = document.getElementById("colorbarMax");
+
+    // Grid-independent (colorscale() takes only a 0..1 ratio - see its
+    // own comment), so this runs once here rather than on every decode;
+    // decodeAndRender below only ever updates the three text labels
+    // beside it.
+    renderColorbar(colorbarCanvas);
 
     // demo/index.html loads grib2class.browser.min.js as a plain,
     // synchronous <script> right before this one (no defer/async), so by
@@ -1362,6 +1425,21 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 
             var ratios = computeRatios(grid);
             renderGridToCanvas(grid, ratios, canvas);
+
+            // The gradient itself (renderColorbar) is grid-independent
+            // and was already drawn once at page load - only the end
+            // labels need refreshing per file, with this grid's own
+            // actual decoded range and unit (see computeDisplayRange's
+            // own comment on what that means for an ensemble).
+            var displayRange = computeDisplayRange(grid);
+            var displayUnit = describeUnit(grid);
+            if (displayRange) {
+                colorbarMin.textContent = formatHoverValue(displayRange.min, displayUnit);
+                colorbarMid.textContent = formatHoverValue((displayRange.min + displayRange.max) / 2, displayUnit);
+                colorbarMax.textContent = formatHoverValue(displayRange.max, displayUnit);
+            } else {
+                colorbarMin.textContent = colorbarMid.textContent = colorbarMax.textContent = "no data";
+            }
 
             currentGrid = grid;
             currentRatios = ratios;

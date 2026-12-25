@@ -150,6 +150,35 @@
         background: #fafafa;
         min-height: 2rem;
     }
+    /* A horizontal key for the same red/white/blue diverging colorscale
+       colorscale() applies to both #plot and #globe (render.js's own
+       renderColorbar draws it, once, straight from that function - not
+       a separate palette definition that could drift out of sync with
+       the actual rendering) - low end left, high end right, the
+       fully-transparent (over this white background) midpoint in
+       between. decodeAndRender fills in colorbarMin/Mid/Max with this
+       grid's own actual decoded range on every file loaded, so the
+       labels always match whatever's currently drawn rather than being
+       a generic 0..1 scale. image-rendering is left at its smooth
+       default (unlike #plot's pixelated) since this is a continuous
+       gradient, not a grid of discrete native-resolution samples. */
+    .colorbar-wrap {
+        margin-bottom: 0.5rem;
+    }
+    .colorbar {
+        display: block;
+        width: 100%;
+        height: 14px;
+        border: 1px solid #ccc;
+        border-radius: 0.2rem;
+    }
+    .colorbar-labels {
+        display: flex;
+        justify-content: space-between;
+        font-size: var(--font-size-meta);
+        color: #444;
+        margin-top: 0.2rem;
+    }
     /* Both views sit in an identically-sized square "frame": width:100%
        of the (equally-sized) .plot-col, aspect-ratio:1 for the height,
        so #plot and #globe always end up the same size as each other
@@ -366,6 +395,14 @@
     </div>
     <div class="plot-col">
         <h2>Globe (orthographic)</h2>
+        <div class="colorbar-wrap">
+            <canvas id="colorbar" class="colorbar"></canvas>
+            <div class="colorbar-labels">
+                <span id="colorbarMin"></span>
+                <span id="colorbarMid"></span>
+                <span id="colorbarMax"></span>
+            </div>
+        </div>
         <div class="plot-frame"><canvas id="globe"></canvas></div>
     </div>
 </div>
