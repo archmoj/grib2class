@@ -1824,6 +1824,35 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
     });
     canvas.addEventListener("pointerleave", hideHoverTooltip);
 
+    // Right-click on the flat (rectangular) map accepts the clicked point
+    // as the Local view's new center, instead of popping up the browser's
+    // native context menu - the same shortcut as the globe's own
+    // contextmenu handler below, just using this view's direct pixel-to-
+    // grid-index lookup (see the pointermove handler just above) rather
+    // than the globe's inverse projection, since #plot is a 1:1 pixel
+    // grid and the globe isn't.
+    canvas.addEventListener("contextmenu", function (e) {
+        e.preventDefault();
+        if (!currentGrid) return;
+
+        var rect = canvas.getBoundingClientRect();
+        var col = Math.floor((e.clientX - rect.left) * (canvas.width / rect.width));
+        var destRow = Math.floor((e.clientY - rect.top) * (canvas.height / rect.height));
+        if (col < 0 || col >= currentGrid.Nx || destRow < 0 || destRow >= currentGrid.Ny) return;
+
+        var row = flatRowIsFlipped(currentGrid) ? (currentGrid.Ny - 1 - destRow) : destRow;
+        var lonLat = currentGrid.getLonLat(col, row);
+        var values = sampleFlatValues(currentGrid, col, row);
+        var anyValid = values.some(function (v) {
+            return v !== null;
+        });
+        if (!anyValid) return; // clicked a missing/masked point
+
+        localLatInput.value = lonLat[1].toFixed(4);
+        localLonInput.value = lonLat[0].toFixed(4);
+        renderLocal();
+    });
+
     // The globe is a continuous projection rather than a 1:1 pixel grid,
     // so recovering a grid value takes the actual inverse projection
     // (unprojectFromScreen) rather than a direct index lookup - see that
