@@ -466,7 +466,7 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
     // A dark gray still clearly reads as "space" while triggering much
     // less of that shift.
     var oceanR = 255; var oceanG = 255; var oceanB = 255;
-    var spaceR = 32; var spaceG = 32; var spaceB = 32;
+    var spaceR = 255; var spaceG = 255; var spaceB = 255; // TEMP: was 32,32,32 (dark gray) - see comment above
     for (var py = 0; py < size; py++) {
         for (var px = 0; px < size; px++) {
             var q0 = 4 * (py * size + px);
