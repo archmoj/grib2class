@@ -61,23 +61,22 @@
     }
     /* The local view is no longer its own flex column (it used to sit
        beside Flat/Globe at the same full square size) - it's a smaller
-       panel stacked above the globe, in the same .plot-col, rather than
+       panel stacked below the globe, in the same .plot-col, rather than
        laid over it: it must never mask any part of the sphere, so this
        is a normal block in the document flow (no position: absolute,
-       no z-index, nothing drawn on top of #globe), which pushes the
-       globe's own frame down instead of overlapping it. It now holds two
+       no z-index, nothing drawn on top of #globe). It now holds two
        copies of that window side by side (.local-pair below) rather than
        one, each still sized at half the globe frame's own width/height
        ("half scale", as before) - so the pair together span the same
        width the globe itself does, and width: 100% (not the single
        panel's old 50%) is what makes room for both without shrinking
        either one. margin: 0 auto centers this within .plot-col, which is
-       exactly as wide as the globe's own .plot-frame below it, so this
+       exactly as wide as the globe's own .plot-frame above it, so this
        whole block's middle x lands exactly on the globe's middle x
        without needing to know either one's actual pixel width. */
     .local-overlay {
         width: 100%;
-        margin: 0 auto 0.6rem;
+        margin: 0.6rem auto 0;
         background: #fafafa;
         border: 1px solid #ccc;
         border-radius: 0.4rem;
@@ -582,12 +581,13 @@
     </div>
     <div class="plot-col">
         <h2>Globe (orthographic)</h2>
-        <!-- Local (zoomed) is now a smaller panel stacked above the
+        <div class="plot-frame"><canvas id="globe"></canvas></div>
+        <!-- Local (zoomed) is now a smaller panel stacked below the
              globe rather than its own flex column - see .local-overlay's
              own comment for why it's sized/placed the way it is (and
              why it's a sibling here, not nested inside .plot-frame: it
              must never sit on top of, or mask any part of, the globe
-             below it). It's actually two copies of the same window, side
+             above it). It's actually two copies of the same window, side
              by side, sharing one set of Lat/Lon/+/-km inputs (so they
              always show exactly the same place) but coloring it two
              different ways - see renderGridToLocalCanvas's own comment
@@ -632,7 +632,6 @@
                 </div>
             </div>
         </div>
-        <div class="plot-frame"><canvas id="globe"></canvas></div>
     </div>
 </div>
 <div id="hoverTooltip" class="hover-tooltip" hidden></div>
@@ -655,7 +654,7 @@
     hemisphere. The globe renders at 2x the resolution it's displayed
     at and lets the browser downscale it, smoothing the hard pixel edges
     from its data points. The local view is a pair of smaller panels
-    stacked above the globe, each at half its size and the pair together
+    stacked below the globe, each at half its size and the pair together
     centered on the globe's own midline, rather than a crop of the globe
     itself - two fixed, north-up maps of the same latitude/longitude and
     +/-radius (defaulting to Toronto, +/-50km), set once and shared by
