@@ -1,4 +1,4 @@
-/*! image-JPEG2000 - v0.3.1 - 2015-08-26 | https://github.com/OHIF/image-JPEG2000 */
+/*! image-JPEG2000 - v0.3.1 - 2026-12-24 | https://github.com/OHIF/image-JPEG2000 */
 /* -*- Mode: Java; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
 /* vim: set shiftwidth=2 tabstop=2 autoindent cindent expandtab: */
 /* Copyright 2012 Mozilla Foundation
@@ -1400,10 +1400,23 @@ var JpxImage = (function JpxImageClosure() {
       }
       var tile0 = transformedTiles[0];
       var isSigned = components[0].isSigned;
+      // >16-bit components (e.g. 24-bit scientific data) need a wider
+      // buffer, or values get silently truncated mod 65536.
+      var maxPrecision = 0;
+      for (var precisionIndex = 0; precisionIndex < componentsCount; precisionIndex++) {
+        if (components[precisionIndex].precision > maxPrecision) {
+          maxPrecision = components[precisionIndex].precision;
+        }
+      }
+      var needsWideOutput = !tile.codingStyleDefaultParameters.multipleComponentTransform && maxPrecision > 16;
       if (isSigned) {
-        var out = new Int16Array(tile0.items.length * componentsCount);
+        var out = needsWideOutput ?
+          new Int32Array(tile0.items.length * componentsCount) :
+          new Int16Array(tile0.items.length * componentsCount);
       } else {
-        var out = new Uint16Array(tile0.items.length * componentsCount);
+        var out = needsWideOutput ?
+          new Uint32Array(tile0.items.length * componentsCount) :
+          new Uint16Array(tile0.items.length * componentsCount);
       }
       var result = {
         left: tile0.left,
@@ -2268,7 +2281,8 @@ var JpxImage = (function JpxImageClosure() {
   return JpxImage;
 })();
 
-
+if (typeof module !== 'undefined' && typeof module.exports !== 'undefined')
+  module.exports = JpxImage;
 /* -*- Mode: Java; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
 /* vim: set shiftwidth=2 tabstop=2 autoindent cindent expandtab: */
 /* Copyright 2012 Mozilla Foundation
@@ -2290,9 +2304,9 @@ var JpxImage = (function JpxImageClosure() {
 
 /* This class implements the QM Coder decoding as defined in
  *   JPEG 2000 Part I Final Committee Draft Version 1.0
- *   Annex C.3 Arithmetic decoding procedure
+ *   Annex C.3 Arithmetic decoding procedure 
  * available at http://www.jpeg.org/public/fcd15444-1.pdf
- *
+ * 
  * The arithmetic decoder is used in conjunction with context models to decode
  * JPEG2000 and JBIG2 streams.
  */
@@ -4047,5 +4061,3 @@ function loadJpegStream(id, imageUrl, objs) {
   });
   img.src = imageUrl;
 }
-
-module.exports = JpxImage;
