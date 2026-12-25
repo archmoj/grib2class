@@ -1544,6 +1544,196 @@ function drawLocalContour (contourCanvasEl, grid, ratios, centerLat, centerLon, 
     ctx.stroke();
 }
 
+// Bundles up the orthographic projection's own center/rotation setup
+// (the same lon0/lat0/sinLat0/.../cosPitch/sinPitch block
+// renderGridToGlobeCanvas computes for itself) into one reusable
+// toScreen(lonDeg, latDeg) closure, built around projectToScreen - the
+// exact same top-level function the fill renderer's splat loop and its
+// quad-shading pass both already call, so a contour traced with this
+// can never drift from what renderGridToGlobeCanvas itself draws.
+// Deliberately NOT reusing renderGridToGlobeCanvas's own `size`
+// (its offscreen canvas is rendered at size * GLOBE_AA_SUPERSAMPLE,
+// then box-filtered down): a contour is one thin stroked line, not a
+// per-pixel fill, so it doesn't need that supersampling - it's
+// computed directly at the overlay canvas's own CSS display size
+// (`size` here), which also keeps cx/cy/radius in the same coordinate
+// space drawGlobeContour's own canvas-sizing code already uses.
+function makeGlobeProjector (grid, pitch, roll, yaw, size) {
+    var nx = grid.Nx;
+    var ny = grid.Ny;
+    var midLonLat = grid.getLonLat(Math.floor((nx - 1) / 2), Math.floor((ny - 1) / 2));
+    var lon0 = midLonLat[0] * Math.PI / 180 + yaw;
+    var lat0 = midLonLat[1] * Math.PI / 180;
+    var sinLat0 = Math.sin(lat0);
+    var cosLat0 = Math.cos(lat0);
+    var cosRoll = Math.cos(roll);
+    var sinRoll = Math.sin(roll);
+    var cosPitch = Math.cos(pitch);
+    var sinPitch = Math.sin(pitch);
+    var cx = size / 2;
+    var cy = size / 2;
+    var margin = Math.max(2, Math.round(size / 300));
+    var radius = size / 2 - margin;
+
+    function toScreen (lonDeg, latDeg) {
+        return projectToScreen(lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+    }
+
+    return { cx: cx, cy: cy, radius: radius, toScreen: toScreen };
+}
+
+// Same marching-squares idea as drawFlatContour/drawLocalContour, now
+// over the globe's own orthographic projection (makeGlobeProjector
+// above) instead of a flat raster or a local tangent-plane one. Reuses
+// the exact same stride renderGridToGlobeCanvas itself computes for its
+// splat loop (nx*ny capped to the same ~200000-point visit budget), so
+// a global, multi-million-point domain (GDPS, GEPS, ...) costs about
+// the same to trace a contour over as it does to fill - this is the
+// one piece of this function genuinely new versus drawFlatContour/
+// drawLocalContour, neither of which has to think about cost this way
+// (the flat view is always one pass over its own native resolution,
+// and the local view's own index window is always small).
+// The other genuinely new piece is the horizon: unlike a flat raster or
+// a small local patch, a sphere only ever shows one hemisphere at a
+// time, and a cell can straddle that edge - one or more corners facing
+// the viewer, one or more facing away. makeGlobeProjector's own
+// toScreen returns null for a point facing away (exactly
+// renderGridToGlobeCanvas's own projectToScreen behavior); such a
+// cell's "crossing" has no meaningful screen position for the missing
+// corner(s), so - same as the quad-shading pass just above in
+// renderGridToGlobeCanvas, which skips a triangle under the identical
+// condition - the whole cell is simply skipped rather than guessed at.
+// A global grid that tiles the full 360 degrees of longitude (CanSIPS,
+// at stride 1) gets one extra pass stitching the antimeridian seam
+// (nx-1 paired with column 0), mirroring renderGridToGlobeCanvas's own
+// isGlobalLonWrap pass for exactly the same reason: the main loop never
+// pairs those two columns on its own, since it only ever steps forward
+// by stride.
+function drawGlobeContour (contourCanvasEl, grid, ratios, pitch, roll, yaw, ratioThreshold) {
+    var ctx = contourCanvasEl.getContext("2d");
+    var rect = contourCanvasEl.getBoundingClientRect();
+    var dpr = window.devicePixelRatio || 1;
+    var w = Math.max(1, Math.round(rect.width * dpr));
+    var h = Math.max(1, Math.round(rect.height * dpr));
+    if (contourCanvasEl.width !== w || contourCanvasEl.height !== h) {
+        contourCanvasEl.width = w;
+        contourCanvasEl.height = h;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+
+    if (ratioThreshold === null || !grid || !ratios) return;
+
+    var nx = grid.Nx;
+    var ny = grid.Ny;
+    var projector = makeGlobeProjector(grid, pitch, roll, yaw, rect.width);
+    var threshold = ratioThreshold;
+
+    function lerpPoint (t, p0, p1) {
+        return [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t];
+    }
+
+    // Traces one cell's own contour segment(s) given its 4 corner values
+    // and already-projected screen positions (or does nothing if any
+    // corner is null - on the back of the globe). Shared between the
+    // main strided loop and the antimeridian-wrap pass below so the two
+    // never risk tracing a saddle cell differently.
+    function traceCell (v00, v10, v11, v01, p00, p10, p11, p01) {
+        if (p00 === null || p10 === null || p11 === null || p01 === null) return;
+
+        var a0 = v00 >= threshold;
+        var a1 = v10 >= threshold;
+        var a2 = v11 >= threshold;
+        var a3 = v01 >= threshold;
+        var eTop = a0 !== a1;
+        var eRight = a1 !== a2;
+        var eBottom = a3 !== a2;
+        var eLeft = a0 !== a3;
+        if (!eTop && !eRight && !eBottom && !eLeft) return;
+
+        var pTop = eTop ? lerpPoint((threshold - v00) / (v10 - v00), p00, p10) : null;
+        var pRight = eRight ? lerpPoint((threshold - v10) / (v11 - v10), p10, p11) : null;
+        var pBottom = eBottom ? lerpPoint((threshold - v01) / (v11 - v01), p01, p11) : null;
+        var pLeft = eLeft ? lerpPoint((threshold - v00) / (v01 - v00), p00, p01) : null;
+
+        var pairs;
+        if (eTop && eRight && eBottom && eLeft) {
+            var avg = (v00 + v10 + v11 + v01) / 4;
+            pairs = (a0 === (avg >= threshold)) ? [[pTop, pLeft], [pRight, pBottom]] : [[pTop, pRight], [pLeft, pBottom]];
+        } else {
+            var active = [];
+            if (eTop) active.push(pTop);
+            if (eRight) active.push(pRight);
+            if (eBottom) active.push(pBottom);
+            if (eLeft) active.push(pLeft);
+            pairs = [active];
+        }
+
+        for (var k = 0; k < pairs.length; k++) {
+            ctx.moveTo(pairs[k][0][0], pairs[k][0][1]);
+            ctx.lineTo(pairs[k][1][0], pairs[k][1][1]);
+        }
+    }
+
+    // Same visit-budget stride renderGridToGlobeCanvas itself computes
+    // (see that function's own comment) - deliberately recomputed here
+    // rather than threaded through as a parameter, so this always
+    // matches whatever that function just drew regardless of how its
+    // own formula might change in the future.
+    var targetVisitBudget = 200000;
+    var stride = Math.max(1, Math.ceil(Math.sqrt((nx * ny) / targetVisitBudget)));
+
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.85)";
+    ctx.lineWidth = Math.max(1, rect.width / 400);
+    ctx.beginPath();
+
+    for (var qy = 0; qy + stride < ny; qy += stride) {
+        for (var qx = 0; qx + stride < nx; qx += stride) {
+            var v00 = ratios[qy * nx + qx];
+            var v10 = ratios[qy * nx + (qx + stride)];
+            var v11 = ratios[(qy + stride) * nx + (qx + stride)];
+            var v01 = ratios[(qy + stride) * nx + qx];
+            if (v00 === undefined || v10 === undefined || v11 === undefined || v01 === undefined) continue;
+
+            var ll00 = grid.getLonLat(qx, qy);
+            var ll10 = grid.getLonLat(qx + stride, qy);
+            var ll11 = grid.getLonLat(qx + stride, qy + stride);
+            var ll01 = grid.getLonLat(qx, qy + stride);
+
+            traceCell(v00, v10, v11, v01,
+                projector.toScreen(ll00[0], ll00[1]), projector.toScreen(ll10[0], ll10[1]),
+                projector.toScreen(ll11[0], ll11[1]), projector.toScreen(ll01[0], ll01[1]));
+        }
+    }
+
+    // Antimeridian seam, same condition as renderGridToGlobeCanvas's own
+    // isGlobalLonWrap pass (only meaningful at stride 1, so only ever
+    // runs for a domain under the visit budget to begin with).
+    var lonSpacing = (grid.Lo2 - grid.Lo1) / (nx - 1);
+    var isGlobalLonWrap = grid.TypeOfProjection === 0 && stride === 1 &&
+        Math.abs((grid.Lo2 - grid.Lo1) + lonSpacing - 360) < 1e-3;
+    if (isGlobalLonWrap) {
+        for (var wy = 0; wy + 1 < ny; wy++) {
+            var w00 = ratios[wy * nx + (nx - 1)];
+            var w10 = ratios[wy * nx + 0];
+            var w11 = ratios[(wy + 1) * nx + 0];
+            var w01 = ratios[(wy + 1) * nx + (nx - 1)];
+            if (w00 === undefined || w10 === undefined || w11 === undefined || w01 === undefined) continue;
+
+            var wll00 = grid.getLonLat(nx - 1, wy);
+            var wll10 = grid.getLonLat(0, wy);
+            var wll11 = grid.getLonLat(0, wy + 1);
+            var wll01 = grid.getLonLat(nx - 1, wy + 1);
+
+            traceCell(w00, w10, w11, w01,
+                projector.toScreen(wll00[0], wll00[1]), projector.toScreen(wll10[0], wll10[1]),
+                projector.toScreen(wll11[0], wll11[1]), projector.toScreen(wll01[0], wll01[1]));
+        }
+    }
+
+    ctx.stroke();
+}
+
 // Everything below is page wiring, not decoder logic: load bytes (either
 // a bundled sample under samples/, fetched relative to this page, or a
 // user-picked file via <input type="file">), decode with grib2class the
@@ -1585,6 +1775,7 @@ function drawLocalContour (contourCanvasEl, grid, ratios, centerLat, centerLon, 
     var colorbarMid = document.getElementById("colorbarMid");
     var colorbarMax = document.getElementById("colorbarMax");
     var plotContourCanvas = document.getElementById("plotContour");
+    var globeContourCanvas = document.getElementById("globeContour");
 
     // Grid-independent (colorscale() takes only a 0..1 ratio - see its
     // own comment), so this runs once here rather than on every decode;
@@ -1648,11 +1839,19 @@ function drawLocalContour (contourCanvasEl, grid, ratios, centerLat, centerLon, 
     // renderLocal below) and both panels' own colorbar labels can convert
     // a ratio back to a physical value without recomputing it.
     var currentDisplayRange = null;
-    // Whatever ratio the colorbar is currently being hovered at, or null
-    // when it isn't - kept around only so a window resize (see the
-    // ResizeObserver below) can redraw drawFlatContour's line at its
-    // same threshold instead of it staying stretched to the old size
-    // until the next mousemove.
+    // Whatever ratio the main colorbar is currently being hovered at, or
+    // null when it isn't - drives BOTH drawFlatContour (#plotContour)
+    // and drawGlobeContour (#globeContour), since the Flat and Globe
+    // views share this one colorbar rather than each having their own
+    // (unlike the two Local panels, which do, and so track their own
+    // ratio each - see currentLocalFitContourRatio/
+    // currentLocalWindowContourRatio below). Kept around only so a
+    // window resize (see the ResizeObservers below) can redraw either
+    // line at its same threshold instead of it staying stretched to the
+    // old size until the next mousemove; the Globe view never needs a
+    // redraw-on-drag the same way, since dragging it only starts once
+    // the pointer has already left the colorbar (triggering
+    // pointerleave below, which clears this back to null first).
     var currentContourRatio = null;
     // The local view's own last-rendered {ratioMin, ratioMax} per panel
     // (renderGridToLocalCanvas's own return value, cached by renderLocal
@@ -1714,6 +1913,18 @@ function drawLocalContour (contourCanvasEl, grid, ratios, centerLat, centerLon, 
         globeCanvas.width = displaySize;
         globeCanvas.height = displaySize;
         renderGridToGlobeCanvas(currentGrid, currentRatios, globeCanvas, pitch, roll, yaw);
+        // Keeps #globeContour's own backing store in sync with its CSS
+        // size on every redraw (resize, drag-rotate, a fresh decode -
+        // renderGlobe's own callers), the same way drawFlatContour
+        // already does for #plotContour. currentContourRatio is only
+        // ever non-null while the main colorbar is actively being
+        // hovered, which a drag can't be happening during at the same
+        // time (dragging starts on #globe itself, only reachable once
+        // the pointer has already left the colorbar and cleared this
+        // back to null) - so this never actually draws a fresh line
+        // mid-drag, just keeps the (usually empty) overlay correctly
+        // sized.
+        drawGlobeContour(globeContourCanvas, currentGrid, currentRatios, pitch, roll, yaw, currentContourRatio);
     }
 
     // Picks which third of the shared ratio scale the "windowed" panel
@@ -2193,20 +2404,19 @@ function drawLocalContour (contourCanvasEl, grid, ratios, centerLat, centerLon, 
     }
 
     // Hovering the main colorbar traces the exact value under the cursor
-    // back onto the flat view, via drawFlatContour above, and shows that
-    // same value as a regular hover tooltip (showHoverTooltip, shared
-    // with #plot's and the globe's own hover handling) - ratio is just
-    // the fraction of the way across the bar's own width, since
-    // renderColorbar draws colorscale()'s full 0..1 gradient edge to
-    // edge with no margin. Doesn't attempt the contour line on the
-    // globe: the globe's splatted points don't form a complete grid of
-    // screen positions the way #plot's one-pixel-per-point raster does,
-    // so there's no clean cell to run marching squares over there.
+    // back onto BOTH the flat view (drawFlatContour, above) and the
+    // globe (drawGlobeContour) - they share this one colorbar, so one
+    // hover drives both overlays at once - and shows that same value as
+    // a regular hover tooltip (showHoverTooltip, shared with #plot's and
+    // the globe's own hover handling). ratio is just the fraction of the
+    // way across the bar's own width, since renderColorbar draws
+    // colorscale()'s full 0..1 gradient edge to edge with no margin.
     colorbarCanvas.addEventListener("pointermove", function (e) {
         var rect = colorbarCanvas.getBoundingClientRect();
         var ratio = (e.clientX - rect.left) / rect.width;
         currentContourRatio = Math.max(0, Math.min(1, ratio));
         drawFlatContour(currentContourRatio);
+        drawGlobeContour(globeContourCanvas, currentGrid, currentRatios, pitch, roll, yaw, currentContourRatio);
 
         if (currentGrid && currentDisplayRange) {
             showHoverTooltip(e.clientX, e.clientY, colorbarHoverBlocks(currentContourRatio));
@@ -2217,6 +2427,7 @@ function drawLocalContour (contourCanvasEl, grid, ratios, centerLat, centerLon, 
     colorbarCanvas.addEventListener("pointerleave", function () {
         currentContourRatio = null;
         drawFlatContour(null);
+        drawGlobeContour(globeContourCanvas, null, null, pitch, roll, yaw, null);
         hideHoverTooltip();
     });
 
@@ -2942,7 +3153,14 @@ function drawLocalContour (contourCanvasEl, grid, ratios, centerLat, centerLon, 
             // ratio the cursor happened to be over on the PREVIOUS
             // domain's colorbar, so any contour line left over from it
             // would be stale/meaningless here - clear it rather than
-            // letting it linger until the next colorbar hover.
+            // letting it linger until the next colorbar hover. Resetting
+            // currentContourRatio itself (not just the visible line)
+            // matters too: renderGlobe() (called a little further down,
+            // once pitch/roll/yaw are reset for the new domain) redraws
+            // #globeContour at whatever currentContourRatio currently
+            // holds, so leaving it at a stale non-null value here would
+            // have that redraw immediately put a stale line back.
+            currentContourRatio = null;
             drawFlatContour(null);
 
             // The gradient itself (renderColorbar) is grid-independent

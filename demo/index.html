@@ -417,16 +417,19 @@
         object-fit: contain;
         image-rendering: pixelated;
     }
-    /* Transparent overlay, exactly covering #plot's own square frame
+    /* Transparent overlay, exactly covering its own .plot-frame square
        (position: absolute + inset: 0 takes it out of the flex layout
-       #plot itself sits in, same trick .colorbar-wrap already uses) -
-       drawn into by drawFlatContour() in render.js, which sizes its
-       backing store to match this element's own CSS box every time it
-       draws, so it's declared empty/unsized here. Sits above #plot but
-       below .colorbar-wrap (DOM order) so the legend stays legible over
-       it. pointer-events: none for the same reason .colorbar-wrap has
-       it - the flat view's own hover/right-click handling is on #plot
-       itself and must keep receiving events right through this. */
+       #plot/#globe themselves sit in, same trick .colorbar-wrap already
+       uses) - shared by #plotContour (drawn into by drawFlatContour())
+       and #globeContour (drawn into by drawGlobeContour()) in render.js,
+       each of which sizes its own backing store to match this element's
+       own CSS box every time it draws, so it's declared empty/unsized
+       here. Sits above #plot/#globe but below .colorbar-wrap (DOM order,
+       flat column only) so the legend stays legible over it.
+       pointer-events: none for the same reason .colorbar-wrap has it -
+       each view's own hover/right-click/drag handling is on #plot/
+       #globe themselves and must keep receiving events right through
+       this. */
     .plot-contour {
         position: absolute;
         inset: 0;
@@ -668,7 +671,19 @@
     </div>
     <div class="plot-col">
         <h2>Globe (orthographic)</h2>
-        <div class="plot-frame"><canvas id="globe"></canvas></div>
+        <div class="plot-frame">
+            <canvas id="globe"></canvas>
+            <!-- Same overlay role as #plotContour right above (and the
+                 same .plot-contour CSS, unchanged - both sit directly on
+                 a .plot-frame, at its exact size), just drawn into by
+                 drawGlobeContour (render.js) using the globe's own
+                 orthographic projection instead of the flat view's
+                 row/column one. Shares the main colorbar with #plot (see
+                 .colorbar-wrap below) rather than having one of its own,
+                 so the same colorbar hover that already drives
+                 drawFlatContour drives this one too. -->
+            <canvas id="globeContour" class="plot-contour"></canvas>
+        </div>
         <!-- Local (zoomed) is now a smaller panel stacked below the
              globe rather than its own flex column - see .local-overlay's
              own comment for why it's sized/placed the way it is (and
