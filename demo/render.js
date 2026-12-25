@@ -1884,6 +1884,22 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         return null;
     }
 
+    // Captured once, right here at page load, BEFORE updateUrlForSample()
+    // below ever gets to rewrite location.pathname. Either a plain visit
+    // or a 404.html deep-link redirect (see that file's own comment)
+    // both land on a real request for ".../index.html" - that's the one
+    // point in this page's life location.pathname is guaranteed to still
+    // end in "index.html", so this is the only safe place to strip it.
+    // Deriving this fresh from location.pathname on every
+    // updateUrlForSample() call instead (as an earlier version of this
+    // did) breaks after the first call: once the address bar has been
+    // rewritten to ".../GDPS", it no longer ends in "index.html", so the
+    // next call's own strip is a no-op and the whole previous path -
+    // "GDPS" included - gets used as the base to append the next sample
+    // name onto, piling up into ".../GDPSGDWPSGEFS..." with every
+    // further selection instead of replacing it.
+    var baseUrlPath = location.pathname.replace(/index\.html$/, "");
+
     // Keeps the address bar in sync with whichever sample is currently
     // selected, so the URL is always something that can be copied and
     // shared/reopened straight back into the same sample - not just
@@ -1895,8 +1911,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
     // local file, so the address bar is deliberately left alone there,
     // still showing whatever sample it last pointed at.
     function updateUrlForSample (name) {
-        var base = location.pathname.replace(/index\.html$/, "");
-        history.replaceState(null, "", base + name.replace(/\.grib2$/, ""));
+        history.replaceState(null, "", baseUrlPath + name.replace(/\.grib2$/, ""));
     }
 
     // Applied once, at page load, before the initial loadSample() call
