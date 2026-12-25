@@ -1884,29 +1884,35 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
         return null;
     }
 
+    // Keeps the address bar in sync with whichever sample is currently
+    // selected, so the URL is always something that can be copied and
+    // shared/reopened straight back into the same sample - not just
+    // right after landing on a deep link, but after every later
+    // dropdown change too. history.replaceState only changes what's
+    // displayed, not what's loaded, so this never triggers a reload.
+    // Not called for a locally loaded file (the file picker or a
+    // dropped file) - there's no URL that could reopen an arbitrary
+    // local file, so the address bar is deliberately left alone there,
+    // still showing whatever sample it last pointed at.
+    function updateUrlForSample (name) {
+        var base = location.pathname.replace(/index\.html$/, "");
+        history.replaceState(null, "", base + name.replace(/\.grib2$/, ""));
+    }
+
     // Applied once, at page load, before the initial loadSample() call
-    // below - a later change via the dropdown or a dropped file is
-    // untouched by this.
+    // below - a later change via the dropdown is instead kept in sync
+    // by updateUrlForSample() in the "change" handler just below.
     function applyDeepLinkedSample () {
         var requestedName = new URLSearchParams(location.search).get("sample") || location.hash.replace(/^#/, "");
         var matchedValue = findSampleOptionValue(requestedName);
         if (!matchedValue) return;
         sampleSelect.value = matchedValue;
-
-        // Cosmetic only: replaces a 404.html-forwarded
-        // ".../index.html?sample=HRDPS" (or a hand-typed
-        // "?sample=HRDPS") with the prettier
-        // ".../HRDPS" in the address bar, without
-        // triggering a reload - history.replaceState changes what's
-        // displayed, not what's loaded. Harmless if this isn't actually
-        // served from a path ending in index.html (falls back to
-        // appending to whatever directory path is already shown).
-        var base = location.pathname.replace(/index\.html$/, "");
-        history.replaceState(null, "", base + matchedValue.replace(/\.grib2$/, ""));
+        updateUrlForSample(matchedValue);
     }
 
     sampleSelect.addEventListener("change", function () {
         fileInput.value = "";
+        updateUrlForSample(sampleSelect.value);
         loadSample(sampleSelect.value);
     });
 
