@@ -666,16 +666,61 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw) {
     // shrinking it below the canvas-based baseline above, which still
     // governs every denser grid unchanged) fixes this generically,
     // rather than special-casing any one domain.
+    //
+    // The probe point itself has to track wherever the view is actually
+    // centered right now, not a fixed spot in the grid's own index
+    // space: midLonLat (this function's own lon0/lat0 above) is the
+    // grid array's geometric middle point, which is only the visible
+    // sub-point when yaw/pitch/roll are still at their default (0,0,0).
+    // Rotate a global or near-global grid (GEPS, REPS, GFS, GDPS,
+    // CanSIPS - anything whose domain covers enough of the sphere to
+    // have a meaningful "far side") far enough - a yaw near 180 degrees
+    // is the simplest way to hit it, but it's a continuous range, not
+    // one exact angle - and that fixed point ends up on the sphere's
+    // own far side, where projectToScreen correctly returns null for
+    // it. subpoint null short-circuited this whole block below,
+    // silently leaving pointSize at the canvas-only baseline for
+    // whatever's NOW actually facing the camera - producing a dense
+    // crosshatch of real, uncovered gaps centered on screen, not a
+    // limb/edge artifact, because that's exactly the region this
+    // measurement was supposed to cover and silently wasn't once the
+    // grid's own fixed midpoint rotated out of view.
+    //
+    // Fixed by converting the view's own current center - (lon0, lat0)
+    // in degrees, the same "straight ahead" point projectToScreen
+    // itself is built around - back to a native grid index via
+    // getIxIy (the inverse of getLonLat), and probing there instead.
+    // Falls back to the grid's own fixed array midpoint when that index
+    // lands outside the grid's own bounds - an ordinary regional domain
+    // like RAP or HRDPS, which doesn't wrap the sphere at all, so
+    // yawing it only ever moves the whole patch off-center rather than
+    // bringing a "far side" into view, and this fixed-midpoint
+    // measurement already behaved fine there before.
+    var midIx = Math.floor((nx - 1) / 2);
+    var midIy = Math.floor((ny - 1) / 2);
+    var probeLon = midLonLat[0];
+    var probeLat = midLonLat[1];
+    var lon0Deg = ((lon0 * 180 / Math.PI) % 360 + 360) % 360;
+    var lat0Deg = lat0 * 180 / Math.PI;
+    var viewIxIy = grid.getIxIy(lon0Deg, lat0Deg);
+    var viewIx = Math.round(viewIxIy[0]);
+    var viewIy = Math.round(viewIxIy[1]);
+    if (viewIx >= 0 && viewIx < nx && viewIy >= 0 && viewIy < ny) {
+        midIx = viewIx;
+        midIy = viewIy;
+        var probeLonLat = grid.getLonLat(midIx, midIy);
+        probeLon = probeLonLat[0];
+        probeLat = probeLonLat[1];
+    }
+
     if (nx > stride || ny > stride) {
-        var subpoint = projectToScreen(midLonLat[0], midLonLat[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+        var subpoint = projectToScreen(probeLon, probeLat, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
 
         if (subpoint !== null) {
-            var midIx = Math.floor((nx - 1) / 2);
-            var midIy = Math.floor((ny - 1) / 2);
             var maxNeighborGap = 0;
 
             if (nx > stride) {
-                var lonLatX = grid.getLonLat(midIx + stride, midIy);
+                var lonLatX = grid.getLonLat(Math.min(nx - 1, midIx + stride), midIy);
                 var neighborX = projectToScreen(lonLatX[0], lonLatX[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
                 if (neighborX !== null) {
                     maxNeighborGap = Math.max(maxNeighborGap, Math.hypot(neighborX[0] - subpoint[0], neighborX[1] - subpoint[1]));
