@@ -1082,8 +1082,15 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 // only ever has a handful to a few hundred native points in range in
 // the first place - HRDPS at ~2.5km spacing over a 100km-wide box is on
 // the order of 40x40).
-function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, radiusKm, mode, windowRatioRange) {
-    var size = canvas.width; // caller sets a fixed square size, same convention as the globe
+// Pure geography -> screen math for the local view's tangent-plane
+// projection, factored out of renderGridToLocalCanvas so drawLocalContour
+// (same idea as drawFlatContour, but for a local panel instead of #plot -
+// see its own comment) can place a grid point on screen exactly the same
+// way the panel itself was drawn, without needing to duplicate this by
+// hand. offsetKm is exposed alongside toScreen because
+// renderGridToLocalCanvas's own halfPx calculation needs raw km
+// distances between neighboring points, not their screen positions.
+function makeLocalProjector (centerLat, centerLon, radiusKm, size) {
     var cx = size / 2;
     var cy = size / 2;
     var scale = size / (2 * radiusKm); // canvas pixels per kilometer
@@ -1097,8 +1104,6 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     // than just a very large (and quickly clipped) number.
     var kmPerDegLon = KM_PER_DEG_LAT * Math.max(0.01, cosLat);
 
-    var ctx = canvas.getContext("2d");
-
     // Local tangent-plane offset (kilometers east/north of the center)
     // for an arbitrary lon/lat - shared by both the forward direction
     // (plotting a grid point) and the reverse one (the page's own hover
@@ -1109,7 +1114,7 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     // around rather than nearly all the way around the planet the long
     // way - the same wraparound a plain subtraction would otherwise get
     // wrong.
-    function localOffsetKm (lonDeg, latDeg) {
+    function offsetKm (lonDeg, latDeg) {
         var dLon = lonDeg - centerLon;
         dLon = ((dLon + 180) % 360 + 360) % 360 - 180;
         return {
@@ -1117,19 +1122,30 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
             north: (latDeg - centerLat) * KM_PER_DEG_LAT
         };
     }
+    function toScreen (lonDeg, latDeg) {
+        var offset = offsetKm(lonDeg, latDeg);
+        return [cx + offset.east * scale, cy - offset.north * scale];
+    }
 
-    var nx = grid.Nx;
-    var ny = grid.Ny;
+    return { cx: cx, cy: cy, scale: scale, offsetKm: offsetKm, toScreen: toScreen };
+}
 
-    // The window's own geographic box, then straight to a native ix/iy
-    // index range via getIxIy (the inverse of getLonLat, already
-    // implemented for every projection type this library supports - see
-    // its own comment) at the box's 4 corners - min/max across whichever
-    // corners resolve to a real index (a corner can fall outside a
-    // projection's own valid domain and come back undefined; skipped
-    // rather than treated as 0, which would otherwise silently pull the
-    // index range toward the grid's own corner instead of leaving it
-    // alone).
+// The window's own geographic box, then straight to a native ix/iy index
+// range via getIxIy (the inverse of getLonLat, already implemented for
+// every projection type this library supports - see its own comment) at
+// the box's 4 corners - min/max across whichever corners resolve to a
+// real index (a corner can fall outside a projection's own valid domain
+// and come back undefined; skipped rather than treated as 0, which would
+// otherwise silently pull the index range toward the grid's own corner
+// instead of leaving it alone). Factored out of renderGridToLocalCanvas
+// so drawLocalContour can run marching squares over exactly the same
+// window the panel itself was drawn from, rather than risking the two
+// drifting out of sync. Returns null if the window and grid don't
+// overlap at all.
+function computeLocalIndexWindow (grid, centerLat, centerLon, radiusKm) {
+    var KM_PER_DEG_LAT = 111.32;
+    var cosLat = Math.cos(centerLat * Math.PI / 180);
+    var kmPerDegLon = KM_PER_DEG_LAT * Math.max(0.01, cosLat);
     var dLatDeg = radiusKm / KM_PER_DEG_LAT;
     var dLonDeg = radiusKm / kmPerDegLon;
     var corners = [
@@ -1148,7 +1164,7 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
         iyMin = Math.min(iyMin, ixiy[1]);
         iyMax = Math.max(iyMax, ixiy[1]);
     }
-    if (ixMin === Infinity) return null; // every corner fell outside this grid's own domain - nothing to draw
+    if (ixMin === Infinity) return null; // every corner fell outside this grid's own domain
 
     // Padded by 1 index in every direction, then clamped to the grid's
     // real bounds: the 4 geographic corners above only bound the exact
@@ -1158,10 +1174,32 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     // still shows that neighbor rather than rendering nothing just
     // because the window's edges happened to land between grid points.
     ixMin = Math.max(0, Math.floor(ixMin) - 1);
-    ixMax = Math.min(nx - 1, Math.ceil(ixMax) + 1);
+    ixMax = Math.min(grid.Nx - 1, Math.ceil(ixMax) + 1);
     iyMin = Math.max(0, Math.floor(iyMin) - 1);
-    iyMax = Math.min(ny - 1, Math.ceil(iyMax) + 1);
+    iyMax = Math.min(grid.Ny - 1, Math.ceil(iyMax) + 1);
     if (ixMin > ixMax || iyMin > iyMax) return null; // window and grid don't overlap at all
+
+    return { ixMin: ixMin, ixMax: ixMax, iyMin: iyMin, iyMax: iyMax };
+}
+
+function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, radiusKm, mode, windowRatioRange) {
+    var size = canvas.width; // caller sets a fixed square size, same convention as the globe
+    var projector = makeLocalProjector(centerLat, centerLon, radiusKm, size);
+    var cx = projector.cx;
+    var cy = projector.cy;
+    var scale = projector.scale;
+    var localOffsetKm = projector.offsetKm;
+
+    var ctx = canvas.getContext("2d");
+
+    var nx = grid.Nx;
+
+    var win = computeLocalIndexWindow(grid, centerLat, centerLon, radiusKm);
+    if (!win) return null; // window and grid don't overlap at all
+    var ixMin = win.ixMin;
+    var ixMax = win.ixMax;
+    var iyMin = win.iyMin;
+    var iyMax = win.iyMax;
 
     // Cell half-size in screen pixels, from this grid's own local
     // spacing - computed once, from a single neighboring pair in each
@@ -1405,6 +1443,107 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
     ctx.restore();
 }
 
+// Same marching-squares idea as drawFlatContour (traces every point
+// where `ratios` crosses ratioThreshold as a black line), but for a
+// local panel's own tangent-plane projection instead of #plot's row/
+// column raster - a grid point's screen position has to go through the
+// same lon/lat -> local east/north offset -> pixel transform the panel
+// itself was drawn with (makeLocalProjector), rather than a destRow-
+// based pixel-center lookup, and runs over the exact same index window
+// renderGridToLocalCanvas itself used (computeLocalIndexWindow) so the
+// line can never drift out of sync with what's actually drawn beneath
+// it. Pass null to just clear any previous line - see drawFlatContour's
+// own comment for why that doubles as this canvas's resize handling
+// too. Unlike drawFlatContour there's no letterboxing to account for:
+// renderLocal sets localFitCanvas/localWindowCanvas's own backing
+// resolution to exactly their frame's CSS size, so this overlay's CSS
+// box (the same square, see its own CSS comment) is already the right
+// coordinate space with no further scale/offset needed beyond the
+// projector itself.
+function drawLocalContour (contourCanvasEl, grid, ratios, centerLat, centerLon, radiusKm, ratioThreshold) {
+    var ctx = contourCanvasEl.getContext("2d");
+    var rect = contourCanvasEl.getBoundingClientRect();
+    var dpr = window.devicePixelRatio || 1;
+    var w = Math.max(1, Math.round(rect.width * dpr));
+    var h = Math.max(1, Math.round(rect.height * dpr));
+    if (contourCanvasEl.width !== w || contourCanvasEl.height !== h) {
+        contourCanvasEl.width = w;
+        contourCanvasEl.height = h;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+
+    if (ratioThreshold === null || !grid || !ratios) return;
+
+    var win = computeLocalIndexWindow(grid, centerLat, centerLon, radiusKm);
+    if (!win) return;
+
+    var projector = makeLocalProjector(centerLat, centerLon, radiusKm, rect.width);
+    var nx = grid.Nx;
+    var threshold = ratioThreshold;
+
+    function cornerPos (ix, iy) {
+        var lonLat = grid.getLonLat(ix, iy);
+        return projector.toScreen(lonLat[0], lonLat[1]);
+    }
+    function lerpPoint (t, p0, p1) {
+        return [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t];
+    }
+
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.85)";
+    ctx.lineWidth = Math.max(1, rect.width / 400);
+    ctx.beginPath();
+
+    for (var iy = win.iyMin; iy < win.iyMax; iy++) {
+        for (var ix = win.ixMin; ix < win.ixMax; ix++) {
+            var v00 = ratios[iy * nx + ix];
+            var v10 = ratios[iy * nx + ix + 1];
+            var v01 = ratios[(iy + 1) * nx + ix];
+            var v11 = ratios[(iy + 1) * nx + ix + 1];
+            if (v00 === undefined || v10 === undefined || v01 === undefined || v11 === undefined) continue;
+
+            var a0 = v00 >= threshold;
+            var a1 = v10 >= threshold;
+            var a2 = v11 >= threshold;
+            var a3 = v01 >= threshold;
+            var eTop = a0 !== a1;
+            var eRight = a1 !== a2;
+            var eBottom = a3 !== a2;
+            var eLeft = a0 !== a3;
+            if (!eTop && !eRight && !eBottom && !eLeft) continue;
+
+            var p00 = cornerPos(ix, iy);
+            var p10 = cornerPos(ix + 1, iy);
+            var p11 = cornerPos(ix + 1, iy + 1);
+            var p01 = cornerPos(ix, iy + 1);
+
+            var pTop = eTop ? lerpPoint((threshold - v00) / (v10 - v00), p00, p10) : null;
+            var pRight = eRight ? lerpPoint((threshold - v10) / (v11 - v10), p10, p11) : null;
+            var pBottom = eBottom ? lerpPoint((threshold - v01) / (v11 - v01), p01, p11) : null;
+            var pLeft = eLeft ? lerpPoint((threshold - v00) / (v01 - v00), p00, p01) : null;
+
+            var pairs;
+            if (eTop && eRight && eBottom && eLeft) {
+                var avg = (v00 + v10 + v11 + v01) / 4;
+                pairs = (a0 === (avg >= threshold)) ? [[pTop, pLeft], [pRight, pBottom]] : [[pTop, pRight], [pLeft, pBottom]];
+            } else {
+                var active = [];
+                if (eTop) active.push(pTop);
+                if (eRight) active.push(pRight);
+                if (eBottom) active.push(pBottom);
+                if (eLeft) active.push(pLeft);
+                pairs = [active];
+            }
+
+            for (var k = 0; k < pairs.length; k++) {
+                ctx.moveTo(pairs[k][0][0], pairs[k][0][1]);
+                ctx.lineTo(pairs[k][1][0], pairs[k][1][1]);
+            }
+        }
+    }
+    ctx.stroke();
+}
+
 // Everything below is page wiring, not decoder logic: load bytes (either
 // a bundled sample under samples/, fetched relative to this page, or a
 // user-picked file via <input type="file">), decode with grib2class the
@@ -1421,12 +1560,14 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
     // same window and only ever differ in how they color it.
     var localFitCanvas = document.getElementById("localFit");
     var localFitFrame = localFitCanvas.parentElement;
+    var localFitContourCanvas = document.getElementById("localFitContour");
     var localFitColorbar = document.getElementById("localFitColorbar");
     var localFitColorbarMin = document.getElementById("localFitColorbarMin");
     var localFitColorbarMid = document.getElementById("localFitColorbarMid");
     var localFitColorbarMax = document.getElementById("localFitColorbarMax");
     var localWindowCanvas = document.getElementById("localWindow");
     var localWindowFrame = localWindowCanvas.parentElement;
+    var localWindowContourCanvas = document.getElementById("localWindowContour");
     var localWindowColorbar = document.getElementById("localWindowColorbar");
     var localWindowColorbarMin = document.getElementById("localWindowColorbarMin");
     var localWindowColorbarMid = document.getElementById("localWindowColorbarMid");
@@ -1513,6 +1654,19 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
     // same threshold instead of it staying stretched to the old size
     // until the next mousemove.
     var currentContourRatio = null;
+    // The local view's own last-rendered {ratioMin, ratioMax} per panel
+    // (renderGridToLocalCanvas's own return value, cached by renderLocal
+    // below) plus whatever bar-fraction (0..1, or null) each panel's own
+    // colorbar is currently being hovered at - together enough to redraw
+    // either panel's drawLocalContour line (the bar-fraction converts to
+    // an actual ratio threshold via that panel's own current range, the
+    // same conversion updateLocalColorbar already does for its labels)
+    // after a center/radius change or a frame resize, same idea as
+    // currentContourRatio above.
+    var currentLocalFitRange = null;
+    var currentLocalWindowRange = null;
+    var currentLocalFitContourRatio = null;
+    var currentLocalWindowContourRatio = null;
 
     // Current view orientation, in radians - reset to centered/unrotated
     // whenever a new domain is decoded (see decodeAndRender), so each
@@ -1641,6 +1795,26 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
     // same radius, only the color mapping differs (see
     // renderGridToLocalCanvas's own header comment) - and each panel's
     // own colorbar key underneath it.
+    // Redraws one local panel's own contour line from whatever bar-
+    // fraction (0..1, or null if that colorbar isn't currently being
+    // hovered) its colorbar is at, converting that fraction to an actual
+    // ratio threshold via this panel's own CURRENT {ratioMin, ratioMax} -
+    // the same conversion updateLocalColorbar already does for that
+    // panel's own labels. Recomputing the threshold fresh here (rather
+    // than caching an already-converted one) is what keeps the line
+    // correct across a center/radius change: "fit" mode's own range can
+    // shift on every single render, so a threshold computed against last
+    // render's range would silently drift from what the colorbar itself
+    // is now showing.
+    function redrawLocalContour (contourCanvasEl, range, barRatio, lat, lon, radiusKm) {
+        if (barRatio === null || !range) {
+            drawLocalContour(contourCanvasEl, null, null, lat, lon, radiusKm, null);
+            return;
+        }
+        var threshold = range.ratioMin + barRatio * (range.ratioMax - range.ratioMin);
+        drawLocalContour(contourCanvasEl, currentGrid, currentRatios, lat, lon, radiusKm, threshold);
+    }
+
     function renderLocal () {
         if (!currentGrid) return;
         var fitSize = localFitFrame.clientWidth;
@@ -1659,12 +1833,16 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
         localFitCanvas.height = fitSize;
         var fitRange = renderGridToLocalCanvas(currentGrid, currentRatios, localFitCanvas, lat, lon, radiusKm, "fit");
         updateLocalColorbar(localFitColorbarMin, localFitColorbarMid, localFitColorbarMax, fitRange, unit);
+        currentLocalFitRange = fitRange;
+        redrawLocalContour(localFitContourCanvas, fitRange, currentLocalFitContourRatio, lat, lon, radiusKm);
 
         var windowRatioRange = pickWindowRatioRange(currentGrid, lat, lon, currentDisplayRange);
         localWindowCanvas.width = windowSize;
         localWindowCanvas.height = windowSize;
         var windowRange = renderGridToLocalCanvas(currentGrid, currentRatios, localWindowCanvas, lat, lon, radiusKm, "windowed", windowRatioRange);
         updateLocalColorbar(localWindowColorbarMin, localWindowColorbarMid, localWindowColorbarMax, windowRange, unit);
+        currentLocalWindowRange = windowRange;
+        redrawLocalContour(localWindowContourCanvas, windowRange, currentLocalWindowContourRatio, lat, lon, radiusKm);
     }
 
     // Dragging the globe tilts it (pitch) and spins it around the N-S
@@ -2041,6 +2219,67 @@ function drawLocalCrosshair (ctx, cx, cy, size) {
         drawFlatContour(null);
         hideHoverTooltip();
     });
+
+    // Same idea as the main colorbar's own pointermove/pointerleave pair
+    // just above, for one of the local view's two panels - getRange/
+    // setBarRatio parameterize over which panel (Fit or Windowed) so
+    // this only has to be written once. A local colorbar's own
+    // 0..1 bar-fraction isn't directly a ratio into currentRatios the
+    // way the main colorbar's is: it first has to be re-expanded through
+    // that panel's own CURRENT {ratioMin, ratioMax} window (exactly what
+    // redrawLocalContour already does for the contour line) before
+    // colorbarHoverBlocks - which expects a ratio in that same "global"
+    // 0..1 space the main colorbar and currentDisplayRange both use -
+    // can turn it into a physical value for the tooltip.
+    function wireLocalColorbarHover (colorbarCanvasEl, contourCanvasEl, getRange, setBarRatio) {
+        colorbarCanvasEl.addEventListener("pointermove", function (e) {
+            if (!currentGrid) return;
+            var lat = parseFloat(localLatInput.value);
+            var lon = parseFloat(localLonInput.value);
+            var radiusKm = parseFloat(localRadiusInput.value);
+            if (isNaN(lat) || isNaN(lon)) return;
+            if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
+
+            var rect = colorbarCanvasEl.getBoundingClientRect();
+            var barRatio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            setBarRatio(barRatio);
+
+            var range = getRange();
+            redrawLocalContour(contourCanvasEl, range, barRatio, lat, lon, radiusKm);
+
+            if (range && currentDisplayRange) {
+                var actualRatio = range.ratioMin + barRatio * (range.ratioMax - range.ratioMin);
+                showHoverTooltip(e.clientX, e.clientY, colorbarHoverBlocks(actualRatio));
+            } else {
+                hideHoverTooltip();
+            }
+        });
+        colorbarCanvasEl.addEventListener("pointerleave", function () {
+            setBarRatio(null);
+            var lat = parseFloat(localLatInput.value);
+            var lon = parseFloat(localLonInput.value);
+            var radiusKm = parseFloat(localRadiusInput.value);
+            if (!isNaN(lat) && !isNaN(lon)) {
+                if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
+                drawLocalContour(contourCanvasEl, null, null, lat, lon, radiusKm, null);
+            }
+            hideHoverTooltip();
+        });
+    }
+    wireLocalColorbarHover(localFitColorbar, localFitContourCanvas,
+        function () {
+            return currentLocalFitRange;
+        },
+        function (r) {
+            currentLocalFitContourRatio = r;
+        });
+    wireLocalColorbarHover(localWindowColorbar, localWindowContourCanvas,
+        function () {
+            return currentLocalWindowRange;
+        },
+        function (r) {
+            currentLocalWindowContourRatio = r;
+        });
 
     // The globe is a continuous projection rather than a 1:1 pixel grid,
     // so recovering a grid value takes the actual inverse projection

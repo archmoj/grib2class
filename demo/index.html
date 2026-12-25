@@ -140,10 +140,27 @@
        #localWindow (which always fill this box exactly, like #globe
        fills .plot-frame). */
     .local-frame {
+        position: relative;
         width: 100%;
         aspect-ratio: 1;
         overflow: hidden;
         border: 1px solid #ccc;
+    }
+    /* Transparent overlay sitting right on top of #localFit/#localWindow,
+       exactly their own size - same role and same gotchas as #plot's own
+       .plot-contour (see that rule's comment): a <canvas> needs an
+       explicit width/height, not just inset: 0, to actually fill its
+       positioned ancestor, and the generic canvas { background: #fff }
+       rule above needs overriding here or it'd paint over the map
+       underneath instead of just adding a line on top of it. Drawn into
+       by drawLocalContour (render.js). */
+    .local-contour {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        background: transparent;
     }
     /* Each local panel's own small colorbar key, directly below its
        square - unlike .colorbar-wrap (an absolute overlay pinned over
@@ -164,6 +181,7 @@
         height: 10px;
         border: 1px solid #ccc;
         border-radius: 0.2rem;
+        cursor: crosshair;
     }
     .local-colorbar-labels {
         display: flex;
@@ -678,7 +696,10 @@
             <div class="local-pair">
                 <div class="local-panel">
                     <div class="local-panel-label">Fit</div>
-                    <div class="local-frame"><canvas id="localFit"></canvas></div>
+                    <div class="local-frame">
+                        <canvas id="localFit"></canvas>
+                        <canvas id="localFitContour" class="local-contour"></canvas>
+                    </div>
                     <div class="local-colorbar-wrap">
                         <canvas id="localFitColorbar" class="local-colorbar"></canvas>
                         <div class="local-colorbar-labels">
@@ -690,7 +711,10 @@
                 </div>
                 <div class="local-panel">
                     <div class="local-panel-label">Windowed (&plusmn;1/3 shared)</div>
-                    <div class="local-frame"><canvas id="localWindow"></canvas></div>
+                    <div class="local-frame">
+                        <canvas id="localWindow"></canvas>
+                        <canvas id="localWindowContour" class="local-contour"></canvas>
+                    </div>
                     <div class="local-colorbar-wrap">
                         <canvas id="localWindowColorbar" class="local-colorbar"></canvas>
                         <div class="local-colorbar-labels">
