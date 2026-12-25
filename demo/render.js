@@ -199,33 +199,39 @@ function computeDisplayRange (grid) {
 }
 
 // Draws colorscale()'s own red/white/blue diverging scale as a
-// horizontal gradient, low end (ratio 0) at the left through to high
-// end (ratio 1) at the right - straight from that function, so the key
-// can never drift out of sync with what renderGridToCanvas/
-// renderGridToGlobeCanvas actually draw. Grid-independent (colorscale
-// takes only a 0..1 ratio), so this only needs to run once per canvas,
-// not on every decode - canvas.width stays modest (one column of pixels
-// per ratio step is already smoother than the eye can tell apart) and is
-// upscaled to the full column width by CSS/the browser's own smooth
-// (non-pixelated) image scaling.
+// horizontal gradient, low end (rangeMin, default 0) at the left through
+// to high end (rangeMax, default 1) at the right - straight from that
+// function, so the key can never drift out of sync with what
+// renderGridToCanvas/renderGridToGlobeCanvas actually draw. canvas.width
+// stays modest (one column of pixels per ratio step is already smoother
+// than the eye can tell apart) and is upscaled to the full column width
+// by CSS/the browser's own smooth (non-pixelated) image scaling.
 //
-// Always the FULL 0..1 gradient, never a narrower slice of it - this is
-// also what the local view's two panels use for their own colorbar keys
-// (see updateLocalColorbar), even though each of them maps a different,
-// often narrower, physical range onto it: renderGridToLocalCanvas
-// remaps each panel's own [ratioMin, ratioMax] window onto the FULL
-// [0, 1] color range before calling colorscale() (see its own header
-// comment), so whatever's actually painted on screen already spans the
-// complete black-blue-white-red-black gradient drawn here - only the
-// physical values AT the gradient's two ends differ panel to panel,
-// which is exactly what updateLocalColorbar's own min/mid/max labels
-// capture. Drawing a narrower slice of the gradient here instead (an
-// earlier version of this function did, via a since-removed
-// renderColorbarSlice) would show a key whose colors don't match the
-// panel at all - a window with a narrow ratio range would get a key
-// that's mostly one washed-out shade instead of the full vivid range
-// actually visible in that panel.
-function renderColorbar (canvas) {
+// The default FULL 0..1 gradient is grid-independent (colorscale takes
+// only a 0..1 ratio), so for the main colorbar and the local view's
+// "Fit" panel key - both called with no range, see the page-wiring
+// section below - this only ever needs to run once per canvas, not on
+// every decode: renderGridToCanvas/renderGridToGlobeCanvas/
+// renderGridToLocalCanvas's own "fit" mode all remap their actual
+// [ratioMin, ratioMax] window onto this FULL [0, 1] range before calling
+// colorscale() (see renderGridToLocalCanvas's own header comment), so
+// whatever's actually painted on screen already spans the complete
+// black-blue-white-red-black gradient drawn here regardless of range -
+// only the physical values AT the gradient's two ends differ, which is
+// exactly what updateLocalColorbar's own min/mid/max labels capture.
+//
+// The local view's "Windowed" panel is the one caller that passes an
+// explicit, non-[0,1] range (see renderLocal, which re-calls this
+// every time pickWindowRatioRange may have picked a different half) -
+// renderGridToLocalCanvas's own "windowed" mode colors a point by its
+// real ratio directly against colorscale(), with no remap-to-full-
+// contrast stretch, so the key has to show that same real [ratioMin,
+// ratioMax] slice of the gradient to match - the lower half's key reads
+// dark-blue-white, the upper half's reads white-red-dark, never both.
+function renderColorbar (canvas, rangeMin, rangeMax) {
+    if (rangeMin === undefined) rangeMin = 0;
+    if (rangeMax === undefined) rangeMax = 1;
+    var span = rangeMax - rangeMin;
     var w = 256;
     var h = 1;
     canvas.width = w;
@@ -233,7 +239,7 @@ function renderColorbar (canvas) {
     var ctx = canvas.getContext("2d");
     var img = ctx.createImageData(w, h);
     for (var x = 0; x < w; x++) {
-        var c = colorscale(x / (w - 1));
+        var c = colorscale(rangeMin + (x / (w - 1)) * span);
         var blended = blendOverColor(c);
         var q = 4 * x;
         img.data[q + 0] = blended.r;
@@ -1060,14 +1066,20 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 //               elsewhere on the page (a field that's uniform within
 //               the window reads as uniform here regardless of its
 //               value, same as it would zooming a photo into clear sky).
-//   "windowed" - stretches a fixed slice of the *shared* ratio scale
-//               (windowRatioRange, one of 2 halves - {0,0.5} or {0.5,1} -
-//               chosen by the caller's pickWindowRatioRange) across the
-//               full color range instead. Less contrast than "fit" in
-//               general, but a color here still means roughly the same
-//               physical value it does on the shared colorbar, the flat
-//               view and the globe - just zoomed into half of that scale
-//               rather than all of it.
+//   "windowed" - no stretch at all: z is clamped into a fixed half of the
+//               *shared* ratio scale (windowRatioRange, {0,0.5} or
+//               {0.5,1} - chosen by the caller's pickWindowRatioRange)
+//               and fed straight to colorscale(), so a color here means
+//               exactly the same physical value it does on the shared
+//               colorbar, the flat view and the globe - just restricted
+//               to whichever half the chosen point falls in. Since
+//               colorscale() itself runs black-blue-white as its input
+//               climbs 0 to 0.5 and white-red-black as it climbs 0.5 to
+//               1, this means the lower half always reads dark-blue-white
+//               and the upper half always reads white-red-dark - the
+//               panel's own colorbar key (see renderLocal) is redrawn to
+//               match whichever half is current, unlike "fit"'s key
+//               (always the full gradient, grid-independent, drawn once).
 // Returns the {ratioMin, ratioMax} actually used (so the caller can
 // label its colorbar key in physical units - see updateLocalColorbar),
 // or null if nothing in the window had any data to draw at all.
@@ -1290,17 +1302,35 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     // shared by both passes below so a given point always comes out the
     // exact same color no matter which pass ends up drawing (or
     // overdrawing) it. Same mid-gray-at-roughly-half-alpha treatment as
-    // renderGridToCanvas's own NaN case (see its comment), and the same
-    // [ratioMin, ratioMax] clamped remap documented on this function's
-    // own header comment for a real value.
+    // renderGridToCanvas's own NaN case (see its comment) either way; a
+    // real value's own [ratioMin, ratioMax] handling differs by mode -
+    // see this function's own header comment for what "fit" vs
+    // "windowed" mean:
+    //   "fit"     - remaps z onto a FRESH 0..1 relative to this window's
+    //               own [ratioMin, ratioMax] (its actual data min/max),
+    //               then runs the complete colorscale() gradient on that -
+    //               maximum contrast, but a color here can mean anything
+    //               depending on the window's own range.
+    //   "windowed" - no remap: z is clamped straight into [ratioMin,
+    //               ratioMax] (one of pickWindowRatioRange's two fixed
+    //               halves) and fed to colorscale() as-is, so this always
+    //               reads a real, true slice of the shared gradient - the
+    //               lower half {0, 0.5} only ever runs dark-blue-white,
+    //               the upper half {0.5, 1} only ever runs white-red-dark,
+    //               matching renderColorbar's own key for this panel
+    //               (see renderLocal, which redraws that key to match).
     function colorFor (z) {
         var c;
         if (z === undefined) {
             c = { r: 127 / 255, g: 127 / 255, b: 127 / 255, a: 127 / 255 };
-        } else {
+        } else if (mode === "fit") {
             var remapped = ratioSpan > 0 ? (z - ratioMin) / ratioSpan : 0.5;
             if (remapped < 0) remapped = 0; else if (remapped > 1) remapped = 1;
             c = colorscale(remapped);
+        } else {
+            var clamped = z;
+            if (clamped < ratioMin) clamped = ratioMin; else if (clamped > ratioMax) clamped = ratioMax;
+            c = colorscale(clamped);
         }
         return blendOverColor(c);
     }
@@ -1778,15 +1808,19 @@ function drawGlobeContour (contourCanvasEl, grid, pitch, roll, yaw, valueThresho
     // Grid-independent (colorscale() takes only a 0..1 ratio - see its
     // own comment), so this runs once here rather than on every decode;
     // decodeAndRender below only ever updates the three text labels
-    // beside it. The local view's own two colorbar keys are identically
-    // grid-independent and get the same one-time treatment (see
-    // updateLocalColorbar, which only ever touches their labels) -
-    // they're drawn here, not declared next to localFitCanvas etc. above,
-    // simply because this is where renderColorbar's own one-time-ness is
-    // already established and explained.
+    // beside it. The local view's "Fit" panel key is identically
+    // grid-independent and gets the same one-time treatment (see
+    // updateLocalColorbar, which only ever touches its labels) - it's
+    // drawn here, not declared next to localFitCanvas above, simply
+    // because this is where renderColorbar's own one-time-ness is
+    // already established and explained. localWindowColorbar is NOT
+    // drawn here - unlike the other two, it isn't grid-independent (see
+    // renderColorbar's own header comment on the "Windowed" panel), so
+    // renderLocal draws it fresh every time, starting blank until the
+    // first renderLocal() call below has an actual grid and window to
+    // read a range from.
     renderColorbar(colorbarCanvas);
     renderColorbar(localFitColorbar);
-    renderColorbar(localWindowColorbar);
 
     // demo/index.html loads grib2class.browser.min.js as a plain,
     // synchronous <script> right before this one (no defer/async), so by
@@ -1927,19 +1961,20 @@ function drawGlobeContour (contourCanvasEl, grid, pitch, roll, yaw, valueThresho
     }
 
     // Picks which half of the shared ratio scale the "windowed" panel
-    // (see renderGridToLocalCanvas's own header comment) should stretch
-    // across its full color range: whichever half contains the value
-    // exactly at the chosen center point (lat/lon, averaged across
-    // members the same way sampleGlobeValues reports them individually -
-    // a single scalar is needed here to pick ONE of the 2 halves, so an
-    // ensemble's spread isn't meaningful to preserve at this step the
-    // way it is for the hover tooltip). Stretched across colorscale()'s
-    // own black-blue-white-red-black gradient (see renderColorbar's
-    // comment), the lower half {0, 0.5} always reads black-to-white and
-    // the upper half {0.5, 1} always reads white-to-black - "dark" is
-    // always the end nearest the file's overall min or max, "white" is
-    // always the end nearest its overall midpoint, whichever half is
-    // picked. Falls back to the lower half when there's no usable value
+    // (see renderGridToLocalCanvas's own header comment) should color
+    // against: whichever half contains the value exactly at the chosen
+    // center point (lat/lon, averaged across members the same way
+    // sampleGlobeValues reports them individually - a single scalar is
+    // needed here to pick ONE of the 2 halves, so an ensemble's spread
+    // isn't meaningful to preserve at this step the way it is for the
+    // hover tooltip). Taken straight from colorscale()'s own
+    // black-blue-white-red-black gradient (see renderColorbar's and
+    // colorFor's own comments) with no remap, the lower half {0, 0.5}
+    // always reads dark-blue-white and the upper half {0.5, 1} always
+    // reads white-red-dark - "dark" is always the end nearest the file's
+    // overall min or max, "white" is always the end nearest its overall
+    // midpoint, whichever half is picked. Falls back to the lower half
+    // when there's no usable value
     // at the chosen point at all - the point sits outside every member's
     // own coverage, or the file's whole range is degenerate
     // (displayRange.max === displayRange.min, nothing to zoom into
@@ -2053,6 +2088,12 @@ function drawGlobeContour (contourCanvasEl, grid, pitch, roll, yaw, valueThresho
         redrawLocalContour(localFitContourCanvas, fitRange, currentLocalFitContourRatio, lat, lon, radiusKm);
 
         var windowRatioRange = pickWindowRatioRange(currentGrid, lat, lon, currentDisplayRange);
+        // Redrawn every call, not just once like localFitColorbar above -
+        // see renderColorbar's own header comment on why the "Windowed"
+        // key isn't grid-independent the way the other two are: this is
+        // the one place the picked half's own {min, max} actually changes
+        // which slice of colorscale() gets drawn.
+        renderColorbar(localWindowColorbar, windowRatioRange.min, windowRatioRange.max);
         localWindowCanvas.width = windowSize;
         localWindowCanvas.height = windowSize;
         var windowRange = renderGridToLocalCanvas(currentGrid, currentRatios, localWindowCanvas, lat, lon, radiusKm, "windowed", windowRatioRange);
