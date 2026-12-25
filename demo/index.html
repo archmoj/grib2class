@@ -150,35 +150,6 @@
         background: #fafafa;
         min-height: 2rem;
     }
-    /* A horizontal key for the same red/white/blue diverging colorscale
-       colorscale() applies to both #plot and #globe (render.js's own
-       renderColorbar draws it, once, straight from that function - not
-       a separate palette definition that could drift out of sync with
-       the actual rendering) - low end left, high end right, the
-       fully-transparent (over this white background) midpoint in
-       between. decodeAndRender fills in colorbarMin/Mid/Max with this
-       grid's own actual decoded range on every file loaded, so the
-       labels always match whatever's currently drawn rather than being
-       a generic 0..1 scale. image-rendering is left at its smooth
-       default (unlike #plot's pixelated) since this is a continuous
-       gradient, not a grid of discrete native-resolution samples. */
-    .colorbar-wrap {
-        margin-bottom: 0.5rem;
-    }
-    .colorbar {
-        display: block;
-        width: 100%;
-        height: 14px;
-        border: 1px solid #ccc;
-        border-radius: 0.2rem;
-    }
-    .colorbar-labels {
-        display: flex;
-        justify-content: space-between;
-        font-size: var(--font-size-meta);
-        color: #444;
-        margin-top: 0.2rem;
-    }
     /* Both views sit in an identically-sized square "frame": width:100%
        of the (equally-sized) .plot-col, aspect-ratio:1 for the height,
        so #plot and #globe always end up the same size as each other
@@ -189,8 +160,10 @@
        visible rather than showing a native-resolution crop of it.
        overflow: hidden is mostly a formality here (nothing should
        actually overflow once #plot is scaled to fit) but is cheap
-       insurance against any rounding at the edges. */
+       insurance against any rounding at the edges. position: relative
+       anchors .colorbar-wrap's own absolute positioning below. */
     .plot-frame {
+        position: relative;
         width: 100%;
         aspect-ratio: 1;
         overflow: hidden;
@@ -205,6 +178,54 @@
         display: flex;
         align-items: center;
         justify-content: center;
+    }
+    /* A horizontal key for the same red/white/blue diverging colorscale
+       colorscale() applies to both #plot and #globe (render.js's own
+       renderColorbar draws it, once, straight from that function - not
+       a separate palette definition that could drift out of sync with
+       the actual rendering) - low end left, high end right, the
+       fully-transparent (over this white background) midpoint in
+       between. decodeAndRender fills in colorbarMin/Mid/Max with this
+       grid's own actual decoded range on every file loaded, so the
+       labels always match whatever's currently drawn rather than being
+       a generic 0..1 scale.
+       Positioned as an overlay pinned to the bottom of #plot's own
+       square frame, rather than taking extra height above or below
+       either column, so the Flat/Globe frames stay the same size as
+       each other (adding a same-height element to only one column
+       would otherwise push its square frame down, out of alignment
+       with the other one). This only sits over genuinely empty space
+       for a domain wide enough to letterbox at this frame's aspect
+       ratio (every bundled sample here does); a near-square or
+       pillarboxed domain's own map could show underneath it instead -
+       the semi-opaque background and border below keep the key legible
+       either way, and pointer-events: none keeps the flat view's own
+       hover tooltip working right through it, exactly as if it weren't
+       there. */
+    .colorbar-wrap {
+        position: absolute;
+        left: 0.5rem;
+        right: 0.5rem;
+        bottom: 0.5rem;
+        pointer-events: none;
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px solid #ccc;
+        border-radius: 0.3rem;
+        padding: 0.35rem 0.5rem;
+    }
+    .colorbar {
+        display: block;
+        width: 100%;
+        height: 14px;
+        border: 1px solid #ccc;
+        border-radius: 0.2rem;
+    }
+    .colorbar-labels {
+        display: flex;
+        justify-content: space-between;
+        font-size: var(--font-size-meta);
+        color: #444;
+        margin-top: 0.2rem;
     }
     canvas {
         display: block;
@@ -391,18 +412,20 @@
 <div class="plots">
     <div class="plot-col">
         <h2>Flat (grid-indexed)</h2>
-        <div class="plot-frame"><canvas id="plot"></canvas></div>
+        <div class="plot-frame">
+            <canvas id="plot"></canvas>
+            <div class="colorbar-wrap">
+                <canvas id="colorbar" class="colorbar"></canvas>
+                <div class="colorbar-labels">
+                    <span id="colorbarMin"></span>
+                    <span id="colorbarMid"></span>
+                    <span id="colorbarMax"></span>
+                </div>
+            </div>
+        </div>
     </div>
     <div class="plot-col">
         <h2>Globe (orthographic)</h2>
-        <div class="colorbar-wrap">
-            <canvas id="colorbar" class="colorbar"></canvas>
-            <div class="colorbar-labels">
-                <span id="colorbarMin"></span>
-                <span id="colorbarMid"></span>
-                <span id="colorbarMax"></span>
-            </div>
-        </div>
         <div class="plot-frame"><canvas id="globe"></canvas></div>
     </div>
 </div>
