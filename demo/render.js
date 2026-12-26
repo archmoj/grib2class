@@ -1,6 +1,6 @@
 "use strict";
 
-// Post-processing/rendering logic (colorscale, the flat/globe/local
+// Post-processing/rendering logic (colorScale, the flat/globe/local
 // canvas renderers, contour tracing, ...) lives in grib2class's own
 // postprocess module now, not here - see postprocess.js's own header
 // comment for why, and for exactly which two call sites below
@@ -33,10 +33,10 @@ var unprojectFromScreen = postprocess.unprojectFromScreen;
 var renderGridToGlobeCanvas = postprocess.renderGridToGlobeCanvas;
 var renderGridToLocalCanvas = postprocess.renderGridToLocalCanvas;
 var drawFlatContour = postprocess.drawFlatContour;
-var flatCanvasColRow = postprocess.flatCanvasColRow;
+var flatCanvasToColRow = postprocess.flatCanvasToColRow;
 var drawLocalContour = postprocess.drawLocalContour;
 var drawGlobeContour = postprocess.drawGlobeContour;
-var drawGraticule = postprocess.drawGraticule;
+var drawGlobeGraticule = postprocess.drawGlobeGraticule;
 var drawLocalCrosshair = postprocess.drawLocalCrosshair;
 var sampleFlatValues = postprocess.sampleFlatValues;
 var sampleGlobeValues = postprocess.sampleGlobeValues;
@@ -186,7 +186,7 @@ function countGribMessages (bytes) {
     var plotContourCanvas = document.getElementById("plotContour");
     var globeContourCanvas = document.getElementById("globeContour");
 
-    // Grid-independent (colorscale() takes only a 0..1 ratio - see its
+    // Grid-independent (colorScale() takes only a 0..1 ratio - see its
     // own comment), so this runs once here rather than on every decode;
     // decodeAndRender below only ever updates the three text labels
     // beside it. The local view's "Local-Range" panel key (code: "fit")
@@ -296,13 +296,13 @@ function countGribMessages (bytes) {
     var yaw = 0;
 
     // The handful of values projectToScreen/unprojectFromScreen/
-    // drawGraticule all need to place themselves on the current globe
+    // drawGlobeGraticule all need to place themselves on the current globe
     // view - lon0 (the domain's own mid-point longitude, offset by the
     // current yaw) plus pitch/roll/lat0 broken into their sin/cos pairs,
     // and the view's own screen-space circle (cx, cy, radius) for a
     // `size`-square canvas. Factored out once here rather than
     // recomputed inline at each of its three call sites (the hover
-    // readout, the right-click recenter, and drawGraticule below) -
+    // readout, the right-click recenter, and drawGlobeGraticule below) -
     // those all need to agree on exactly the same camera, so one
     // function computing it is one less way for them to quietly drift
     // apart. margin matches renderGridToGlobeCanvas's own (size / 300,
@@ -347,7 +347,7 @@ function countGribMessages (bytes) {
     // result - that used to be how this worked, but a browser's
     // minify-scaling behavior isn't guaranteed to stay nearest-neighbor
     // under image-rendering: pixelated the way magnification is, so it
-    // was quietly blending colorscale()'s already-correct per-pixel
+    // was quietly blending colorScale()'s already-correct per-pixel
     // colors together on display, for every field, not just a visually
     // noisier ensemble-derived one.
     function renderGlobe () {
@@ -384,7 +384,7 @@ function countGribMessages (bytes) {
         // set up and left active.
         var contourRect = globeContourCanvas.getBoundingClientRect();
         var basis = globeCameraBasis(contourRect.width);
-        drawGraticule(globeContourCanvas.getContext("2d"), basis.cx, basis.cy, basis.radius,
+        drawGlobeGraticule(globeContourCanvas.getContext("2d"), basis.cx, basis.cy, basis.radius,
             basis.lon0, basis.sinLat0, basis.cosLat0, basis.cosRoll, basis.sinRoll, basis.cosPitch, basis.sinPitch,
             contourRect.width);
     }
@@ -496,7 +496,7 @@ function countGribMessages (bytes) {
         // see renderColorbar's own header comment on why the "Base-Range"
         // key isn't grid-independent the way the other two are: this is
         // the one place the picked half's own {min, max} actually changes
-        // which slice of colorscale() gets drawn.
+        // which slice of colorScale() gets drawn.
         renderColorbar(localWindowColorbar, windowRatioRange.min, windowRatioRange.max);
         localWindowCanvas.width = windowSize;
         localWindowCanvas.height = windowSize;
@@ -647,7 +647,7 @@ function countGribMessages (bytes) {
     canvas.addEventListener("pointermove", function (e) {
         if (!currentGrid) return;
 
-        var hit = flatCanvasColRow(canvas, currentGrid, e.clientX, e.clientY);
+        var hit = flatCanvasToColRow(canvas, currentGrid, e.clientX, e.clientY);
         if (!hit) {
             hideHoverTooltip();
             return;
@@ -666,14 +666,14 @@ function countGribMessages (bytes) {
     // as the Local view's new center, instead of popping up the browser's
     // native context menu - the same shortcut as the globe's own
     // contextmenu handler below, just using this view's direct pixel-to-
-    // grid-index lookup (flatCanvasColRow, shared with the pointermove
+    // grid-index lookup (flatCanvasToColRow, shared with the pointermove
     // handler just above) rather than the globe's inverse projection,
     // since #plot is a 1:1 pixel grid and the globe isn't.
     canvas.addEventListener("contextmenu", function (e) {
         e.preventDefault();
         if (!currentGrid) return;
 
-        var hit = flatCanvasColRow(canvas, currentGrid, e.clientX, e.clientY);
+        var hit = flatCanvasToColRow(canvas, currentGrid, e.clientX, e.clientY);
         if (!hit) return; // clicked the letterboxed margin, not the drawn content
 
         var row = flatRowIsFlipped(currentGrid) ? (currentGrid.Ny - 1 - hit.destRow) : hit.destRow;
@@ -719,7 +719,7 @@ function countGribMessages (bytes) {
     // a regular hover tooltip (showHoverTooltip, shared with #plot's and
     // the globe's own hover handling). ratio is just the fraction of the
     // way across the bar's own width, since renderColorbar draws
-    // colorscale()'s full 0..1 gradient edge to edge with no margin.
+    // colorScale()'s full 0..1 gradient edge to edge with no margin.
     colorbarCanvas.addEventListener("pointermove", function (e) {
         var rect = colorbarCanvas.getBoundingClientRect();
         var ratio = (e.clientX - rect.left) / rect.width;

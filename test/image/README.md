@@ -28,7 +28,7 @@ domains (see that file's own header comment):
   (`drawFlatContour`) drawn on top.
 - `postprocess-globe-<domain>.render.png` - the same five domains, each
   composited at a fixed 600x600 with its own contour line
-  (`drawGlobeContour`) AND lat/lon graticule (`drawGraticule`) drawn on
+  (`drawGlobeContour`) AND lat/lon graticule (`drawGlobeGraticule`) drawn on
   top.
 - `postprocess-local-range-<domain>.render.png` - GEPS, GDPS, RDPS,
   HRDPS, each a 600x600 "Local-Range" (fit-mode)

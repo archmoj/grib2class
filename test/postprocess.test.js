@@ -95,26 +95,26 @@ test("computeDisplayRange(): returns the real min/max in physical units, null wh
     assert.equal(postprocess.computeDisplayRange(allNaN), null);
 });
 
-test("colorscale(): fully-opaque black at the two ends, half-saturated at the quarter points, fully transparent at the midpoint", function () {
+test("colorScale(): fully-opaque black at the two ends, half-saturated at the quarter points, fully transparent at the midpoint", function () {
     // The two ends (0 and 1) are each as far as possible from the
     // midpoint (|v|=1), so each is fully OPAQUE (a=1) black - not
     // transparent; a=0 only happens exactly at the midpoint (0.5),
     // where this diverging scale is meant to fade to whatever's behind
     // it (see this function's own header comment).
-    var start = postprocess.colorscale(0);
+    var start = postprocess.colorScale(0);
     assert.ok(Math.abs(start.a - 1) < 1e-9 && start.r === 0 && Math.abs(start.b) < 1e-9);
 
-    var end = postprocess.colorscale(1);
+    var end = postprocess.colorScale(1);
     assert.ok(Math.abs(end.a - 1) < 1e-9 && end.b === 0 && Math.abs(end.r) < 1e-9);
 
-    var mid = postprocess.colorscale(0.5);
+    var mid = postprocess.colorScale(0.5);
     assert.equal(mid.a, 0, "ratio 0.5 (the field's own midpoint) must read as fully transparent (pale), not a hole");
 
-    var blue = postprocess.colorscale(0.25);
+    var blue = postprocess.colorScale(0.25);
     assert.ok(Math.abs(blue.b - 1) < 1e-9 && blue.r === 0, "0.25 must be fully blue");
     assert.ok(Math.abs(blue.a - 0.5) < 1e-9, "0.25 is halfway to the midpoint, so only half-saturated");
 
-    var red = postprocess.colorscale(0.75);
+    var red = postprocess.colorScale(0.75);
     assert.ok(Math.abs(red.r - 1) < 1e-9 && red.b === 0, "0.75 must be fully red");
     assert.ok(Math.abs(red.a - 0.5) < 1e-9, "0.75 is halfway to the midpoint, so only half-saturated");
 });
@@ -225,19 +225,19 @@ test("renderGridToCanvas(): the trailing noDataColor argument overrides DEFAULT_
     assert.ok(sawDifference, "a custom noDataColor must actually change at least one pixel");
 });
 
-test("renderColorbar(): a 256x1 gradient whose two ends match colorscale(rangeMin/rangeMax)", function () {
+test("renderColorbar(): a 256x1 gradient whose two ends match colorScale(rangeMin/rangeMax)", function () {
     var canvas = createCanvas(1, 1);
     postprocess.renderColorbar(canvas, 0, 1);
     assert.equal(canvas.width, 256);
     assert.equal(canvas.height, 1);
 
     var img = canvas.getContext("2d").getImageData(0, 0, 256, 1);
-    var expectedStart = postprocess.blendOverColor(postprocess.colorscale(0));
-    assert.ok(Math.abs(img.data[0] - expectedStart.r) < 1, "left end must match colorscale(0)");
+    var expectedStart = postprocess.blendOverColor(postprocess.colorScale(0));
+    assert.ok(Math.abs(img.data[0] - expectedStart.r) < 1, "left end must match colorScale(0)");
 
-    var expectedEnd = postprocess.blendOverColor(postprocess.colorscale(1));
+    var expectedEnd = postprocess.blendOverColor(postprocess.colorScale(1));
     var lastQ = 4 * 255;
-    assert.ok(Math.abs(img.data[lastQ] - expectedEnd.r) < 1, "right end must match colorscale(1)");
+    assert.ok(Math.abs(img.data[lastQ] - expectedEnd.r) < 1, "right end must match colorScale(1)");
 });
 
 test("renderGridToGlobeCanvas(): runs headlessly given an injected canvas factory, and produces a non-blank image", function () {
@@ -327,12 +327,12 @@ test("traceContourCell(): draws without throwing when the threshold crosses one 
     assert.ok(sawDifferentPixel(canvas), "a threshold crossing the cell should actually draw something");
 });
 
-test("drawGraticule()/drawLocalCrosshair(): draw onto a plain ctx without throwing", function () {
+test("drawGlobeGraticule()/drawLocalCrosshair(): draw onto a plain ctx without throwing", function () {
     var canvas = createCanvas(100, 100);
     var ctx = canvas.getContext("2d");
     ctx.fillStyle = "white"; // see traceContourCell's own test for why
     ctx.fillRect(0, 0, 100, 100);
-    postprocess.drawGraticule(ctx, 50, 50, 40, 0, 0, 1, 1, 0, 1, 0, 100);
+    postprocess.drawGlobeGraticule(ctx, 50, 50, 40, 0, 0, 1, 1, 0, 1, 0, 100);
     postprocess.drawLocalCrosshair(ctx, 50, 50, 100);
     assert.ok(sawDifferentPixel(canvas));
 });
@@ -341,7 +341,7 @@ test("drawGraticule()/drawLocalCrosshair(): draw onto a plain ctx without throwi
 //
 // sampleFlatValues, sampleGlobeValues, pickWindowRatioRange, screenAngleDeg,
 // flatScreenUpBearingDeg, globeTrueNorthScreenAngleDeg,
-// directionArrowRotationDeg and flatCanvasColRow used to live only in
+// directionArrowRotationDeg and flatCanvasToColRow used to live only in
 // demo/render.js, exercised by hand in a real browser - same gap
 // drawFlatContour itself used to have (see this file's own header
 // comment). These are all plain data/trig functions (no canvas), so
@@ -435,11 +435,11 @@ test("directionArrowRotationDeg(): points the arrow where the flow is headed (va
     assert.equal(postprocess.directionArrowRotationDeg(0, 270), 270);
 });
 
-test("flatCanvasColRow(): the exact inverse of drawFlatContour's own object-fit: contain letterboxing math, null in the letterboxed margin", function () {
+test("flatCanvasToColRow(): the exact inverse of drawFlatContour's own object-fit: contain letterboxing math, null in the letterboxed margin", function () {
     var g = parseSmallFixture(); // Nx=16, Ny=31, non-square
     // Headless-style call: an explicit {width, height} override instead
     // of a real canvas's own getBoundingClientRect() - same convention
-    // flatCanvasColRow shares with drawFlatContour/drawLocalContour/
+    // flatCanvasToColRow shares with drawFlatContour/drawLocalContour/
     // drawGlobeContour's own trailing `size` parameter.
     var size = { width: 100, height: 100 };
     var scale = Math.min(size.width / g.Nx, size.height / g.Ny); // narrower axis (Ny) wins
@@ -447,14 +447,14 @@ test("flatCanvasColRow(): the exact inverse of drawFlatContour's own object-fit:
     var contentTop = (size.height - g.Ny * scale) / 2;
 
     // A point squarely inside the drawn content at grid cell (3, 7).
-    var hit = postprocess.flatCanvasColRow(null, g, contentLeft + 3.5 * scale, contentTop + 7.5 * scale, size);
+    var hit = postprocess.flatCanvasToColRow(null, g, contentLeft + 3.5 * scale, contentTop + 7.5 * scale, size);
     assert.deepEqual(hit, { col: 3, destRow: 7 });
 
     // A point in the horizontal letterboxed margin (left of the content).
-    assert.equal(postprocess.flatCanvasColRow(null, g, contentLeft - 1, size.height / 2, size), null);
+    assert.equal(postprocess.flatCanvasToColRow(null, g, contentLeft - 1, size.height / 2, size), null);
 
     // canvasEl.getBoundingClientRect() is used when no explicit size is
-    // given, same fallback flatCanvasColRow shares with the draw*
+    // given, same fallback flatCanvasToColRow shares with the draw*
     // functions - a plain object with that one method stands in for a
     // real canvas element here.
     var fakeCanvas = {
@@ -462,7 +462,7 @@ test("flatCanvasColRow(): the exact inverse of drawFlatContour's own object-fit:
             return size;
         }
     };
-    assert.deepEqual(postprocess.flatCanvasColRow(fakeCanvas, g, contentLeft + 3.5 * scale, contentTop + 7.5 * scale), { col: 3, destRow: 7 });
+    assert.deepEqual(postprocess.flatCanvasToColRow(fakeCanvas, g, contentLeft + 3.5 * scale, contentTop + 7.5 * scale), { col: 3, destRow: 7 });
 });
 
 test("computeNormals(): returns null when every member is missing, otherwise the 9 representative values hand-computed against normal.pde's own formulas", function () {

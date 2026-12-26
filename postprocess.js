@@ -10,7 +10,7 @@
 // Two kinds of function live here, in the order they'd normally be
 // used:
 //   - Pure data utilities (computeRatios, computeDisplayRange,
-//     computeLocalIndexWindow, colorscale, blendOverColor,
+//     computeLocalIndexWindow, colorScale, blendOverColor,
 //     flatRowIsFlipped) - plain numbers/objects in, plain numbers/
 //     objects out, no canvas or DOM reference anywhere. Useful even to
 //     a caller who's drawing with something other than Canvas 2D
@@ -58,7 +58,7 @@
 //
 // Still exactly what it always was for every existing call site - this
 // file's own public surface used to be read as top-level globals inside
-// demo/render.js (colorscale(...), renderGridToLocalCanvas(...), etc.);
+// demo/render.js (colorScale(...), renderGridToLocalCanvas(...), etc.);
 // demo/render.js now reads the identical functions off
 // window.grib2class.postprocess instead (see its own top-of-file
 // aliasing block) rather than defining second copies of its own.
@@ -89,7 +89,7 @@ var ringSamples = require("./ringSamples.js");
 // Browser port of test-support/basicPlotRender.js's rendering algorithm
 // (see that file's own header comment for the full derivation - this
 // keeps the exact same logic: per-member min/max normalization into a
-// shared 0..1 ratio, the red/white/blue diverging colorscale, NaN drawn
+// shared 0..1 ratio, the red/white/blue diverging colorScale, NaN drawn
 // as mid-gray, and the getLonLat-based scan-direction flip so the image
 // always comes out north-up). test-support/basicPlotRender.js and this
 // file's own renderGridToCanvas are independent implementations of that
@@ -97,7 +97,7 @@ var ringSamples = require("./ringSamples.js");
 // the former predates this file and is scoped to this project's own
 // test fixtures rather than this file's general decoded-grid shape.
 //
-// One deliberate difference from that Node file: here, colorscale()'s
+// One deliberate difference from that Node file: here, colorScale()'s
 // partial-alpha output is blended to an opaque color before being
 // written (see blendOverColor() below), rather than writing the raw
 // alpha and letting whatever composites the canvas resolve it.
@@ -135,7 +135,7 @@ function fn (v) {
     return Math.sin(v * Math.PI);
 }
 
-function colorscale (ratio) { // 0 to 1
+function colorScale (ratio) { // 0 to 1
     var v = 2 * ratio - 1; // -1 to +1
 
     return {
@@ -147,7 +147,7 @@ function colorscale (ratio) { // 0 to 1
 }
 
 // renderGridToCanvas and renderGridToLocalCanvas's shared default for a
-// NaN/missing point - the same {r,g,b,a} shape colorscale() itself
+// NaN/missing point - the same {r,g,b,a} shape colorScale() itself
 // returns (mid-gray at roughly half alpha), purely so both can run it
 // through the one blendOverColor() call below rather than needing a
 // separate code path just for "there's no value here". Exported as a
@@ -165,9 +165,9 @@ function colorscale (ratio) { // 0 to 1
 // in sync if it's ever tuned.
 var DEFAULT_NO_DATA_COLOR = { r: 127 / 255, g: 127 / 255, b: 127 / 255, a: 127 / 255 };
 
-// colorscale()'s partial alpha is meant to fade its color toward
+// colorScale()'s partial alpha is meant to fade its color toward
 // whatever sits behind it as the ratio approaches the diverging scale's
-// midpoint - by design, not a rendering accident (see colorscale()'s
+// midpoint - by design, not a rendering accident (see colorScale()'s
 // own comment: NaN/near-midpoint reads as pale, not a hole). Blending
 // that here, against a known, explicit background, rather than writing
 // the raw alpha through putImageData and leaving a browser to resolve
@@ -182,7 +182,7 @@ var DEFAULT_NO_DATA_COLOR = { r: 127 / 255, g: 127 / 255, b: 127 / 255, a: 127 /
 // composite through the monitor's own ICC profile; Firefox, on this
 // platform, effectively didn't). renderGridToGlobeCanvas's own
 // plotBlock already avoids this by blending manually and writing fully
-// opaque pixels; this gives every other colorscale()-based renderer
+// opaque pixels; this gives every other colorScale()-based renderer
 // (the flat view, the colorbar) that same guarantee - the exact bytes
 // written are the exact bytes displayed, independent of what paints
 // behind the canvas or how any particular browser composites it there.
@@ -401,7 +401,7 @@ function pickWindowRatioRange (grid, centerLat, centerLon, displayRange) {
     return (centerValue < midpoint) ? { min: 0, max: 0.5 } : { min: 0.5, max: 1 };
 }
 
-// Draws colorscale()'s own red/white/blue diverging scale as a
+// Draws colorScale()'s own red/white/blue diverging scale as a
 // horizontal gradient, low end (rangeMin, default 0) at the left through
 // to high end (rangeMax, default 1) at the right - straight from that
 // function, so the key can never drift out of sync with what
@@ -410,14 +410,14 @@ function pickWindowRatioRange (grid, centerLat, centerLon, displayRange) {
 // than the eye can tell apart) and is upscaled to the full column width
 // by CSS/the browser's own smooth (non-pixelated) image scaling.
 //
-// The default FULL 0..1 gradient is grid-independent (colorscale takes
+// The default FULL 0..1 gradient is grid-independent (colorScale takes
 // only a 0..1 ratio), so for the main colorbar and the local view's
 // "Local-Range" panel key (code: "fit") - both called with no range, see
 // the page-wiring section below - this only ever needs to run once per
 // canvas, not on every decode: renderGridToCanvas/renderGridToGlobeCanvas/
 // renderGridToLocalCanvas's own "fit" mode all remap their actual
 // [ratioMin, ratioMax] window onto this FULL [0, 1] range before calling
-// colorscale() (see renderGridToLocalCanvas's own header comment), so
+// colorScale() (see renderGridToLocalCanvas's own header comment), so
 // whatever's actually painted on screen already spans the complete
 // black-blue-white-red-black gradient drawn here regardless of range -
 // only the physical values AT the gradient's two ends differ, which is
@@ -427,7 +427,7 @@ function pickWindowRatioRange (grid, centerLat, centerLon, displayRange) {
 // caller that passes an explicit, non-[0,1] range (see renderLocal,
 // which re-calls this every time pickWindowRatioRange may have picked a
 // different half) - renderGridToLocalCanvas's own "windowed" mode colors
-// a point by its real ratio directly against colorscale(), with no
+// a point by its real ratio directly against colorScale(), with no
 // remap-to-full-contrast stretch, so the key has to show that same real
 // [ratioMin, ratioMax] slice of the gradient to match - the lower half's
 // key reads dark-blue-white, the upper half's reads white-red-dark,
@@ -443,7 +443,7 @@ function renderColorbar (canvas, rangeMin, rangeMax) {
     var ctx = canvas.getContext("2d");
     var img = ctx.createImageData(w, h);
     for (var x = 0; x < w; x++) {
-        var c = colorscale(rangeMin + (x / (w - 1)) * span);
+        var c = colorScale(rangeMin + (x / (w - 1)) * span);
         var blended = blendOverColor(c);
         var q = 4 * x;
         img.data[q + 0] = blended.r;
@@ -500,10 +500,10 @@ function renderGridToCanvas (grid, ratios, canvas, noDataColor) {
             // default - overridable per call via the trailing
             // noDataColor argument (see DEFAULT_NO_DATA_COLOR's own
             // comment on why this is a parameter, not mutable state) -
-            // expressed as a {r,g,b,a} object the same shape colorscale()
+            // expressed as a {r,g,b,a} object the same shape colorScale()
             // returns, purely so it can share the one blend call below
             // rather than needing its own.
-            var c = z === undefined ? noDataColor : colorscale(z);
+            var c = z === undefined ? noDataColor : colorScale(z);
             var blended = blendOverColor(c);
             img.data[q + 0] = blended.r;
             img.data[q + 1] = blended.g;
@@ -835,7 +835,7 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw, create
                 // x*(1-a) converges toward `color` itself as the number
                 // of overlapping writes grows, even when each
                 // individual blend's alpha is tiny, which silently
-                // dragged the colorscale's near-white midpoint toward
+                // dragged the colorScale's near-white midpoint toward
                 // black wherever many points overlapped (visible as
                 // dark streaking in exactly the areas the flat view
                 // shows as clean white). Blending every write against
@@ -965,7 +965,7 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw, create
             var screen = projectToScreen(lonLat[0], lonLat[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
             if (screen === null) continue; // facing away from the viewer
 
-            var c = colorscale(z);
+            var c = colorScale(z);
             plotBlock(screen[0], screen[1], 255 * c.r, 255 * c.g, 255 * c.b, c.a);
         }
     }
@@ -976,7 +976,7 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw, create
     // triangles (sharing the diagonal from the cell's first corner to
     // its opposite one) and Gouraud-shaded via fillTriangle() - each
     // vertex gets its own grid point's already-blended, fully opaque
-    // color (blendOverColor(colorscale(...))), smoothly interpolated
+    // color (blendOverColor(colorScale(...))), smoothly interpolated
     // across the triangle. Since a shared edge between two adjacent
     // cells always gets the exact same two vertex colors from both
     // sides, the colors agree exactly along that edge and the two
@@ -1025,10 +1025,10 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw, create
                 var p01 = projectToScreen(ll01[0], ll01[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
                 if (p00 === null || p10 === null || p11 === null || p01 === null) continue; // a corner is on the back of the globe
 
-                var cc00 = blendOverColor(colorscale(z00));
-                var cc10 = blendOverColor(colorscale(z10));
-                var cc11 = blendOverColor(colorscale(z11));
-                var cc01 = blendOverColor(colorscale(z01));
+                var cc00 = blendOverColor(colorScale(z00));
+                var cc10 = blendOverColor(colorScale(z10));
+                var cc11 = blendOverColor(colorScale(z11));
+                var cc01 = blendOverColor(colorScale(z01));
 
                 fillTriangle(img.data, renderSize, p00, cc00, p10, cc10, p11, cc11);
                 fillTriangle(img.data, renderSize, p00, cc00, p11, cc11, p01, cc01);
@@ -1081,10 +1081,10 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw, create
                 var wp01 = projectToScreen(wll01[0], wll01[1], lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
                 if (wp00 === null || wp10 === null || wp11 === null || wp01 === null) continue;
 
-                var wc00 = blendOverColor(colorscale(w00));
-                var wc10 = blendOverColor(colorscale(w10));
-                var wc11 = blendOverColor(colorscale(w11));
-                var wc01 = blendOverColor(colorscale(w01));
+                var wc00 = blendOverColor(colorScale(w00));
+                var wc10 = blendOverColor(colorScale(w10));
+                var wc11 = blendOverColor(colorScale(w11));
+                var wc01 = blendOverColor(colorScale(w01));
 
                 fillTriangle(img.data, renderSize, wp00, wc00, wp10, wc10, wp11, wc11);
                 fillTriangle(img.data, renderSize, wp00, wc00, wp11, wc11, wp01, wc01);
@@ -1094,7 +1094,7 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw, create
 
     ctx.putImageData(img, 0, 0);
 
-    drawGraticule(ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, renderSize);
+    drawGlobeGraticule(ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, renderSize);
 
     // The box filter: averages each supersample x supersample block of
     // the oversized offscreen image into one final pixel, in plain
@@ -1165,7 +1165,7 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw, create
 // loop above: a line crossing the horizon is split into separate
 // subpaths (moveTo wherever it re-enters visibility) rather than drawn
 // straight across the back of the sphere.
-function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, size) {
+function drawGlobeGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, size) {
     ctx.save();
     ctx.strokeStyle = "rgba(0, 0, 0, 0.25)";
     ctx.lineWidth = Math.max(1, size / 600);
@@ -1251,7 +1251,7 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 // point's value" just for this view. What differs between this view's
 // two side-by-side panels (see the page-wiring section's renderLocal)
 // is only how that existing 0..1 ratio gets remapped onto the visible
-// color range before calling colorscale() - controlled by `mode`
+// color range before calling colorScale() - controlled by `mode`
 // ("Local-Range" panel = "fit", "Base-Range" panel = "windowed"):
 //   "fit"     - stretches this window's OWN min/max ratio (recomputed
 //               fresh on every render, from whatever's actually in
@@ -1264,11 +1264,11 @@ function drawGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, si
 //   "windowed" - no stretch at all: z is clamped into a fixed half of the
 //               *shared* ratio scale (windowRatioRange, {0,0.5} or
 //               {0.5,1} - chosen by the caller's pickWindowRatioRange)
-//               and fed straight to colorscale(), so a color here means
+//               and fed straight to colorScale(), so a color here means
 //               exactly the same physical value it does on the shared
 //               colorbar, the flat view and the globe - just restricted
 //               to whichever half the chosen point falls in. Since
-//               colorscale() itself runs black-blue-white as its input
+//               colorScale() itself runs black-blue-white as its input
 //               climbs 0 to 0.5 and white-red-black as it climbs 0.5 to
 //               1, this means the lower half always reads dark-blue-white
 //               and the upper half always reads white-red-dark - the
@@ -1505,12 +1505,12 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     // "windowed" mean:
     //   "fit"     - remaps z onto a FRESH 0..1 relative to this window's
     //               own [ratioMin, ratioMax] (its actual data min/max),
-    //               then runs the complete colorscale() gradient on that -
+    //               then runs the complete colorScale() gradient on that -
     //               maximum contrast, but a color here can mean anything
     //               depending on the window's own range.
     //   "windowed" - no remap: z is clamped straight into [ratioMin,
     //               ratioMax] (one of pickWindowRatioRange's two fixed
-    //               halves) and fed to colorscale() as-is, so this always
+    //               halves) and fed to colorScale() as-is, so this always
     //               reads a real, true slice of the shared gradient - the
     //               lower half {0, 0.5} only ever runs dark-blue-white,
     //               the upper half {0.5, 1} only ever runs white-red-dark,
@@ -1523,11 +1523,11 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
         } else if (mode === "fit") {
             var remapped = ratioSpan > 0 ? (z - ratioMin) / ratioSpan : 0.5;
             if (remapped < 0) remapped = 0; else if (remapped > 1) remapped = 1;
-            c = colorscale(remapped);
+            c = colorScale(remapped);
         } else {
             var clamped = z;
             if (clamped < ratioMin) clamped = ratioMin; else if (clamped > ratioMax) clamped = ratioMax;
-            c = colorscale(clamped);
+            c = colorScale(clamped);
         }
         return blendOverColor(c);
     }
@@ -1644,7 +1644,7 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
 
 // Marks the exact chosen center point (centerLat/centerLon, the window's
 // own middle) with a horizontal and a vertical line crossing at (cx, cy)
-// - the same reference-line style drawGraticule uses for the globe's own
+// - the same reference-line style drawGlobeGraticule uses for the globe's own
 // lat/lon grid (same color, same size-relative line width), so the two
 // views read as a matching pair rather than one having a different kind
 // of overlay than the other. Unlike the globe's graticule this isn't a
@@ -1866,7 +1866,7 @@ function drawFlatContour (contourCanvasEl, grid, valueThreshold, size) {
 // clientY are simply canvas-relative pixel coordinates instead of
 // page-relative ones, with nothing resembling a laid-out page for them
 // to be relative to in the first place.
-function flatCanvasColRow (canvasEl, grid, clientX, clientY, size) {
+function flatCanvasToColRow (canvasEl, grid, clientX, clientY, size) {
     var rect = size || canvasEl.getBoundingClientRect();
     var left = rect.left || 0;
     var top = rect.top || 0;
@@ -2201,7 +2201,7 @@ module.exports = {
     computeDisplayRange: computeDisplayRange,
     computeLocalIndexWindow: computeLocalIndexWindow,
     flatRowIsFlipped: flatRowIsFlipped,
-    colorscale: colorscale,
+    colorScale: colorScale,
     blendOverColor: blendOverColor,
     DEFAULT_NO_DATA_COLOR: DEFAULT_NO_DATA_COLOR,
     sampleFlatValues: sampleFlatValues,
@@ -2226,11 +2226,11 @@ module.exports = {
     renderGridToGlobeCanvas: renderGridToGlobeCanvas,
     renderGridToLocalCanvas: renderGridToLocalCanvas,
     renderColorbar: renderColorbar,
-    drawGraticule: drawGraticule,
+    drawGlobeGraticule: drawGlobeGraticule,
     drawLocalCrosshair: drawLocalCrosshair,
     traceContourCell: traceContourCell,
     drawFlatContour: drawFlatContour,
-    flatCanvasColRow: flatCanvasColRow,
+    flatCanvasToColRow: flatCanvasToColRow,
     drawLocalContour: drawLocalContour,
     drawGlobeContour: drawGlobeContour
 };

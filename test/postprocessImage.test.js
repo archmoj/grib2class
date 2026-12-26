@@ -14,7 +14,7 @@
 // column raster render with its own contour line (drawFlatContour) on
 // top - the demo's own #plot/#plotContour pair. The second composites
 // the globe render (renderGridToGlobeCanvas) with its own contour line
-// (drawGlobeContour) AND lat/lon graticule (drawGraticule) on top - the
+// (drawGlobeContour) AND lat/lon graticule (drawGlobeGraticule) on top - the
 // demo's own #globeCanvas/#globeContour pair. Both are the same two-
 // canvas-stack idea the real demo page itself uses for every view (see
 // demo/index.html's own ".plot-contour" CSS comment), just flattened
@@ -23,10 +23,10 @@
 // given first (each is written to be its own transparent overlay, not
 // painted straight onto the data layer), so each has to run on its own
 // canvas and get drawImage'd onto the data layer's canvas afterward, not
-// called directly on that canvas; drawGraticule, which never clears, is
+// called directly on that canvas; drawGlobeGraticule, which never clears, is
 // drawn directly onto that same overlay canvas, after drawGlobeContour -
 // see that group's own comment for why the order matters there even
-// though drawGraticule itself doesn't clear.
+// though drawGlobeGraticule itself doesn't clear.
 //
 // This is also what actually exercises drawFlatContour/drawGlobeContour
 // headlessly at all - see postprocess.js's own header comment on the
@@ -290,11 +290,11 @@ DOMAINS.forEach(function (domain) {
 // Renders domain's globe at SIZE x SIZE with its own midpoint-threshold
 // contour AND its lat/lon graticule composited on top - see this file's
 // own header comment on why drawGlobeContour needs its own separate
-// canvas first. drawGraticule is drawn onto that exact same overlay
+// canvas first. drawGlobeGraticule is drawn onto that exact same overlay
 // canvas, after drawGlobeContour, never before it - drawGlobeContour's
 // own first act on every call is ctx.clearRect() over the whole canvas
 // (see its own comment), so a graticule drawn earlier would simply be
-// erased. This is also what actually exercises drawGraticule headlessly
+// erased. This is also what actually exercises drawGlobeGraticule headlessly
 // at all (same reason this file's own header comment gives for
 // drawGlobeContour) - until now only a plain-ctx smoke test in
 // test/postprocess.test.js ever called it, with no baseline to catch a
@@ -320,7 +320,7 @@ function renderGlobeWithContour (domain) {
     var lon0 = midLonLat[0] * Math.PI / 180;
     var lat0 = midLonLat[1] * Math.PI / 180;
     var margin = Math.max(2, Math.round(SIZE / 300));
-    postprocess.drawGraticule(contourCanvas.getContext("2d"), SIZE / 2, SIZE / 2, SIZE / 2 - margin,
+    postprocess.drawGlobeGraticule(contourCanvas.getContext("2d"), SIZE / 2, SIZE / 2, SIZE / 2 - margin,
         lon0, Math.sin(lat0), Math.cos(lat0), 1, 0, 1, 0, SIZE);
 
     canvas.getContext("2d").drawImage(contourCanvas, 0, 0, SIZE, SIZE);
@@ -545,7 +545,7 @@ function renderBaseRangeWithContour (domain) {
     var contourCanvas = createCanvas(1, 1);
     postprocess.drawLocalContour(contourCanvas, g, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, threshold, { width: SIZE, height: SIZE });
     // After drawLocalContour, never before it - same reason as the globe
-    // group's drawGraticule placement above: drawLocalContour's own
+    // group's drawGlobeGraticule placement above: drawLocalContour's own
     // first act is to clearRect() the whole overlay (see its own
     // comment), so this has to land on the same canvas afterward, not on
     // a separate one or before the contour call. Mirrors
@@ -668,7 +668,7 @@ function remapRatiosToSharedRange (grid, sharedMin, sharedMax) {
 // number, so this stays in sync automatically if that default is ever
 // retuned - see DEFAULT_NO_DATA_COLOR's own comment in postprocess.js for
 // why it's a plain exported value instead of a getter/setter. No REAL
-// colorscale() output can ever land on this exact triple: colorscale()
+// colorScale() output can ever land on this exact triple: colorScale()
 // always forces at least one of r/b to a literal 0 before blending (r=0
 // for a ratio below the midpoint, b=0 above it), so a blended r and b
 // only come out equal when alpha is 0 - which blends to pure white

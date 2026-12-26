@@ -577,21 +577,32 @@ is exactly that: the same rendering logic this project's own
 from a single `<script>` tag - see "Browser usage" above) instead of
 living only inside that one demo page.
 
-Two kinds of function live here:
+Three kinds of function live here:
 
 - **Pure data utilities** - `computeRatios`, `computeDisplayRange`,
-  `computeLocalIndexWindow`, `flatRowIsFlipped`, `colorscale`,
-  `blendOverColor` - plain numbers/objects in, plain numbers/objects
-  out, no canvas or DOM reference anywhere. Useful even if you're not
-  drawing with Canvas 2D at all (SVG, WebGL, a terminal, a GeoTIFF
-  export, ...), or just want the numbers (e.g. "what range does this
-  field span") without drawing anything.
+  `computeLocalIndexWindow`, `flatRowIsFlipped`, `colorScale`,
+  `blendOverColor`, `DEFAULT_NO_DATA_COLOR`, `sampleFlatValues`,
+  `sampleGlobeValues`, `pickWindowRatioRange`, `computeNormals` - plain
+  numbers/objects in, plain numbers/objects out, no canvas or DOM
+  reference anywhere. Useful even if you're not drawing with Canvas 2D
+  at all (SVG, WebGL, a terminal, a GeoTIFF export, ...), or just want
+  the numbers (e.g. "what range does this field span", "what are this
+  ensemble's own min/max/percentiles at this point") without drawing
+  anything.
+- **Projection math** - `projectToScreen`, `unprojectFromScreen`,
+  `makeGlobeProjector`, `makeLocalProjector`, `screenAngleDeg`,
+  `flatScreenUpBearingDeg`, `globeTrueNorthScreenAngleDeg`,
+  `directionArrowRotationDeg` - pure trig, no canvas/DOM reference
+  either, but specifically about where something sits or points on
+  screen (grid coordinates, globe projection, true-north/bearing, an
+  arrow glyph's own rotation) rather than this field's data itself.
 - **Canvas 2D renderers** - `renderGridToCanvas`, `renderGridToGlobeCanvas`,
-  `renderGridToLocalCanvas`, `renderColorbar`, `drawGraticule`,
-  `drawLocalCrosshair`, `traceContourCell`, `drawLocalContour`,
-  `drawGlobeContour`, plus the projection helpers `projectToScreen`/
-  `unprojectFromScreen`/`makeGlobeProjector`/`makeLocalProjector` - these
-  paint onto a `canvas`/`ctx` object you pass in, and only ever call
+  `renderGridToLocalCanvas`, `renderColorbar`, `drawGlobeGraticule`,
+  `drawLocalCrosshair`, `traceContourCell`, `drawFlatContour`,
+  `flatCanvasToColRow`, `drawLocalContour`, `drawGlobeContour` - these
+  paint onto a `canvas`/`ctx` object you pass in (`flatCanvasToColRow`
+  is the one exception - it reads a canvas's own position/size to go
+  the other way, screen point back to grid index), and only ever call
   methods on that object, never reach for a global `document`/`window`
   to find their own canvas. That makes them equally usable with a real
   browser `<canvas>` or a headless one from the
