@@ -35,9 +35,42 @@ function todayUtc() {
   return { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1, day: now.getUTCDate() };
 }
 
+var FETCH_TIMEOUT_MS = 30000;
+
+// A descriptive User-Agent, since dd.weather.gc.ca (unlike
+// nomads.ncep.noaa.gov, which tolerates an unset one) has been observed
+// to reject or hang on requests with no User-Agent at all - undici's
+// fetch (Node's built-in) sends none by default, unlike a browser.
+var USER_AGENT = "grib2class-render-domain-layers (+https://github.com/archmoj/grib2class)";
+
+// Wraps fetch() with a timeout (so a hang reads as "timed out" rather
+// than hanging the whole job) and rethrows with the original failure's
+// own `cause` appended to the message - a bare `fetch failed` from
+// undici is just a wrapper; the useful detail (DNS failure, TLS error,
+// connection reset, ...) lives one level down in err.cause and is
+// otherwise silently dropped by a plain `err.message` log.
+async function fetchWithDiagnostics(url, opts) {
+  var controller = new AbortController();
+  var timer = setTimeout(function () { controller.abort(); }, FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, Object.assign({}, opts, {
+      signal: controller.signal,
+      headers: Object.assign({ "User-Agent": USER_AGENT }, opts && opts.headers)
+    }));
+  } catch (err) {
+    if (err.name === "AbortError") {
+      throw new Error("timed out after " + FETCH_TIMEOUT_MS + "ms: " + url);
+    }
+    var cause = err && err.cause ? (err.cause.message || err.cause.code || String(err.cause)) : null;
+    throw new Error((cause ? err.message + " (" + cause + ")" : err.message) + ": " + url);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchGrib2Buffer(request) {
   if (request.kind === "direct") {
-    var res = await fetch(request.url);
+    var res = await fetchWithDiagnostics(request.url);
     if (!res.ok) {
       throw new Error("GET " + res.status + " " + request.url);
     }
@@ -46,7 +79,7 @@ async function fetchGrib2Buffer(request) {
 
   // RRFS's own two-step byte-range fetch: the .idx file's text tells us
   // where the one message we want starts and ends within the full file.
-  var idxRes = await fetch(request.indexUrl);
+  var idxRes = await fetchWithDiagnostics(request.indexUrl);
   if (!idxRes.ok) {
     throw new Error("GET " + idxRes.status + " " + request.indexUrl);
   }
@@ -56,7 +89,7 @@ async function fetchGrib2Buffer(request) {
     throw new Error("no matching record (" + request.match.var + "/" + request.match.level + ") in " + request.indexUrl);
   }
 
-  var rangeRes = await fetch(request.url, { headers: { Range: "bytes=" + range.start + "-" + range.end } });
+  var rangeRes = await fetchWithDiagnostics(request.url, { headers: { Range: "bytes=" + range.start + "-" + range.end } });
   if (!rangeRes.ok) {
     throw new Error("GET " + rangeRes.status + " " + request.url + " (range " + range.start + "-" + range.end + ")");
   }
