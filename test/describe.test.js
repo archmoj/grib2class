@@ -103,7 +103,7 @@ test("formatValidTime(): null when either Year or ForecastConvertedTime is null"
     assert.equal(describe.formatValidTime({ Year: 2026, ForecastConvertedTime: null }), null);
 });
 
-// ---- roundForDisplay/formatHoverValue ----
+// ---- roundForDisplay/formatValueWithUnit ----
 
 test("roundForDisplay(): 3 decimal places, trailing zeros dropped by Number->String", function () {
     assert.equal(describe.roundForDisplay(3.14159265), "3.142");
@@ -112,8 +112,8 @@ test("roundForDisplay(): 3 decimal places, trailing zeros dropped by Number->Str
     assert.equal(describe.roundForDisplay(-0.0001), "0"); // rounds to -0, which (-0).toString() already normalizes to "0"
 });
 
-test("formatHoverValue(): appends the unit when given one, omits it (and any separating space) when not", function () {
-    assert.equal(describe.formatHoverValue(3.14159265, "K"), "3.142 K");
-    assert.equal(describe.formatHoverValue(3.14159265, null), "3.142");
-    assert.equal(describe.formatHoverValue(3.14159265, ""), "3.142");
+test("formatValueWithUnit(): appends the unit when given one, omits it (and any separating space) when not", function () {
+    assert.equal(describe.formatValueWithUnit(3.14159265, "K"), "3.142 K");
+    assert.equal(describe.formatValueWithUnit(3.14159265, null), "3.142");
+    assert.equal(describe.formatValueWithUnit(3.14159265, ""), "3.142");
 });

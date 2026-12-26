@@ -47,7 +47,7 @@ var directionArrowRotationDeg = postprocess.directionArrowRotationDeg;
 var computeNormals = postprocess.computeNormals;
 // describeVariable/describeLevel/describeType/formatRunTime/
 // formatForecastTime/formatValidTime/describeUnit/roundForDisplay/
-// formatHoverValue used to be this file's own function declarations too
+// formatValueWithUnit used to be this file's own function declarations too
 // - moved into grib2class's own describe module (see its header
 // comment) once it became clear the hover tooltip (formatMemberValues/
 // hoverLines, which stay here - see describe.js's own header comment on
@@ -63,7 +63,7 @@ var formatForecastTime = describe.formatForecastTime;
 var formatValidTime = describe.formatValidTime;
 var describeUnit = describe.describeUnit;
 var roundForDisplay = describe.roundForDisplay;
-var formatHoverValue = describe.formatHoverValue;
+var formatValueWithUnit = describe.formatValueWithUnit;
 
 // GRIB2 messages are simply concatenated back-to-back in a file, with
 // no index or wrapper around them - one message per ensemble member
@@ -430,9 +430,9 @@ function countGribMessages (bytes) {
         var delta = currentDisplayRange.max - currentDisplayRange.min;
         var physMin = currentDisplayRange.min + ratioRange.ratioMin * delta;
         var physMax = currentDisplayRange.min + ratioRange.ratioMax * delta;
-        minEl.textContent = formatHoverValue(physMin, unit);
-        midEl.textContent = formatHoverValue((physMin + physMax) / 2, unit);
-        maxEl.textContent = formatHoverValue(physMax, unit);
+        minEl.textContent = formatValueWithUnit(physMin, unit);
+        midEl.textContent = formatValueWithUnit((physMin + physMax) / 2, unit);
+        maxEl.textContent = formatValueWithUnit(physMax, unit);
     }
 
     // This view's own lat/lon/radius inputs, read fresh every call rather
@@ -727,7 +727,7 @@ function countGribMessages (bytes) {
         var blocks = [];
         var variable = describeVariable(currentGrid);
         if (variable) blocks.push({ type: "text", text: variable });
-        blocks.push({ type: "text", text: formatHoverValue(ratioToValue(ratio), describeUnit(currentGrid)) });
+        blocks.push({ type: "text", text: formatValueWithUnit(ratioToValue(ratio), describeUnit(currentGrid)) });
         return blocks;
     }
 
@@ -1049,7 +1049,7 @@ function countGribMessages (bytes) {
         if (values.length <= 1) {
             var only = values.length === 1 ? values[0] : null;
             if (only === null) return [{ type: "text", text: "no data" }];
-            var block = { type: "text", text: formatHoverValue(only, unit) };
+            var block = { type: "text", text: formatValueWithUnit(only, unit) };
             if (isDirection) block.arrowDeg = directionArrowRotationDeg(only, declinationDeg);
             return [block];
         }
@@ -1178,9 +1178,9 @@ function countGribMessages (bytes) {
             var displayRange = computeDisplayRange(grid);
             var displayUnit = describeUnit(grid);
             if (displayRange) {
-                colorbarMin.textContent = formatHoverValue(displayRange.min, displayUnit);
-                colorbarMid.textContent = formatHoverValue((displayRange.min + displayRange.max) / 2, displayUnit);
-                colorbarMax.textContent = formatHoverValue(displayRange.max, displayUnit);
+                colorbarMin.textContent = formatValueWithUnit(displayRange.min, displayUnit);
+                colorbarMid.textContent = formatValueWithUnit((displayRange.min + displayRange.max) / 2, displayUnit);
+                colorbarMax.textContent = formatValueWithUnit(displayRange.max, displayUnit);
             } else {
                 colorbarMin.textContent = colorbarMid.textContent = colorbarMax.textContent = "no data";
             }

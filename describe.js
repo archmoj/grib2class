@@ -7,7 +7,7 @@
 // re-derive from those raw fields themselves - what variable this is,
 // what level it's on, what kind of product it is, its run/forecast/
 // valid times, its unit - plus two small, library-wide display-
-// formatting helpers (roundForDisplay/formatHoverValue) used wherever a
+// formatting helpers (roundForDisplay/formatValueWithUnit) used wherever a
 // plain sampled value needs to become a short, consistent string.
 // Split out of demo/render.js (the same "shared, tested and reusable
 // instead of living only inside one browser demo page" reasoning
@@ -139,7 +139,7 @@ function roundForDisplay (value) {
 
 // value is a plain number (or null - "no data" - handled by the caller
 // before this is reached).
-function formatHoverValue (value, unit) {
+function formatValueWithUnit (value, unit) {
     var text = roundForDisplay(value);
     return unit ? text + " " + unit : text;
 }
@@ -153,5 +153,5 @@ module.exports = {
     formatValidTime: formatValidTime,
     describeUnit: describeUnit,
     roundForDisplay: roundForDisplay,
-    formatHoverValue: formatHoverValue
+    formatValueWithUnit: formatValueWithUnit
 };

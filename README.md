@@ -668,7 +668,7 @@ tooltip and its static info panel both needed the exact same describers
   Surface"`, `"Analysis and forecast products"`, `"K"`.
 - `formatRunTime(grid)`, `formatForecastTime(grid)`,
   `formatValidTime(grid)` - e.g. `"2026-03-23 12Z"`, `"+6 Hour"`.
-- `roundForDisplay(value)`, `formatHoverValue(value, unit)` - small,
+- `roundForDisplay(value)`, `formatValueWithUnit(value, unit)` - small,
   library-wide display-formatting helpers for a plain sampled number
   (e.g. one of `postprocess.sampleFlatValues`'s own results), not tied
   to a grid at all.
