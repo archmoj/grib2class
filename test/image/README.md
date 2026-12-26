@@ -27,7 +27,13 @@ above, on real ECCC domains (see that file's own header comment):
   `renderGridToLocalCanvas` render, a 200km radius centered on Toronto.
 
 Both prefixes keep these from ever colliding with this file's own plain
-`<domain>.render.png` names.
+`<domain>.render.png` names. Every one of the baselines above also has a
+colorbar composited below the render itself - the gradient
+(`renderColorbar`) stretched across the full width, with min/mid/max
+value labels drawn via `ctx.fillText()` using a font vendored at
+`test/fonts/` (see `test/postprocessImage.test.js`'s own header comment
+on why a specific bundled font file, not the host's own fontconfig
+default, is required to keep this an exact pixel match across machines).
 
 - **`baseline/`** - the committed reference PNG per domain, full native
   resolution (one pixel per grid point). Also what

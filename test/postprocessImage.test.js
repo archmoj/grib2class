@@ -43,12 +43,22 @@
 // "Local-Range" (fit) mode at a fixed 200km radius centered on Toronto,
 // for four of those same five domains (not GDWPS - see that group's own
 // comment).
+//
+// Every baseline here also has a colorbar composited below the render
+// itself (see appendColorbar) - the gradient from renderColorbar,
+// stretched to the image's full width, with min/mid/max value labels
+// drawn via ctx.fillText() underneath. In the real demo those labels are
+// plain DOM <span>s, not canvas-drawn and not SVG (see demo/index.html's
+// own #colorbarMin/Mid/Max) - but a flattened, DOM-less test PNG has
+// nothing to put a <span> in, so Canvas 2D's own native text support
+// stands in for them here instead.
 
 var test = require("node:test");
 var assert = require("node:assert/strict");
 var fs = require("fs");
 var path = require("path");
 var createCanvas = require("canvas").createCanvas;
+var registerFont = require("canvas").registerFont;
 var PNG = require("pngjs").PNG;
 var grib2class = require("../grib2class.js");
 var jpeg2000Decoder = require("../jpeg2000decoder.js");
@@ -72,6 +82,106 @@ function parseDomain (domain) {
     });
     g.parse(bytes);
     return g;
+}
+
+// Local copies of demo/render.js's own describeUnit/roundForDisplay/
+// formatHoverValue - small, display-only formatting helpers that stayed
+// in the demo rather than postprocess.js (same reasoning as
+// countGribMessages staying there: a decode/display-labeling concern,
+// not a post-processing one), reproduced here just closely enough to
+// label a colorbar the same way the real demo's own #colorbarMin/Mid/Max
+// spans do, down to the exact 3-decimal rounding.
+function describeUnit (grid) {
+    var nameAndUnit = (grid.meta && grid.meta.ParameterNumberByProductDisciplineAndParameterCategory) || grid.ParameterNameAndUnit;
+    if (!nameAndUnit || typeof nameAndUnit !== "string") return null;
+    var match = nameAndUnit.match(/\(([^()]*)\)$/);
+    return match ? match[1] : null;
+}
+
+function roundForDisplay (value) {
+    return (Math.round(value * 1000) / 1000).toString();
+}
+
+function formatHoverValue (value, unit) {
+    var text = roundForDisplay(value);
+    return unit ? text + " " + unit : text;
+}
+
+// A colorbar strip - the gradient (renderColorbar) stretched across the
+// full width, plus min/mid/max value labels - composited below
+// `renderCanvas` into one taller canvas. This is the headless, flattened
+// equivalent of the real demo's own colorbar: there, the gradient is a
+// <canvas> stretched by CSS and the three labels are plain DOM
+// <span>s (#colorbarMin/Mid/Max - see demo/index.html) set via
+// .textContent, not SVG and not canvas-drawn - but a flattened test PNG
+// has no DOM at all to put spans in, so ctx.fillText() (Canvas 2D's own
+// native text support, confirmed working headlessly with node-canvas,
+// no new dependency) stands in for them instead.
+var COLORBAR_GRADIENT_HEIGHT = 30;
+var COLORBAR_LABEL_HEIGHT = 30;
+var COLORBAR_HEIGHT = COLORBAR_GRADIENT_HEIGHT + COLORBAR_LABEL_HEIGHT;
+
+// A plain ctx.font = "...sans-serif" would resolve through whatever
+// fontconfig default this particular machine happens to have - here
+// that's "Inter" (confirmed via `fc-match sans-serif`), which almost
+// certainly isn't installed on a fresh CI runner, so the exact
+// glyph/anti-aliasing pixels (and therefore this exact-match
+// baseline-diff test) would differ there even with nothing actually
+// wrong. registerFont loads a specific font FILE directly, bypassing
+// fontconfig and the host's installed fonts entirely, so the rendered
+// glyphs are the same bytes on any machine. Selawik (test/fonts/selawk.ttf
+// - see test/fonts/LICENSE.txt, Microsoft's own SIL Open Font License
+// 1.1, redistribution permitted) is vendored here for exactly that
+// reason - the same font this project's own sibling,
+// archmoj/solarchvision_bim (src/solarchvision_bim/data/font/), already
+// bundles for the same purpose (reproducible, bundled UI/label text),
+// so the two projects' own generated images share one consistent look.
+var COLORBAR_FONT_FAMILY = "grib2class-test-Selawik";
+registerFont(path.join(__dirname, "fonts", "selawk.ttf"), { family: COLORBAR_FONT_FAMILY });
+
+// physMin/physMax are the PHYSICAL values the labels should show -
+// renderColorbar's own rangeMin/rangeMax are ratios (0..1), not physical
+// values (confirmed against demo/render.js's own two call sites:
+// renderColorbar(colorbarCanvas) with no args - full 0..1 - for the
+// Local-Range/globe colorbar, and
+// renderColorbar(localWindowColorbar, windowRatioRange.min,
+// windowRatioRange.max) for Base-Range's own sub-range). Both of this
+// file's own renders already stretch their own full color range across
+// the whole 0..1 ratio span (that's what "fit" mode and the globe's own
+// computeRatios-based coloring both already do), so the gradient itself
+// is always the plain default 0..1 - only the text labels need the
+// physical min/mid/max.
+function appendColorbar (renderCanvas, grid, physMin, physMax) {
+    var width = renderCanvas.width;
+    var out = createCanvas(width, renderCanvas.height + COLORBAR_HEIGHT);
+    var ctx = out.getContext("2d");
+
+    ctx.drawImage(renderCanvas, 0, 0);
+
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, renderCanvas.height, width, COLORBAR_HEIGHT);
+
+    var gradientCanvas = createCanvas(1, 1);
+    postprocess.renderColorbar(gradientCanvas);
+    ctx.drawImage(gradientCanvas, 0, renderCanvas.height, width, COLORBAR_GRADIENT_HEIGHT);
+    ctx.strokeStyle = "#ccc";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(0.5, renderCanvas.height + 0.5, width - 1, COLORBAR_GRADIENT_HEIGHT - 1);
+
+    var unit = describeUnit(grid);
+    var labelY = renderCanvas.height + COLORBAR_GRADIENT_HEIGHT + COLORBAR_LABEL_HEIGHT / 2;
+    ctx.font = "14px " + COLORBAR_FONT_FAMILY;
+    ctx.fillStyle = "#333";
+    ctx.textBaseline = "middle";
+
+    ctx.textAlign = "left";
+    ctx.fillText(formatHoverValue(physMin, unit), 4, labelY);
+    ctx.textAlign = "center";
+    ctx.fillText(formatHoverValue((physMin + physMax) / 2, unit), width / 2, labelY);
+    ctx.textAlign = "right";
+    ctx.fillText(formatHoverValue(physMax, unit), width - 4, labelY);
+
+    return out;
 }
 
 // Same local-copy convention as postprocess.test.js's own
@@ -101,7 +211,7 @@ function renderGlobeWithContour (domain) {
     postprocess.drawGlobeContour(contourCanvas, g, 0, 0, 0, threshold, { width: SIZE, height: SIZE });
 
     canvas.getContext("2d").drawImage(contourCanvas, 0, 0, SIZE, SIZE);
-    return canvas;
+    return appendColorbar(canvas, g, range.min, range.max);
 }
 
 // `name` is a full "postprocess-" suffix (e.g. "globe-GDPS" or
@@ -196,8 +306,21 @@ function renderLocalRange (domain) {
     var g = parseDomain(domain);
     var ratios = postprocess.computeRatios(g);
     var canvas = createCanvas(SIZE, SIZE);
-    postprocess.renderGridToLocalCanvas(g, ratios, canvas, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, "fit");
-    return canvas;
+    // "fit" mode's own return value is the window's own {ratioMin,
+    // ratioMax} - not yet physical values - since Local-Range stretches
+    // to that window's own min/max, not the file's overall range (that's
+    // the whole point of this mode vs. "windowed"/Base-Range - see this
+    // file's own comment on the two). ratios themselves are defined as
+    // (value - globalMin) / (globalMax - globalMin) (computeRatios's own
+    // formula), so converting back through the file's own
+    // computeDisplayRange recovers the window's real physical min/max
+    // for the colorbar.
+    var fitRatioRange = postprocess.renderGridToLocalCanvas(g, ratios, canvas, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, "fit");
+    var globalRange = postprocess.computeDisplayRange(g);
+    var span = globalRange.max - globalRange.min;
+    var physMin = globalRange.min + fitRatioRange.ratioMin * span;
+    var physMax = globalRange.min + fitRatioRange.ratioMax * span;
+    return appendColorbar(canvas, g, physMin, physMax);
 }
 
 LOCAL_RANGE_DOMAINS.forEach(function (domain) {
