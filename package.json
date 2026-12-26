@@ -14,6 +14,7 @@
     "vendor/jpeg2000/jpx.js",
     "ringSamples.js",
     "postprocess.js",
+    "describe.js",
     "stationDocument.js",
     "stationDocumentFile.js",
     "dist/grib2class.browser.js",

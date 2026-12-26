@@ -97,10 +97,10 @@ myGrid.parse(fs.readFileSync("./some-file.grib2"));
 ```
 
 (This applies to every `require(...)` example in this README, `grib2class/ringSamples`/
-`grib2class/jpeg2000decoder`/`grib2class/postprocess` included - swap
-`require("x")` for `import x from "x"`, or `import { y, z } from "x"` for
-the named exports those three subpaths publish, e.g.
-`import { computeRatios } from "grib2class/postprocess"`.)
+`grib2class/jpeg2000decoder`/`grib2class/postprocess`/`grib2class/describe`
+included - swap `require("x")` for `import x from "x"`, or
+`import { y, z } from "x"` for the named exports those four subpaths
+publish, e.g. `import { computeRatios } from "grib2class/postprocess"`.)
 
 `.parse(bytes)` accepts a `Buffer` (Node.js) or anything else `fileBytes`
 can be indexed into like one. The snippet above works as-is for a GRIB2
@@ -135,15 +135,16 @@ dependencies, just one file and one global:
 Pin a specific version, e.g. `grib2class@2.0.0`, for anything other
 than local experimentation - `@2` always resolves to the newest 2.x.)
 
-`ringSamples`/`jpeg2000decoder`/`postprocess` - published as their own
-`require("grib2class/ringSamples")`/`require("grib2class/jpeg2000decoder")`/
-`require("grib2class/postprocess")` subpaths for Node, see "Options",
+`ringSamples`/`jpeg2000decoder`/`postprocess`/`describe` - published as
+their own `require("grib2class/ringSamples")`/
+`require("grib2class/jpeg2000decoder")`/`require("grib2class/postprocess")`/
+`require("grib2class/describe")` subpaths for Node, see "Options",
 ["Why `distRing=0`/`1`/`2`..."](#why-distring012-instead-of-a-plain-nearest-point)
 and ["Post-processing and visualization"](#post-processing-and-visualization)
 below - have no subpath to reach from a single `<script>`-tag global, so
 they're attached directly to the constructor instead, the same way in
 both environments: `grib2class.ringSamples`/`grib2class.jpeg2000decoder`/
-`grib2class.postprocess`.
+`grib2class.postprocess`/`grib2class.describe`.
 (Node gets this too, purely additively - `require("grib2class").ringSamples`
 works there as well, alongside the existing subpath require, not instead
 of it.)
@@ -646,6 +647,36 @@ element) - pass one outside a browser; a real browser `<canvas>`
 defaults to its own `getBoundingClientRect()` when it's omitted, same
 pattern as `renderGridToGlobeCanvas`'s own `createCanvas` argument
 above.
+
+## Describing a decoded grid (`describe`)
+
+A decoded grid's own metadata - what variable it is, what level it's on,
+its run/forecast/valid times, its unit - lives on `grid.meta` as the raw
+fields `info.js`'s own lookup tables fill in at decode time (Section 1/4
+code-table lookups, e.g. `ParameterNumberByProductDisciplineAndParameterCategory`,
+`TypeOfFirstFixedSurface`, `TypeOfData`), not as ready-to-display text.
+`describe`, published the same way as `postprocess` above
+(`require("grib2class/describe")`/`grib2class.describe`), turns those
+raw fields into the human-readable strings a caller building a UI
+around this library would otherwise have to re-derive themselves -
+originally this project's own `demo/`'s doing, split out once its hover
+tooltip and its static info panel both needed the exact same describers
+(see `describe.js`'s own header comment):
+
+- `describeVariable(grid)`, `describeLevel(grid)`, `describeType(grid)`,
+  `describeUnit(grid)` - e.g. `"Temperature (K)"`, `"Ground or Water
+  Surface"`, `"Analysis and forecast products"`, `"K"`.
+- `formatRunTime(grid)`, `formatForecastTime(grid)`,
+  `formatValidTime(grid)` - e.g. `"2026-03-23 12Z"`, `"+6 Hour"`.
+- `roundForDisplay(value)`, `formatHoverValue(value, unit)` - small,
+  library-wide display-formatting helpers for a plain sampled number
+  (e.g. one of `postprocess.sampleFlatValues`'s own results), not tied
+  to a grid at all.
+
+Every function here is pure - a grid (or plain value) in, a string (or
+`null`, where the underlying field itself isn't set) out - with no
+canvas/DOM reference anywhere, the same "Pure data utilities" spirit as
+`postprocess`'s own first category above.
 
 ## Bundled third-party code
 

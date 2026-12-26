@@ -45,6 +45,25 @@ var flatScreenUpBearingDeg = postprocess.flatScreenUpBearingDeg;
 var globeTrueNorthScreenAngleDeg = postprocess.globeTrueNorthScreenAngleDeg;
 var directionArrowRotationDeg = postprocess.directionArrowRotationDeg;
 var computeNormals = postprocess.computeNormals;
+// describeVariable/describeLevel/describeType/formatRunTime/
+// formatForecastTime/formatValidTime/describeUnit/roundForDisplay/
+// formatHoverValue used to be this file's own function declarations too
+// - moved into grib2class's own describe module (see its header
+// comment) once it became clear the hover tooltip (formatMemberValues/
+// hoverLines, which stay here - see describe.js's own header comment on
+// why) and this file's own static info panel (decodeAndRender below)
+// both needed the exact same describers, aliased the same way as every
+// postprocess/ringSamples name above.
+var describe = window.grib2class.describe;
+var describeVariable = describe.describeVariable;
+var describeLevel = describe.describeLevel;
+var describeType = describe.describeType;
+var formatRunTime = describe.formatRunTime;
+var formatForecastTime = describe.formatForecastTime;
+var formatValidTime = describe.formatValidTime;
+var describeUnit = describe.describeUnit;
+var roundForDisplay = describe.roundForDisplay;
+var formatHoverValue = describe.formatHoverValue;
 
 // GRIB2 messages are simply concatenated back-to-back in a file, with
 // no index or wrapper around them - one message per ensemble member
@@ -1000,140 +1019,6 @@ function countGribMessages (bytes) {
         errorBox.textContent = message;
         errorBox.hidden = !message;
     }
-
-    // grid.meta.ParameterNumberByProductDisciplineAndParameterCategory
-    // (set by grib2class/info.js's own lookup tables, keyed off Section
-    // 4's parameter category+number - the same two bytes
-    // countGribMessages reads, see its own comment) is a human-readable
-    // "Name(unit)" string, e.g. "Temperature(K)" - this just splits that
-    // back into its two parts for display. A WMO table entry
-    // occasionally carries a trailing asterisk on the name itself (a
-    // footnote marker in the official table, not part of the unit) or a
-    // non-physical "unit" such as "Code table 4.222" for a categorical
-    // field - both are shown verbatim here, exactly as grib2class's own
-    // tables describe them, rather than reinterpreted. grid.meta is
-    // only populated this way for a recognized Meteorological-discipline
-    // category AND a parameter number grib2class.js's own lookup table
-    // for that category recognizes; for anything else (e.g. a center's
-    // local-use parameter number, like Discipline 0/Category 1/Number
-    // 251 on CanSIPS's probability-of-near-normal products, which isn't
-    // in the public WMO moisture table) that lookup falls back to just
-    // the bare numeric code (grib2class.js's own info.js: `nf0(key)`),
-    // a number rather than a "Name(unit)" string - so this can't assume
-    // nameAndUnit is always a string, even once the `!nameAndUnit`
-    // check below has passed. grid.ParameterNameAndUnit is the same
-    // kind of fallback, used only when grid.meta isn't populated at
-    // all (non-Meteorological discipline). Failing all of that, this
-    // returns null so the caller can just omit the line rather than
-    // show "undefined".
-    function describeVariable (grid) {
-        var nameAndUnit = (grid.meta && grid.meta.ParameterNumberByProductDisciplineAndParameterCategory) || grid.ParameterNameAndUnit;
-        if (!nameAndUnit) return null;
-        if (typeof nameAndUnit !== "string") return "Parameter " + nameAndUnit + " (unrecognized/local-use code)";
-
-        var match = nameAndUnit.match(/^(.*?)\s*\(([^()]*)\)$/);
-        return match ? (match[1] + " (" + match[2] + ")") : nameAndUnit;
-    }
-
-    // grid.meta.TypeOfFirstFixedSurface (set the same way as
-    // describeVariable's own field, same lookup-table mechanism) names
-    // the KIND of level this field is on, e.g. "Specified Height Level
-    // Above Ground" or "Isobaric Surface" - grib2class.js only reads
-    // Section 4's level-TYPE byte, not the scale/value bytes right after
-    // it (the actual height or pressure number, e.g. "2m" vs "10m"), so
-    // two domains both at "Specified Height Level Above Ground" can't be
-    // told apart any further than that here.
-    function describeLevel (grid) {
-        return (grid.meta && grid.meta.TypeOfFirstFixedSurface) || null;
-    }
-
-    function pad2 (n) {
-        return (n < 10 ? "0" : "") + n;
-    }
-
-    // grid.Year/Month/Day/Hour (Section 1) are the model's own reference
-    // ("run") time - plain numbers on the instance, not looked up
-    // through info.js since there's no code table involved.
-    function formatRunTime (grid) {
-        if (grid.Year === null) return null;
-        return grid.Year + "-" + pad2(grid.Month) + "-" + pad2(grid.Day) + " " + pad2(grid.Hour) + "Z";
-    }
-
-    // grib2class.js works out IndicatorOfUnitOfTimeRange's own human-
-    // readable text only to log it (see its own switch statement, right
-    // before it reads ForecastTimeInDefinedUnits) - never stored back
-    // onto the instance or into meta, so there's nothing to read here.
-    // This is the same lookup, kept as its own small table so the demo
-    // can show a forecast lead time too without reaching into the
-    // library's internals to get at it.
-    var FORECAST_TIME_UNITS = {
-        0: "Minute", 1: "Hour", 2: "Day", 3: "Month", 4: "Year",
-        5: "Decade (10 years)", 6: "Normal (30 years)", 7: "Century (100 years)",
-        10: "3 hours", 11: "6 hours", 12: "12 hours", 13: "Second"
-    };
-
-    function formatForecastTime (grid) {
-        if (grid.ForecastTimeInDefinedUnits === null) return null;
-        var unit = FORECAST_TIME_UNITS[grid.IndicatorOfUnitOfTimeRange];
-        return "+" + grid.ForecastTimeInDefinedUnits + (unit ? " " + unit : " (unit code " + grid.IndicatorOfUnitOfTimeRange + ")");
-    }
-
-    // grid.meta.TypeOfData (Section 1, octet 21 - see grib2class.js's
-    // own Section 1 parse) is "Analysis products", "Forecast products",
-    // "Perturbed forecast products" for an ensemble member, and so on -
-    // directly answers "is this a forecast or an analysis".
-    function describeType (grid) {
-        return (grid.meta && grid.meta.TypeOfData) || null;
-    }
-
-    // run time (Section 1's own reference time) plus the forecast lead
-    // time is the "valid" time - the actual moment this field describes
-    // (for an analysis, ForecastTimeInDefinedUnits is normally 0, so
-    // valid time just equals run time). grid.ForecastConvertedTime
-    // (grib2class.js's own field, computed right alongside
-    // ForecastTimeInDefinedUnits) is the lead time already converted to
-    // hours - exact for a plain hour/day/minute/second unit, only
-    // approximate for a Month/Year/Decade/Normal/Century one (none of
-    // those have a fixed length; grib2class.js's own conversion uses an
-    // average, e.g. 30.5 days/month) - reusing that rather than
-    // recomputing a separate, possibly-inconsistent calendar estimate.
-    function formatValidTime (grid) {
-        if (grid.Year === null || grid.ForecastConvertedTime === null) return null;
-        var runMs = Date.UTC(grid.Year, grid.Month - 1, grid.Day, grid.Hour, grid.Minute || 0, grid.Second || 0);
-        var valid = new Date(runMs + grid.ForecastConvertedTime * 3600 * 1000);
-        return valid.getUTCFullYear() + "-" + pad2(valid.getUTCMonth() + 1) + "-" + pad2(valid.getUTCDate()) + " " + pad2(valid.getUTCHours()) + "Z";
-    }
-
-    // Same "Name(unit)" string describeVariable reads, just keeping the
-    // unit half alone - for appending to a hovered value (e.g. "276.3
-    // K") rather than the variable's own name, which is shown once for
-    // the whole domain already (see decodeAndRender's info.textContent).
-    // Same not-always-a-string caveat as describeVariable above applies
-    // here too - an unrecognized/local-use parameter number has no unit
-    // to extract, so this just returns null rather than crashing on it.
-    function describeUnit (grid) {
-        var nameAndUnit = (grid.meta && grid.meta.ParameterNumberByProductDisciplineAndParameterCategory) || grid.ParameterNameAndUnit;
-        if (!nameAndUnit || typeof nameAndUnit !== "string") return null;
-
-        var match = nameAndUnit.match(/\(([^()]*)\)$/);
-        return match ? match[1] : null;
-    }
-
-    // value is already a plain number; 3 significant-ish decimal places
-    // reads fine for both small percentages and large Pascal values
-    // alike without this needing to know the variable's own typical
-    // magnitude.
-    function roundForDisplay (value) {
-        return (Math.round(value * 1000) / 1000).toString();
-    }
-
-    // value is a plain number (or null - "no data" - handled by the
-    // caller before this is reached).
-    function formatHoverValue (value, unit) {
-        var text = roundForDisplay(value);
-        return unit ? text + " " + unit : text;
-    }
-
 
     // values is one entry per ensemble member (null where that member is
     // missing/masked at this exact point) - see sampleFlatValues/
