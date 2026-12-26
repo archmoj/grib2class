@@ -3,14 +3,25 @@
 // CI entry point: for each of the 8 domains fetchLinks.js supports,
 // downloads the current 00Z run's drybulb and windU/windV grib2 files
 // at a fixed forecast hour, decodes them with grib2class, derives
-// windspd (windDerive.js), and renders drybulb + windspd to a flat view
-// + 3 fixed local views (renderDomainLayer.js), writing every PNG under
-// OUT_DIR. One domain failing (a 404, a changed naming convention, a
-// network hiccup) does not stop the others - this mirrors
-// grib2_solarchvision's own xml-export.yml "collect whatever did
-// succeed rather than losing everything over one bad range" philosophy
-// (see that workflow's own comment on collect-all-models) - but the
-// process still exits non-zero overall so CI visibly flags it.
+// windspd/winddir (windDerive.js via renderDomainLayer.js), and renders
+// drybulb + windspd + winddir to a flat view + 3 fixed local views
+// (renderDomainLayer.js, colorscale included), writing every PNG into
+// OUT_DIR directly (no per-domain subfolder - every domain's files for
+// one run share the same valid time, so they belong together). One
+// domain failing (a 404, a changed naming convention, a network hiccup)
+// does not stop the others - this mirrors grib2_solarchvision's own
+// xml-export.yml "collect whatever did succeed rather than losing
+// everything over one bad range" philosophy (see that workflow's own
+// comment on collect-all-models) - but the process still exits non-zero
+// overall so CI visibly flags it.
+//
+// Every filename is <validTime>_<field>-<view>_<DOMAIN>_<runHour>Z.png -
+// e.g. "20261227T00Z_windspd-local-Toronto_HRDPS_00Z.png" - the valid
+// time (run time + forecast hour, shared by every domain in one run,
+// since they all use the same run hour and forecast hour) as a sortable
+// prefix, the domain + run hour as a suffix so files from different
+// domains/runs never collide once everything lives in one flat
+// directory together.
 //
 // Run: node scripts/renderAllDomains.js [outDir]
 // Env: GRIB2_RUN_HOUR (default 0), GRIB2_FORECAST_HOUR (default 24) -
@@ -33,6 +44,27 @@ var FORECAST_HOUR = process.env.GRIB2_FORECAST_HOUR !== undefined ? parseInt(pro
 function todayUtc() {
   var now = new Date();
   return { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1, day: now.getUTCDate() };
+}
+
+function pad(n, width) {
+  var s = String(Math.trunc(n));
+  while (s.length < width) s = "0" + s;
+  return s;
+}
+
+// The valid time (run time + forecast hour) all 8 domains share for one
+// run of this script, as a filename-safe "YYYYMMDDTHHz" prefix -
+// computed directly from `when` (run date/hour + forecast hour) rather
+// than from each decoded grid's own describe.formatValidTime(grid) (it
+// returns the same moment, but as "YYYY-MM-DD HHZ" - a space isn't
+// filename-safe - and recomputing it per grid would do the same
+// arithmetic 8 times over for a value that's identical across every
+// domain in a single run anyway).
+function validTimePrefix(when) {
+  var runMs = Date.UTC(when.year, when.month - 1, when.day, when.runHour, 0, 0);
+  var valid = new Date(runMs + when.forecastHour * 3600 * 1000);
+  return valid.getUTCFullYear() + pad(valid.getUTCMonth() + 1, 2) + pad(valid.getUTCDate(), 2) +
+    "T" + pad(valid.getUTCHours(), 2) + "Z";
 }
 
 var FETCH_TIMEOUT_MS = 30000;
@@ -155,40 +187,51 @@ function decodeGrib2(buffer) {
   return grid;
 }
 
-function writeViews(domainDir, fieldLabel, views) {
-  fs.writeFileSync(path.join(domainDir, fieldLabel + "-flat.png"), views.flat.png);
+// filename: <validTime>_<fieldLabel>-<viewLabel>_<DOMAIN>_<runHour>Z.png
+function outputFilename(validTime, fieldLabel, viewLabel, domain, runHourStr) {
+  return validTime + "_" + fieldLabel + "-" + viewLabel + "_" + domain + "_" + runHourStr + "Z.png";
+}
+
+function writeViews(validTime, domain, runHourStr, fieldLabel, views) {
+  fs.writeFileSync(path.join(OUT_DIR, outputFilename(validTime, fieldLabel, "flat", domain, runHourStr)), views.flat.png);
   Object.keys(views.local).forEach(function (station) {
-    fs.writeFileSync(path.join(domainDir, fieldLabel + "-local-" + station + ".png"), views.local[station].png);
+    fs.writeFileSync(
+      path.join(OUT_DIR, outputFilename(validTime, fieldLabel, "local-" + station, domain, runHourStr)),
+      views.local[station].png);
   });
 }
 
-async function renderDomain(domain, when) {
-  var domainDir = path.join(OUT_DIR, domain);
-  fs.mkdirSync(domainDir, { recursive: true });
-
+async function renderDomain(domain, when, validTime, runHourStr) {
   var drybulbBuffer = await fetchGrib2Buffer(fetchLinks.buildGrib2Request(domain, "drybulb", when));
   var drybulbGrid = decodeGrib2(drybulbBuffer);
-  writeViews(domainDir, "drybulb", renderDomainLayer.renderFieldViews(drybulbGrid, createCanvas));
+  writeViews(validTime, domain, runHourStr, "drybulb", renderDomainLayer.renderFieldViews(drybulbGrid, createCanvas));
 
   var windUBuffer = await fetchGrib2Buffer(fetchLinks.buildGrib2Request(domain, "windU", when));
   var windVBuffer = await fetchGrib2Buffer(fetchLinks.buildGrib2Request(domain, "windV", when));
   var windUGrid = decodeGrib2(windUBuffer);
   var windVGrid = decodeGrib2(windVBuffer);
-  var windspdGrid = renderDomainLayer.buildWindspdGrid(windUGrid, windVGrid);
-  writeViews(domainDir, "windspd", renderDomainLayer.renderFieldViews(windspdGrid, createCanvas));
+  var derivedWind = renderDomainLayer.buildWindDerivedGrids(windUGrid, windVGrid);
+  writeViews(validTime, domain, runHourStr, "windspd",
+    renderDomainLayer.renderFieldViews(derivedWind.windspdGrid, createCanvas, "m s-1"));
+  writeViews(validTime, domain, runHourStr, "winddir",
+    renderDomainLayer.renderFieldViews(derivedWind.winddirGrid, createCanvas, "deg"));
 }
 
 async function main() {
   var when = Object.assign(todayUtc(), { runHour: RUN_HOUR, forecastHour: FORECAST_HOUR });
+  var validTime = validTimePrefix(when);
+  var runHourStr = pad(RUN_HOUR, 2);
+
+  fs.mkdirSync(OUT_DIR, { recursive: true });
   console.log("Rendering run=" + when.year + "-" + when.month + "-" + when.day + " " +
-    when.runHour + "Z, forecast hour " + when.forecastHour + ", into " + OUT_DIR);
+    runHourStr + "Z, forecast hour " + when.forecastHour + " (valid " + validTime + "), into " + OUT_DIR);
 
   var failedDomains = [];
   for (var i = 0; i < fetchLinks.SUPPORTED_DOMAINS.length; i++) {
     var domain = fetchLinks.SUPPORTED_DOMAINS[i];
     try {
       console.log("[" + domain + "] rendering...");
-      await renderDomain(domain, when);
+      await renderDomain(domain, when, validTime, runHourStr);
       console.log("[" + domain + "] done.");
     } catch (err) {
       console.error("[" + domain + "] FAILED: " + err.message);
