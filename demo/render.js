@@ -1074,6 +1074,48 @@ function countGribMessages (bytes) {
         localDragCanvas = null;
     }
 
+    // Scroll-to-zoom for the local view's own two panels - changes
+    // localRadiusInput (the "window" half-width in km) rather than the
+    // center, which startLocalDrag/moveLocalDrag above already handle.
+    // Shared by both panels for the same reason dragging is: renderLocal
+    // reads one shared radius for both, so a wheel event on either one
+    // zooms both together.
+    //
+    // A multiplicative step (radiusKm *= factor), not an additive one
+    // (radiusKm -= fixedKm): a fixed km step would feel huge once
+    // zoomed in close (a 50km step on an already-5km view) and
+    // imperceptible zoomed way out (that same 50km step on a 2000km
+    // view), where a percentage change feels like the same amount of
+    // "zoom" at any scale - the usual convention for map zoom.
+    //
+    // factor is derived from e.deltaY itself (exponentially) rather
+    // than a fixed per-event step, so one big trackpad flick and one
+    // small one scale proportionately instead of just counting as "one
+    // zoom step" each - deltaY's own sign and magnitude already vary a
+    // lot between a notched mouse wheel (usually chunky ~100-per-notch
+    // jumps) and a trackpad's smooth, continuous pixel deltas, and this
+    // treats both the same way rather than special-casing e.deltaMode.
+    // Clamped to a sane per-event range so one unusually large delta
+    // (some trackpads/touchpads can report a big burst at once) can't
+    // jump the radius by an extreme multiple in a single tick.
+    var LOCAL_ZOOM_WHEEL_SENSITIVITY = 0.0015;
+    var LOCAL_ZOOM_MIN_RADIUS_KM = 1; // matches localRadiusInput's own min="1"
+
+    function handleLocalWheelZoom (e) {
+        if (!currentGrid) return;
+        e.preventDefault();
+
+        var radiusKm = parseFloat(localRadiusInput.value);
+        if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
+
+        var factor = Math.exp(e.deltaY * LOCAL_ZOOM_WHEEL_SENSITIVITY);
+        factor = Math.max(0.5, Math.min(2, factor));
+
+        var newRadiusKm = Math.max(LOCAL_ZOOM_MIN_RADIUS_KM, radiusKm * factor);
+        localRadiusInput.value = Math.round(newRadiusKm * 100) / 100;
+        renderLocal();
+    }
+
     [localFitCanvas, localWindowCanvas].forEach(function (canvasEl) {
         canvasEl.addEventListener("pointerdown", function (e) {
             startLocalDrag(canvasEl, e);
@@ -1088,6 +1130,11 @@ function countGribMessages (bytes) {
         canvasEl.addEventListener("pointerup", endLocalDrag);
         canvasEl.addEventListener("pointercancel", endLocalDrag);
         canvasEl.addEventListener("pointerleave", hideHoverTooltip);
+        // { passive: false } so preventDefault above actually stops the
+        // page itself from scrolling under the cursor while zooming -
+        // browsers default wheel listeners to passive (silently
+        // ignoring preventDefault) unless told otherwise.
+        canvasEl.addEventListener("wheel", handleLocalWheelZoom, { passive: false });
     });
 
     // #plot is scaled down (never up) to fit entirely within its square
