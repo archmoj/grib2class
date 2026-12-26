@@ -392,6 +392,24 @@ member - see that function's own code).
 </tr>
 </table>
 
+**Same contrast, a real daily run.** RDPS and REPS cover the same
+pan-Canadian region at a similar native resolution, but RDPS is a
+single deterministic run while REPS pools across its own 21 ensemble
+members - so a side-by-side `drybulb` render at the same valid time
+isolates what the ensemble itself adds, with resolution held roughly
+fixed. REPS's pooled fill and multi-member contour line read as a
+broader, more robust picture of where the cold air actually sits,
+rather than one run's own particular noise - which is part of why REPS,
+alongside HRDPS for its resolution, is worth keeping an eye on in this
+pipeline's own daily output.
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/docs/images/ensemble-example-rdps-flat.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/docs/images/ensemble-example-rdps-flat.png" width="390"></a><br><sub>RDPS - single deterministic run</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/docs/images/ensemble-example-reps-flat.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/docs/images/ensemble-example-reps-flat.png" width="390"></a><br><sub>REPS - 21-member ensemble</sub></td>
+</tr>
+</table>
+
 **Resolution.** All four zoomed to the exact same 200km window - the
 same real patch of sky over Toronto - at each model's own native
 resolution. The same real weather looks progressively sharper-grained
