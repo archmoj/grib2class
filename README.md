@@ -46,6 +46,7 @@ thanks.
     -   [NOAA/NCEP regional models](#noaancep-regional-models)
     -   [Great Lakes wave models](#great-lakes-wave-models)
     -   [Ensemble, global, regional and high-resolution forecasts](#ensemble-global-regional-and-high-resolution-forecasts)
+    -   [Multiple lakes in one local view](#multiple-lakes-in-one-local-view)
 -   [Station sampling (`ringSamples`)](#station-sampling-ringsamples)
     -   [Why `distRing=0`/`1`/`2` instead of a plain nearest point](#why-distring012-instead-of-a-plain-nearest-point)
 -   [Bundled third-party code](#bundled-third-party-code)
@@ -397,6 +398,32 @@ HRDPS's ~2.5km detail.
 <tr>
 <td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-RDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-RDPS.render.png" width="390"></a><br><sub>RDPS - regional, ~10km</sub></td>
 <td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-HRDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-HRDPS.render.png" width="390"></a><br><sub>HRDPS - high-resolution regional, ~2.5km</sub></td>
+</tr>
+</table>
+
+### Multiple lakes in one local view
+
+Real output from `test/postprocessImage.test.js` again, but this time
+compositing THREE separately-gridded Great Lakes wave domains
+(Lake-Erie, Lake-Huron-Michigan, Lake-Ontario) into the same Toronto/
+200km local view the HRDPS group above uses - no single `Lake-*.grib2`
+file has more than one lake's own water in it (each is its own tight
+regional grid, cropped to roughly that one lake's footprint), so showing
+more than one means rendering each lake separately and layering the
+results, colored against one shared physical wave-height scale so a
+given color means the same thing in every lake. Lake-Superior isn't
+included - its own window doesn't reach this far north of Toronto at
+all. See that test file's own `LAKE_DOMAINS`/`compositeLocalRenders`
+comments for the full story, including a real compositing bug
+(`mergeLocalLayerOnto`'s own fix) this surfaced along the way: a plain
+layer-on-layer overlay let a lake's own "no data here" gray silently
+overwrite a different lake's real water wherever their (padded) index
+windows happened to overlap.
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-Lakes.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-Lakes.render.png" width="390"></a><br><sub>Local-Range (fit) - shared full-contrast scale</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-base-range-Lakes.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-base-range-Lakes.render.png" width="390"></a><br><sub>Base-Range - one-sided scale + contour</sub></td>
 </tr>
 </table>
 
