@@ -31,11 +31,12 @@
 //     already a proven capability here, just not one exposed as public
 //     API before now.
 //
-// Exactly two places ever did reach for a browser global on their own
+// Exactly three places ever did reach for a browser global on their own
 // rather than staying confined to the canvas object they were handed -
-// both are guarded below (defaultCreateCanvas, HEADLESS_DEFAULT_DPR) so
+// all three are guarded below (defaultCreateCanvas, HEADLESS_DEFAULT_DPR,
+// drawLocalContour/drawGlobeContour's own trailing `size` parameter) so
 // this file has no hard dependency on `document`/`window` existing at
-// all:
+// all, and every function here is fully usable headlessly:
 //   - renderGridToGlobeCanvas needs one internal scratch canvas (see its
 //     own comment on `offCanvas`) - in a browser this is
 //     document.createElement("canvas"); anywhere else, the caller's own
@@ -47,12 +48,13 @@
 //     (headless), HEADLESS_DEFAULT_DPR picks a fixed, deliberately
 //     sharper-than-1x fallback instead (see its own comment for why 2,
 //     not 1).
-// Not yet addressed: drawLocalContour/drawGlobeContour also still call
-// their own canvasEl.getBoundingClientRect() for layout sizing, which a
-// node-canvas Canvas doesn't implement (it isn't a laid-out DOM
-// element) - calling either of those two specific functions headlessly
-// is a known gap, not yet given the same treatment as the two points
-// above.
+//   - those same two functions also call their own
+//     canvasEl.getBoundingClientRect() for layout sizing, which a
+//     node-canvas Canvas doesn't implement (it isn't a laid-out DOM
+//     element) - their own trailing `size` parameter (an explicit
+//     {width, height}) takes its place when passed, the same
+//     browser-default-else-caller-supplies-it pattern as
+//     renderGridToGlobeCanvas's own createCanvas above.
 //
 // Still exactly what it always was for every existing call site - this
 // file's own public surface used to be read as top-level globals inside
@@ -1556,9 +1558,13 @@ function traceContourCell (ctx, threshold, v00, v10, v11, v01, p00, p10, p11, p0
 // walking this same window) computing each one only once up front - a
 // getLonLat lookup plus a trig-based toScreen call apiece - avoids
 // redoing that work nMembers times over.
-function drawLocalContour (contourCanvasEl, grid, centerLat, centerLon, radiusKm, valueThreshold) {
+function drawLocalContour (contourCanvasEl, grid, centerLat, centerLon, radiusKm, valueThreshold, size) {
     var ctx = contourCanvasEl.getContext("2d");
-    var rect = contourCanvasEl.getBoundingClientRect();
+    // A real browser's own CSS display size by default - headlessly,
+    // getBoundingClientRect doesn't exist on a node-canvas Canvas (it
+    // isn't a laid-out DOM element), so the caller passes its own
+    // {width, height} instead (see this file's own header comment).
+    var rect = size || contourCanvasEl.getBoundingClientRect();
     var dpr = (typeof window !== "undefined" && window.devicePixelRatio) || HEADLESS_DEFAULT_DPR;
     var w = Math.max(1, Math.round(rect.width * dpr));
     var h = Math.max(1, Math.round(rect.height * dpr));
@@ -1674,9 +1680,10 @@ function makeGlobeProjector (grid, pitch, roll, yaw, size) {
 // isGlobalLonWrap pass for exactly the same reason: the main loop never
 // pairs those two columns on its own, since it only ever steps forward
 // by stride.
-function drawGlobeContour (contourCanvasEl, grid, pitch, roll, yaw, valueThreshold) {
+function drawGlobeContour (contourCanvasEl, grid, pitch, roll, yaw, valueThreshold, size) {
     var ctx = contourCanvasEl.getContext("2d");
-    var rect = contourCanvasEl.getBoundingClientRect();
+    // See drawLocalContour's own comment on this same fallback.
+    var rect = size || contourCanvasEl.getBoundingClientRect();
     var dpr = (typeof window !== "undefined" && window.devicePixelRatio) || HEADLESS_DEFAULT_DPR;
     var w = Math.max(1, Math.round(rect.width * dpr));
     var h = Math.max(1, Math.round(rect.height * dpr));

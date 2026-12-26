@@ -15,13 +15,13 @@
 // and direct value checks for the pure functions.
 //
 // Two of postprocess.js's own canvas functions, drawLocalContour and
-// drawGlobeContour, are deliberately NOT exercised here: both call their
-// own canvasEl.getBoundingClientRect() for layout sizing, which a
-// node-canvas Canvas doesn't implement (it isn't a laid-out DOM
-// element) - see postprocess.js's own header comment on this being a
-// known, not-yet-addressed gap. Every other canvas function here takes
-// either a plain ctx or a canvas whose width/height it sets itself, so
-// node-canvas covers them fully.
+// drawGlobeContour, are deliberately NOT exercised here - not because
+// they can't be run headlessly (they can, via their own trailing `size`
+// parameter - see postprocess.js's own header comment), but because
+// test/postprocessImage.test.js already covers both directly, with real
+// pixel-baseline images rather than just a structural check. Every
+// other canvas function here takes either a plain ctx or a canvas whose
+// width/height it sets itself, so node-canvas covers them fully.
 
 var test = require("node:test");
 var assert = require("node:assert/strict");

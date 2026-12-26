@@ -72,11 +72,11 @@
   },
   "overrides": [
     {
-      // Only this file needs dynamic import() (to load pixelmatch, an
+      // Only these files need dynamic import() (to load pixelmatch, an
       // ESM-only package - see its own header comment) and async
       // functions; every other file, production code included, stays
       // ES5-only under the base config above.
-      "files": ["test/imageRenderSamples.test.js"],
+      "files": ["test/imageRenderSamples.test.js", "test/postprocessImage.test.js"],
       "parserOptions": { "ecmaVersion": 2020 }
     },
     {

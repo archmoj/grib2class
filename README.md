@@ -540,10 +540,14 @@ canvas of its own internally (an offscreen scratch buffer); in a
 browser it defaults to `document.createElement("canvas")`, but outside
 one it needs that factory passed in explicitly as its own trailing
 argument (`require("canvas").createCanvas` above), or it throws.
-`drawLocalContour`/`drawGlobeContour` are not yet fully headless: both
-still call their own `canvasEl.getBoundingClientRect()` for layout
-sizing, which a node-canvas `Canvas` doesn't implement (it isn't a laid
-out DOM element) - every other function here works headlessly today.
+`drawLocalContour`/`drawGlobeContour` are fully headless too: both
+accept an optional trailing `size` argument (`{ width, height }`) in
+place of their own `canvasEl.getBoundingClientRect()` call, which a
+node-canvas `Canvas` doesn't implement (it isn't a laid out DOM
+element) - pass one outside a browser; a real browser `<canvas>`
+defaults to its own `getBoundingClientRect()` when it's omitted, same
+pattern as `renderGridToGlobeCanvas`'s own `createCanvas` argument
+above.
 
 ## Bundled third-party code
 
