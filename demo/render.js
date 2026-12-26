@@ -1,8 +1,5 @@
 "use strict";
 
-/* global computeNormals */
-
-
 // Post-processing/rendering logic (colorscale, the flat/globe/local
 // canvas renderers, contour tracing, ...) lives in grib2class's own
 // postprocess module now, not here - see postprocess.js's own header
@@ -47,6 +44,7 @@ var pickWindowRatioRange = postprocess.pickWindowRatioRange;
 var flatScreenUpBearingDeg = postprocess.flatScreenUpBearingDeg;
 var globeTrueNorthScreenAngleDeg = postprocess.globeTrueNorthScreenAngleDeg;
 var directionArrowRotationDeg = postprocess.directionArrowRotationDeg;
+var computeNormals = postprocess.computeNormals;
 
 // GRIB2 messages are simply concatenated back-to-back in a file, with
 // no index or wrapper around them - one message per ensemble member
@@ -1146,14 +1144,14 @@ function countGribMessages (bytes) {
     // sampleGlobeValues above. A single-member domain (GDPS, GFS, ...)
     // shows just like before: one value, no member labels, since there's
     // only ever one to show. An ensemble (GEPS, REPS, ...) instead shows
-    // computeNormals' 9 representative values (normal.js) as a 3x3
+    // computeNormals' 9 representative values (postprocess.js) as a 3x3
     // table, then every raw member value as a 3-column table below it.
     //
     // isDirection (isCircularDirectionVariable(grid), passed down from
     // hoverLines) adds a little rotated-arrow glyph next to the single
     // value and next to every raw per-member value below - real
     // readings, always meaningful to point an arrow at. The 3x3 normals
-    // table deliberately never gets one: computeNormals (normal.js) does
+    // table deliberately never gets one: computeNormals (postprocess.js) does
     // plain linear min/max/percentile/average math, which isn't circular-
     // aware - an "average" of members at 350 and 10 degrees comes out
     // 180, backwards for a direction. Fixing that is a separate, bigger
