@@ -17,6 +17,16 @@
 // exactly the same way by every call site further down in this file as
 // when these were this file's own function declarations.
 var postprocess = window.grib2class.postprocess;
+// isCategoricalVariable/isCircularDirectionVariable/bearingBetween used
+// to be hand-duplicated here (see ringSamples.test.js's own comment on
+// why its copies were "kept in sync... not re-derived independently" -
+// the same drift risk a hand-copied constant would have anywhere else)
+// - aliased from the one shared implementation now, the same as every
+// postprocess name below.
+var ringSamples = window.grib2class.ringSamples;
+var isCategoricalVariable = ringSamples.isCategoricalVariable;
+var isCircularDirectionVariable = ringSamples.isCircularDirectionVariable;
+var bearingBetween = ringSamples.bearingBetween;
 var computeRatios = postprocess.computeRatios;
 var computeDisplayRange = postprocess.computeDisplayRange;
 var renderColorbar = postprocess.renderColorbar;
@@ -1184,41 +1194,6 @@ function countGribMessages (bytes) {
         return match ? match[1] : null;
     }
 
-    // A categorical field's own code numbers aren't a physical quantity -
-    // they're an arbitrary index into some GRIB2 code table (e.g.
-    // Categorical Rain/Freezing Rain/Ice Pellets/Snow, info.js's own
-    // Code table 4.222: 1/2/3/4 with no ordering or magnitude between
-    // them). Averaging two of those between grid points the way
-    // sampleGlobeValues' bilinear interpolation does for every other
-    // (physical) field would produce something like 2.5 sitting "between"
-    // Freezing Rain and Ice Pellets - a value the table doesn't define
-    // and that doesn't mean "a bit of both". info.js's own unit string
-    // already marks this for us: a physical field's own unit is something
-    // like "K" or "Pa", but every code-table field's own unit describeUnit
-    // extracts reads "Code table 4.219"/"Code table 4.222" - see info.js's
-    // own entries for exactly this phrasing - rather than a physical
-    // unit, so checking for that one substring covers every one of them
-    // (present or future) without needing a hardcoded parameter-number
-    // list of our own.
-    function isCategoricalVariable (grid) {
-        var unit = describeUnit(grid);
-        return !!unit && unit.indexOf("Code table") === 0;
-    }
-
-    // Wind/wave/current direction etc: name says "direction" and unit is
-    // a plain degree unit (not e.g. "degree per day" or a coordinate's
-    // "(deg)") - needs circular-mean interpolation, not plain bilinear.
-    function isCircularDirectionVariable (grid) {
-        var nameAndUnit = (grid.meta && grid.meta.ParameterNumberByProductDisciplineAndParameterCategory) || grid.ParameterNameAndUnit;
-        if (!nameAndUnit || typeof nameAndUnit !== "string") return false;
-        var match = nameAndUnit.match(/^(.*?)\s*\(([^()]*)\)$/);
-        if (!match) return false;
-        var name = match[1].toLowerCase();
-        var unit = match[2].trim().toLowerCase();
-        if (name.indexOf("direction") === -1) return false;
-        return unit === "true" || unit === "deg" || unit === "degree" || unit === "degree true" || unit === "°";
-    }
-
     // The flat view is drawn one canvas pixel per native grid point (see
     // renderGridToCanvas), so a hovered pixel's value is a direct index,
     // not an interpolation. Unlike the single averaged value this used
@@ -1259,19 +1234,6 @@ function countGribMessages (bytes) {
         return values;
     }
 
-    // Great-circle initial bearing from (lon1,lat1) to (lon2,lat2), in
-    // degrees true (0 = north, clockwise) - the standard formula, used
-    // below to work out what a screen direction actually points at in
-    // real-world compass terms.
-    function greatCircleBearingDeg (lon1, lat1, lon2, lat2) {
-        var phi1 = lat1 * Math.PI / 180;
-        var phi2 = lat2 * Math.PI / 180;
-        var dLon = (lon2 - lon1) * Math.PI / 180;
-        var y = Math.sin(dLon) * Math.cos(phi2);
-        var x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLon);
-        return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-    }
-
     // Angle (degrees) of screen vector (dx, dy) - pixels, Y growing
     // downward, same as clientX/clientY - using "0 = up (-Y), clockwise
     // positive" convention, i.e. exactly what buildArrowSpan's rotate()
@@ -1302,11 +1264,11 @@ function countGribMessages (bytes) {
             var rowPrev = row - step;
             var pPrev = grid.getLonLat(col, rowPrev);
             var pHere = grid.getLonLat(col, row);
-            return greatCircleBearingDeg(pPrev[0], pPrev[1], pHere[0], pHere[1]);
+            return bearingBetween(pPrev[0], pPrev[1], pHere[0], pHere[1]);
         }
         var p0 = grid.getLonLat(col, row);
         var p1 = grid.getLonLat(col, row2);
-        return greatCircleBearingDeg(p0[0], p0[1], p1[0], p1[1]);
+        return bearingBetween(p0[0], p0[1], p1[0], p1[1]);
     }
 
     // What screen-space angle represents "pointing toward true north" at
