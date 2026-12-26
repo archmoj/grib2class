@@ -1405,11 +1405,18 @@ function computeLocalIndexWindow (grid, centerLat, centerLon, radiusKm) {
     return { ixMin: ixMin, ixMax: ixMax, iyMin: iyMin, iyMax: iyMax };
 }
 
-function renderGridToLocalCanvas (canvas, grid, ratios, centerLat, centerLon, radiusKm, mode, windowRatioRange, noDataColor) {
+// where is {lat, lon, radiusKm} - the same bundle drawLocalContour below
+// takes, in place of the 3 loose numbers this file's own API-review
+// found flattened across 9 total positional args. computeLocalIndexWindow
+// and makeLocalProjector, which this still calls with 3 plain numbers
+// each, stay flat on purpose: each is independently useful (and tested)
+// at just 4 args apiece, under the threshold where bundling earns its
+// keep.
+function renderGridToLocalCanvas (canvas, grid, ratios, where, mode, windowRatioRange, noDataColor) {
     if (noDataColor === undefined) noDataColor = DEFAULT_NO_DATA_COLOR;
 
     var size = canvas.width; // caller sets a fixed square size, same convention as the globe
-    var projector = makeLocalProjector(centerLat, centerLon, radiusKm, size);
+    var projector = makeLocalProjector(where.lat, where.lon, where.radiusKm, size);
     var cx = projector.cx;
     var cy = projector.cy;
     var scale = projector.scale;
@@ -1419,7 +1426,7 @@ function renderGridToLocalCanvas (canvas, grid, ratios, centerLat, centerLon, ra
 
     var nx = grid.Nx;
 
-    var win = computeLocalIndexWindow(grid, centerLat, centerLon, radiusKm);
+    var win = computeLocalIndexWindow(grid, where.lat, where.lon, where.radiusKm);
     if (!win) return null; // window and grid don't overlap at all
     var ixMin = win.ixMin;
     var ixMax = win.ixMax;
@@ -1926,7 +1933,9 @@ function flatCanvasToColRow (canvasEl, grid, clientX, clientY, size) {
 // walking this same window) computing each one only once up front - a
 // getLonLat lookup plus a trig-based toScreen call apiece - avoids
 // redoing that work nMembers times over.
-function drawLocalContour (contourCanvasEl, grid, centerLat, centerLon, radiusKm, valueThreshold, size) {
+// where is {lat, lon, radiusKm} - see renderGridToLocalCanvas's own
+// comment on this same bundle.
+function drawLocalContour (contourCanvasEl, grid, where, valueThreshold, size) {
     var ctx = contourCanvasEl.getContext("2d");
     // A real browser's own CSS display size by default - headlessly,
     // getBoundingClientRect doesn't exist on a node-canvas Canvas (it
@@ -1945,10 +1954,10 @@ function drawLocalContour (contourCanvasEl, grid, centerLat, centerLon, radiusKm
 
     if (valueThreshold === null || !grid) return;
 
-    var win = computeLocalIndexWindow(grid, centerLat, centerLon, radiusKm);
+    var win = computeLocalIndexWindow(grid, where.lat, where.lon, where.radiusKm);
     if (!win) return;
 
-    var projector = makeLocalProjector(centerLat, centerLon, radiusKm, rect.width);
+    var projector = makeLocalProjector(where.lat, where.lon, where.radiusKm, rect.width);
     var nx = grid.Nx;
     var nMembers = grid.DataValues.length;
     var alpha = nMembers > 1 ? 0.2 : 0.85;

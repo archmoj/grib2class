@@ -264,13 +264,14 @@ test("renderGridToLocalCanvas(): \"fit\" and \"windowed\" modes both render, and
     var g = parseSmallFixture();
     var ratios = postprocess.computeRatios(g);
     var centerLonLat = g.getLonLat(Math.floor((g.Nx - 1) / 2), Math.floor((g.Ny - 1) / 2));
+    var where = { lat: centerLonLat[1], lon: centerLonLat[0], radiusKm: 50000 };
 
     var fitCanvas = createCanvas(80, 80);
-    postprocess.renderGridToLocalCanvas(fitCanvas, g, ratios, centerLonLat[1], centerLonLat[0], 50000, "fit");
+    postprocess.renderGridToLocalCanvas(fitCanvas, g, ratios, where, "fit");
     assert.ok(sawDifferentPixel(fitCanvas));
 
     var windowedCanvas = createCanvas(80, 80);
-    postprocess.renderGridToLocalCanvas(windowedCanvas, g, ratios, centerLonLat[1], centerLonLat[0], 50000, "windowed", { min: 0, max: 0.5 });
+    postprocess.renderGridToLocalCanvas(windowedCanvas, g, ratios, where, "windowed", { min: 0, max: 0.5 });
     assert.ok(sawDifferentPixel(windowedCanvas));
 });
 
@@ -285,15 +286,16 @@ test("renderGridToLocalCanvas(): the trailing noDataColor argument overrides DEF
     // before this test ever gets to look at the result).
     ratios[g.Nx * g.Ny - 1] = undefined;
     var centerLonLat = g.getLonLat(Math.floor((g.Nx - 1) / 2), Math.floor((g.Ny - 1) / 2));
+    var where = { lat: centerLonLat[1], lon: centerLonLat[0], radiusKm: 50000 };
 
     var implicitCanvas = createCanvas(80, 80);
-    postprocess.renderGridToLocalCanvas(implicitCanvas, g, ratios, centerLonLat[1], centerLonLat[0], 50000, "fit");
+    postprocess.renderGridToLocalCanvas(implicitCanvas, g, ratios, where, "fit");
 
     var explicitDefaultCanvas = createCanvas(80, 80);
-    postprocess.renderGridToLocalCanvas(explicitDefaultCanvas, g, ratios, centerLonLat[1], centerLonLat[0], 50000, "fit", undefined, postprocess.DEFAULT_NO_DATA_COLOR);
+    postprocess.renderGridToLocalCanvas(explicitDefaultCanvas, g, ratios, where, "fit", undefined, postprocess.DEFAULT_NO_DATA_COLOR);
 
     var redCanvas = createCanvas(80, 80);
-    postprocess.renderGridToLocalCanvas(redCanvas, g, ratios, centerLonLat[1], centerLonLat[0], 50000, "fit", undefined, { r: 1, g: 0, b: 0, a: 1 });
+    postprocess.renderGridToLocalCanvas(redCanvas, g, ratios, where, "fit", undefined, { r: 1, g: 0, b: 0, a: 1 });
 
     var implicitData = implicitCanvas.getContext("2d").getImageData(0, 0, 80, 80).data;
     var explicitDefaultData = explicitDefaultCanvas.getContext("2d").getImageData(0, 0, 80, 80).data;

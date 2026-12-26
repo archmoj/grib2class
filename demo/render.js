@@ -442,12 +442,12 @@ function countGribMessages (bytes) {
     // shift on every single render, so a threshold computed against last
     // render's range would silently drift from what the colorbar itself
     // is now showing.
-    function redrawLocalContour (contourCanvasEl, range, barRatio, lat, lon, radiusKm) {
+    function redrawLocalContour (contourCanvasEl, range, barRatio, where) {
         if (barRatio === null || !range) {
-            drawLocalContour(contourCanvasEl, null, lat, lon, radiusKm, null);
+            drawLocalContour(contourCanvasEl, null, where, null);
         } else {
             var actualRatio = range.ratioMin + barRatio * (range.ratioMax - range.ratioMin);
-            drawLocalContour(contourCanvasEl, currentGrid, lat, lon, radiusKm, ratioToValue(actualRatio));
+            drawLocalContour(contourCanvasEl, currentGrid, where, ratioToValue(actualRatio));
         }
 
         // Drawn after drawLocalContour, never before it - like
@@ -479,15 +479,16 @@ function countGribMessages (bytes) {
         var radiusKm = parseFloat(localRadiusInput.value);
         if (isNaN(lat) || isNaN(lon)) return;
         if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
+        var where = { lat: lat, lon: lon, radiusKm: radiusKm };
 
         var unit = describeUnit(currentGrid);
 
         localFitCanvas.width = fitSize;
         localFitCanvas.height = fitSize;
-        var fitRange = renderGridToLocalCanvas(localFitCanvas, currentGrid, currentRatios, lat, lon, radiusKm, "fit");
+        var fitRange = renderGridToLocalCanvas(localFitCanvas, currentGrid, currentRatios, where, "fit");
         updateLocalColorbar(localFitColorbarMin, localFitColorbarMid, localFitColorbarMax, fitRange, unit);
         currentLocalFitRange = fitRange;
-        redrawLocalContour(localFitContourCanvas, fitRange, currentLocalFitContourRatio, lat, lon, radiusKm);
+        redrawLocalContour(localFitContourCanvas, fitRange, currentLocalFitContourRatio, where);
 
         var windowRatioRange = pickWindowRatioRange(currentGrid, lat, lon, currentDisplayRange);
         // Redrawn every call, not just once like localFitColorbar above -
@@ -498,10 +499,10 @@ function countGribMessages (bytes) {
         renderColorbar(localWindowColorbar, windowRatioRange.min, windowRatioRange.max);
         localWindowCanvas.width = windowSize;
         localWindowCanvas.height = windowSize;
-        var windowRange = renderGridToLocalCanvas(localWindowCanvas, currentGrid, currentRatios, lat, lon, radiusKm, "windowed", windowRatioRange);
+        var windowRange = renderGridToLocalCanvas(localWindowCanvas, currentGrid, currentRatios, where, "windowed", windowRatioRange);
         updateLocalColorbar(localWindowColorbarMin, localWindowColorbarMid, localWindowColorbarMax, windowRange, unit);
         currentLocalWindowRange = windowRange;
-        redrawLocalContour(localWindowContourCanvas, windowRange, currentLocalWindowContourRatio, lat, lon, radiusKm);
+        redrawLocalContour(localWindowContourCanvas, windowRange, currentLocalWindowContourRatio, where);
     }
 
     // Dragging the globe tilts it (pitch) and spins it around the N-S
@@ -766,7 +767,7 @@ function countGribMessages (bytes) {
             setBarRatio(barRatio);
 
             var range = getRange();
-            redrawLocalContour(contourCanvasEl, range, barRatio, lat, lon, radiusKm);
+            redrawLocalContour(contourCanvasEl, range, barRatio, { lat: lat, lon: lon, radiusKm: radiusKm });
 
             if (range && currentDisplayRange) {
                 var actualRatio = range.ratioMin + barRatio * (range.ratioMax - range.ratioMin);
@@ -782,7 +783,7 @@ function countGribMessages (bytes) {
             var radiusKm = parseFloat(localRadiusInput.value);
             if (!isNaN(lat) && !isNaN(lon)) {
                 if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
-                redrawLocalContour(contourCanvasEl, null, null, lat, lon, radiusKm);
+                redrawLocalContour(contourCanvasEl, null, null, { lat: lat, lon: lon, radiusKm: radiusKm });
             }
             hideHoverTooltip();
         });

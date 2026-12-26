@@ -417,6 +417,10 @@ var LOCAL_RANGE_DOMAINS = ["GEPS", "GDPS", "RDPS", "HRDPS"];
 var LOCAL_RADIUS_KM = 200;
 var TORONTO_LAT = 43.6532;
 var TORONTO_LON = -79.3832;
+// The {lat, lon, radiusKm} bundle renderGridToLocalCanvas/drawLocalContour
+// both take in place of 3 loose positional numbers - see
+// renderGridToLocalCanvas's own comment in postprocess.js.
+var TORONTO_WHERE = { lat: TORONTO_LAT, lon: TORONTO_LON, radiusKm: LOCAL_RADIUS_KM };
 
 function renderLocalRange (domain) {
     var g = parseDomain(domain);
@@ -431,7 +435,7 @@ function renderLocalRange (domain) {
     // formula), so converting back through the file's own
     // computeDisplayRange recovers the window's real physical min/max
     // for the colorbar.
-    var fitRatioRange = postprocess.renderGridToLocalCanvas(canvas, g, ratios, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, "fit");
+    var fitRatioRange = postprocess.renderGridToLocalCanvas(canvas, g, ratios, TORONTO_WHERE, "fit");
     // drawLocalCrosshair never clears (unlike drawLocalContour/
     // drawGlobeContour, it's just 2 strokes - see its own comment), so
     // unlike the contour groups below this needs no separate overlay
@@ -535,7 +539,7 @@ function renderBaseRangeWithContour (domain) {
     // code) - unlike "fit", it never narrows to the window's own actual
     // data extent, since the whole point is to show a fixed, real slice
     // of the shared gradient.
-    var usedRange = postprocess.renderGridToLocalCanvas(canvas, g, ratios, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, "windowed", picked.range);
+    var usedRange = postprocess.renderGridToLocalCanvas(canvas, g, ratios, TORONTO_WHERE, "windowed", picked.range);
 
     var span = displayRange.max - displayRange.min;
     var physMin = displayRange.min + usedRange.ratioMin * span;
@@ -546,7 +550,7 @@ function renderBaseRangeWithContour (domain) {
     var threshold = picked.mean;
 
     var contourCanvas = createCanvas(1, 1);
-    postprocess.drawLocalContour(contourCanvas, g, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, threshold, { width: SIZE, height: SIZE });
+    postprocess.drawLocalContour(contourCanvas, g, TORONTO_WHERE, threshold, { width: SIZE, height: SIZE });
     // After drawLocalContour, never before it - same reason as the globe
     // group's drawGlobeGraticule placement above: drawLocalContour's own
     // first act is to clearRect() the whole overlay (see its own
@@ -757,7 +761,7 @@ function compositeLocalRenders (grids, sharedRatiosFor, mode, windowRatioRange) 
         var win = postprocess.computeLocalIndexWindow(grid, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM);
         if (!win) return;
         var layer = createCanvas(SIZE, SIZE);
-        postprocess.renderGridToLocalCanvas(layer, grid, sharedRatiosFor(grid), TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, mode, windowRatioRange);
+        postprocess.renderGridToLocalCanvas(layer, grid, sharedRatiosFor(grid), TORONTO_WHERE, mode, windowRatioRange);
         mergeLocalLayerOnto(compositeCtx, layer, SIZE);
     });
     return composite;
@@ -828,7 +832,7 @@ function renderLakesBaseRangeWithContour () {
         var win = postprocess.computeLocalIndexWindow(grid, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM);
         if (!win) return;
         var contourCanvas = createCanvas(1, 1);
-        postprocess.drawLocalContour(contourCanvas, grid, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, pooled.mean, { width: SIZE, height: SIZE });
+        postprocess.drawLocalContour(contourCanvas, grid, TORONTO_WHERE, pooled.mean, { width: SIZE, height: SIZE });
         contourCompositeCtx.drawImage(contourCanvas, 0, 0, SIZE, SIZE);
     });
     canvas.getContext("2d").drawImage(contourComposite, 0, 0);
