@@ -68,32 +68,79 @@ async function fetchWithDiagnostics(url, opts) {
   }
 }
 
-async function fetchGrib2Buffer(request) {
-  if (request.kind === "direct") {
-    var res = await fetchWithDiagnostics(request.url);
+function sleep(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
+// dd.weather.gc.ca in particular (CMC) has been observed to intermittently
+// fail individual connection attempts under load (a "Connect Timeout
+// Error" well inside this script's own 30s fetchWithDiagnostics timeout -
+// that number is undici's own internal default connect timeout, a
+// separate, shorter clock) while other requests to the very same host
+// succeed moments later in the same run - a transient flakiness pattern,
+// not a hard block (nomads.ncep.noaa.gov hasn't shown it). Retrying a
+// few times with a short, increasing delay is the standard mitigation
+// for exactly this shape of failure, rather than giving up on the whole
+// domain over one bad connection attempt.
+var FETCH_RETRY_DELAYS_MS = [2000, 5000];
+
+// Retries the WHOLE of `attemptFn` (connect through reading the full
+// response body), not just the initial connection - RDPS's own
+// "terminated" failure (a dropped connection mid-transfer, not at
+// connect time) showed a retry scoped to only the fetch() call and not
+// the body read after it would miss exactly that failure mode, since by
+// then a (still truthy, still `.ok`) Response has already been handed
+// back and the only thing left to fail is awaiting its body.
+async function withRetries(attemptFn) {
+  var lastErr;
+  for (var attempt = 0; attempt <= FETCH_RETRY_DELAYS_MS.length; attempt++) {
+    try {
+      return await attemptFn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < FETCH_RETRY_DELAYS_MS.length) {
+        console.error("  retrying after: " + err.message);
+        await sleep(FETCH_RETRY_DELAYS_MS[attempt]);
+      }
+    }
+  }
+  throw lastErr;
+}
+
+async function fetchBuffer(url, opts) {
+  return withRetries(async function () {
+    var res = await fetchWithDiagnostics(url, opts);
     if (!res.ok) {
-      throw new Error("GET " + res.status + " " + request.url);
+      throw new Error("GET " + res.status + " " + url);
     }
     return Buffer.from(await res.arrayBuffer());
+  });
+}
+
+async function fetchText(url, opts) {
+  return withRetries(async function () {
+    var res = await fetchWithDiagnostics(url, opts);
+    if (!res.ok) {
+      throw new Error("GET " + res.status + " " + url);
+    }
+    return res.text();
+  });
+}
+
+async function fetchGrib2Buffer(request) {
+  if (request.kind === "direct") {
+    return fetchBuffer(request.url);
   }
 
   // RRFS's own two-step byte-range fetch: the .idx file's text tells us
   // where the one message we want starts and ends within the full file.
-  var idxRes = await fetchWithDiagnostics(request.indexUrl);
-  if (!idxRes.ok) {
-    throw new Error("GET " + idxRes.status + " " + request.indexUrl);
-  }
-  var idxText = await idxRes.text();
+  var idxText = await fetchText(request.indexUrl);
   var range = fetchLinks.parseRrfsIndexRange(idxText, request.match);
   if (!range) {
     throw new Error("no matching record (" + request.match.var + "/" + request.match.level + ") in " + request.indexUrl);
   }
 
-  var rangeRes = await fetchWithDiagnostics(request.url, { headers: { Range: "bytes=" + range.start + "-" + range.end } });
-  if (!rangeRes.ok) {
-    throw new Error("GET " + rangeRes.status + " " + request.url + " (range " + range.start + "-" + range.end + ")");
-  }
-  return Buffer.from(await rangeRes.arrayBuffer());
+  return fetchBuffer(request.url, { headers: { Range: "bytes=" + range.start + "-" + range.end } });
 }
 
 function decodeGrib2(buffer) {
