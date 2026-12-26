@@ -246,6 +246,10 @@
        halo holds up fine against all three (checked by rendering it),
        so it's used here rather than an opaque pill, which would cost
        more visual weight for a guarantee this doesn't actually need.
+       4 diagonal 1px-offset shadows (a standard poor-man's text-outline)
+       rather than one centered blur - a solid ring around each glyph's
+       edge reads crisper than a soft centered glow, especially against
+       the two tinted backgrounds above (checked by rendering it too).
        pointer-events: none so this never steals a pointermove the
        canvas underneath would otherwise get (see
        wireLocalColorbarHover's own listener, attached to the canvas
@@ -261,7 +265,7 @@
         align-items: center;
         font-size: var(--font-size-meta);
         color: #222;
-        text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 2px #fff;
+        text-shadow: 1px 1px 1px #fff, -1px -1px 1px #fff, 1px -1px 1px #fff, -1px 1px 1px #fff;
         pointer-events: none;
     }
     .local-colorbar-labels {
