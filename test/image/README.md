@@ -16,13 +16,18 @@ pipeline with no GPU/Xvfb/sharding concerns to work around.
 `test/postprocessImage.test.js` (also run as part of `npm test`) shares
 this exact same pipeline, baseline/actual/diff/new-baseline directories
 and `UPDATE_BASELINE=1` convention included, but for `postprocess.js`'s
-own globe renderer instead of the plain flat/grid render above, on five
-real ECCC domains (GEPS, GDPS, RDPS, HRDPS, GDWPS - see that file's own
-header comment), each composited at a fixed 600x600 with its own
-contour line (`drawGlobeContour`) drawn on top. Its files are named
-`postprocess-globe-<domain>.render.png` (e.g.
-`postprocess-globe-GDPS.render.png`) so they never collide with this
-file's own plain `<domain>.render.png` names.
+own globe and local-view renderers instead of the plain flat/grid render
+above, on real ECCC domains (see that file's own header comment):
+
+- `postprocess-globe-<domain>.render.png` - GEPS, GDPS, RDPS, HRDPS,
+  GDWPS, each composited at a fixed 600x600 with its own contour line
+  (`drawGlobeContour`) drawn on top.
+- `postprocess-local-range-<domain>.render.png` - GEPS, GDPS, RDPS,
+  HRDPS, each a 600x600 "Local-Range" (fit-mode)
+  `renderGridToLocalCanvas` render, a 200km radius centered on Toronto.
+
+Both prefixes keep these from ever colliding with this file's own plain
+`<domain>.render.png` names.
 
 - **`baseline/`** - the committed reference PNG per domain, full native
   resolution (one pixel per grid point). Also what

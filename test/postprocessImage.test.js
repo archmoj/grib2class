@@ -38,6 +38,11 @@
 // lon/lat midpoint (see its own code), so this needs no per-domain
 // camera tuning - a regional domain like HRDPS centers on itself
 // exactly as cleanly as a global one like GDPS.
+//
+// A second group below covers renderGridToLocalCanvas's own
+// "Local-Range" (fit) mode at a fixed 200km radius centered on Toronto,
+// for four of those same five domains (not GDWPS - see that group's own
+// comment).
 
 var test = require("node:test");
 var assert = require("node:assert/strict");
@@ -99,8 +104,12 @@ function renderGlobeWithContour (domain) {
     return canvas;
 }
 
-function imagePath (dir, domain) {
-    return path.join(__dirname, "image", dir, "postprocess-globe-" + domain + ".render.png");
+// `name` is a full "postprocess-" suffix (e.g. "globe-GDPS" or
+// "local-range-RDPS") - kept as one opaque string rather than
+// dir/kind/domain parts, since compareAgainstBaseline's own messages
+// just need a single label, not a structured one.
+function imagePath (dir, name) {
+    return path.join(__dirname, "image", dir, "postprocess-" + name + ".render.png");
 }
 
 // Same helper as imageRenderSamples.test.js's own writeNewBaselineCandidate/
@@ -108,14 +117,14 @@ function imagePath (dir, domain) {
 // full rationale (UPDATE_BASELINE=1, review-ready new-baseline/
 // candidates, exact pixel-for-pixel comparison since this pipeline is
 // fully deterministic).
-function writeNewBaselineCandidate (canvas, domain) {
-    var candidatePath = imagePath("new-baseline", domain);
+function writeNewBaselineCandidate (canvas, name) {
+    var candidatePath = imagePath("new-baseline", name);
     fs.mkdirSync(path.dirname(candidatePath), { recursive: true });
     fs.writeFileSync(candidatePath, canvas.toBuffer("image/png", { compressionLevel: 9 }));
 }
 
-async function compareAgainstBaseline (canvas, domain) {
-    var baselinePath = imagePath("baseline", domain);
+async function compareAgainstBaseline (canvas, name) {
+    var baselinePath = imagePath("baseline", name);
 
     if (process.env.UPDATE_BASELINE) {
         fs.mkdirSync(path.dirname(baselinePath), { recursive: true });
@@ -124,9 +133,9 @@ async function compareAgainstBaseline (canvas, domain) {
     }
 
     if (!fs.existsSync(baselinePath)) {
-        writeNewBaselineCandidate(canvas, domain);
+        writeNewBaselineCandidate(canvas, name);
         assert.fail(
-            domain + ": no baseline at " + baselinePath + " - this render was written to test/image/new-baseline/postprocess-globe-" + domain + ".render.png; review it, then copy it into test/image/baseline/ (or run UPDATE_BASELINE=1) and commit it"
+            name + ": no baseline at " + baselinePath + " - this render was written to test/image/new-baseline/postprocess-" + name + ".render.png; review it, then copy it into test/image/baseline/ (or run UPDATE_BASELINE=1) and commit it"
         );
     }
 
@@ -134,8 +143,8 @@ async function compareAgainstBaseline (canvas, domain) {
     var width = canvas.width;
     var height = canvas.height;
 
-    assert.equal(baseline.width, width, domain + ": baseline width (" + baseline.width + ") no longer matches this render's width (" + width + ") - regenerate with UPDATE_BASELINE=1 if that's expected");
-    assert.equal(baseline.height, height, domain + ": baseline height (" + baseline.height + ") no longer matches this render's height (" + height + ") - regenerate with UPDATE_BASELINE=1 if that's expected");
+    assert.equal(baseline.width, width, name + ": baseline width (" + baseline.width + ") no longer matches this render's width (" + width + ") - regenerate with UPDATE_BASELINE=1 if that's expected");
+    assert.equal(baseline.height, height, name + ": baseline height (" + baseline.height + ") no longer matches this render's height (" + height + ") - regenerate with UPDATE_BASELINE=1 if that's expected");
 
     var actual = canvas.getContext("2d").getImageData(0, 0, width, height).data;
     var pixelmatch = await pixelmatchPromise;
@@ -143,16 +152,16 @@ async function compareAgainstBaseline (canvas, domain) {
     var numDiffPixels = pixelmatch(baseline.data, actual, diff.data, width, height, { threshold: 0.1 });
 
     if (numDiffPixels > 0) {
-        fs.mkdirSync(path.dirname(imagePath("actual", domain)), { recursive: true });
-        fs.mkdirSync(path.dirname(imagePath("diff", domain)), { recursive: true });
-        fs.writeFileSync(imagePath("actual", domain), canvas.toBuffer("image/png", { compressionLevel: 9 }));
-        fs.writeFileSync(imagePath("diff", domain), PNG.sync.write(diff));
-        writeNewBaselineCandidate(canvas, domain);
+        fs.mkdirSync(path.dirname(imagePath("actual", name)), { recursive: true });
+        fs.mkdirSync(path.dirname(imagePath("diff", name)), { recursive: true });
+        fs.writeFileSync(imagePath("actual", name), canvas.toBuffer("image/png", { compressionLevel: 9 }));
+        fs.writeFileSync(imagePath("diff", name), PNG.sync.write(diff));
+        writeNewBaselineCandidate(canvas, name);
     }
 
     assert.equal(
         numDiffPixels, 0,
-        domain + ": " + numDiffPixels + " pixel(s) differ from test/image/baseline/postprocess-globe-" + domain + ".render.png - see test/image/actual/, test/image/diff/, and the review-ready candidate at test/image/new-baseline/postprocess-globe-" + domain + ".render.png, or test/image/README.md if this change is expected"
+        name + ": " + numDiffPixels + " pixel(s) differ from test/image/baseline/postprocess-" + name + ".render.png - see test/image/actual/, test/image/diff/, and the review-ready candidate at test/image/new-baseline/postprocess-" + name + ".render.png, or test/image/README.md if this change is expected"
     );
 }
 
@@ -164,6 +173,41 @@ DOMAINS.forEach(function (domain) {
 
     test("image render: globe+contour (" + domain + ") matches its committed baseline", async function () {
         var canvas = renderGlobeWithContour(domain);
-        await compareAgainstBaseline(canvas, domain);
+        await compareAgainstBaseline(canvas, "globe-" + domain);
+    });
+});
+
+// Local-Range view (the "fit" mode - see demo/index.html's own panel
+// label discussion: "Local-Range" stretches the chosen window's own
+// min/max for maximum contrast, as opposed to "Base-Range" which shows
+// a half of the file's overall scale with no stretch) at a fixed
+// 200km radius, centered on Toronto - well inside all four of these
+// domains' own real coverage (RDPS/HRDPS are Canada-regional; GEPS/GDPS
+// are global), same center RAP's own local-view coverage used
+// previously. Only four domains here, not GDWPS - a wave model's
+// temperature-style diverging colorscale isn't a meaningful "local
+// view" subject the way a deterministic/ensemble surface field is.
+var LOCAL_RANGE_DOMAINS = ["GEPS", "GDPS", "RDPS", "HRDPS"];
+var LOCAL_RADIUS_KM = 200;
+var TORONTO_LAT = 43.6532;
+var TORONTO_LON = -79.3832;
+
+function renderLocalRange (domain) {
+    var g = parseDomain(domain);
+    var ratios = postprocess.computeRatios(g);
+    var canvas = createCanvas(SIZE, SIZE);
+    postprocess.renderGridToLocalCanvas(g, ratios, canvas, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, "fit");
+    return canvas;
+}
+
+LOCAL_RANGE_DOMAINS.forEach(function (domain) {
+    test("image render: local-range (" + domain + ") - real structure, not blank", function () {
+        var canvas = renderLocalRange(domain);
+        assert.ok(sawDifferentPixel(canvas), domain + ": the local-range render must not be a single uniform color");
+    });
+
+    test("image render: local-range (" + domain + ") matches its committed baseline", async function () {
+        var canvas = renderLocalRange(domain);
+        await compareAgainstBaseline(canvas, "local-range-" + domain);
     });
 });
