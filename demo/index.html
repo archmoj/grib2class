@@ -236,13 +236,19 @@
        one HALF of that range (pickWindowRatioRange's own {0,0.5}/
        {0.5,1}, never anything in between), so its own middle column
        sits at ratio 0.25/0.75 instead - a solid, moderately saturated
-       red or blue tint, not white. The text-shadow halo below keeps
-       this readable either way without needing to tell the two apart.
-       pointer-events: none so this never steals a pointermove the
-       canvas underneath would otherwise get (see
+       red or blue tint, not white (confirmed by actually rendering it:
+       rgba(255,127,127,255)/rgba(128,128,255,255) at that column,
+       versus rgba(254,254,254,255) for the always-white full-range
+       case). A text-shadow halo alone only holds up against a light
+       background; it gives no real guarantee against a solid, fully
+       saturated tint at the far end of either scale. The opaque pill
+       background below does - same light color regardless of what's
+       underneath, so legibility never depends on telling the two cases
+       apart. pointer-events: none so this never steals a pointermove
+       the canvas underneath would otherwise get (see
        wireLocalColorbarHover's own listener, attached to the canvas
        itself) - the hover crosshair must keep working right under this
-       label's own text, not just beside it. */
+       label's own pill, not just beside it. */
     .local-colorbar-mid-label {
         position: absolute;
         top: 0;
@@ -253,7 +259,10 @@
         align-items: center;
         font-size: var(--font-size-meta);
         color: #222;
-        text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 2px #fff;
+        background: rgba(255, 255, 255, 0.85);
+        padding: 0 0.3rem;
+        border-radius: 0.6rem;
+        white-space: nowrap;
         pointer-events: none;
     }
     .local-colorbar-labels {
