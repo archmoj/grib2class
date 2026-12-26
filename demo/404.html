@@ -22,6 +22,19 @@
     from the dropdown - then tidies the address bar back to the
     original pretty path via history.replaceState, with no further
     navigation.
+
+    GitHub Pages serves this file's contents for the 404 response, but
+    the browser's address bar - and so location.pathname, .search and
+    .hash below - still reflect the ORIGINAL requested URL, query
+    string included: a link like
+    archmoj.github.io/grib2class/HRDPS?lat=30&lon=-80&radiusKm=300
+    arrives here with location.search already holding
+    "?lat=30&lon=-80&radiusKm=300". That query string has to be
+    forwarded along with the recovered sample name, not dropped - an
+    earlier version of this only forwarded location.hash and silently
+    lost it, which is why a shared link's own ?lat=/?lon=/?radiusKm=
+    (applyDeepLinkedLocalView(), render.js) never made it to index.html
+    to be read back.
 -->
 <script>
     var pathWithoutTrailingSlashes = location.pathname.replace(/\/+$/, "");
@@ -36,7 +49,12 @@
     // root case into "//index.html...", which a browser parses as
     // protocol-relative (treating "index.html" as a HOST), not a path.
     var basePath = segments.join("/");
-    location.replace(basePath + "/index.html?sample=" + encodeURIComponent(requestedName) + location.hash);
+    // Carries forward whatever query string the original link already
+    // had (lat/lon/radiusKm, or anything else) and adds "sample" onto
+    // it, rather than discarding it in favor of a lone "sample=" param.
+    var params = new URLSearchParams(location.search);
+    params.set("sample", requestedName);
+    location.replace(basePath + "/index.html?" + params.toString() + location.hash);
 </script>
 </body>
 </html>
