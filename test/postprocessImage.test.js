@@ -540,22 +540,75 @@ function remapRatiosToSharedRange (grid, sharedMin, sharedMax) {
     return ratios;
 }
 
-// Renders each of grids/ratios' own local views onto its OWN canvas,
-// then drawImage()s each onto one shared canvas in turn - not three
-// calls into one shared canvas directly, because renderGridToLocalCanvas
-// paints via ctx.putImageData() (see its own header comment on why -
-// Gouraud-shading the quad-fill pass needs direct per-pixel writes), and
-// putImageData replaces whatever pixels were already there outright
-// rather than alpha-blending, so a second grid's own call would stomp
-// the first grid's already-drawn lake rather than leaving it alone.
-// drawImage, used here, does respect alpha - and every pixel
-// renderGridToLocalCanvas actually draws is already fully opaque (see
-// colorFor's own blendOverColor call inside it), with everywhere else
-// left at alpha 0 - so compositing multiple lakes this way is safe
-// regardless of draw order: none of these three lakes' own windows
-// overlap each other's data in the first place (they're different real
-// lakes), so there's nothing for a later draw to actually stomp even if
-// it tried.
+// renderGridToLocalCanvas's own colorFor() paints a NaN/missing point as
+// a specific pale gray, not a hole - every point inside a grid's own
+// (padded) index window gets an opaque pixel one way or another, real
+// data or this fill (see colorFor's own comment: "NaN/near-midpoint
+// reads as pale, not a hole"). That gray is always this exact triple,
+// derived from blendOverColor({r:127/255, g:127/255, b:127/255,
+// a:127/255}, 255, 255, 255): 255*(127/255)*(127/255) +
+// 255*(1-127/255) = 191.25 -> 191 once ImageData rounds it to an
+// integer channel. No REAL colorscale() output can ever land on this
+// exact triple: colorscale() always forces at least one of r/b to a
+// literal 0 before blending (r=0 for a ratio below the midpoint, b=0
+// above it), so a blended r and b only come out equal when alpha is 0 -
+// which blends to pure white (255,255,255), not (191,191,191). That
+// makes this triple a reliable, exact "no data here" fingerprint,
+// independent of what any lake's own real values happen to look like.
+var NAN_FILL_GRAY = 191;
+function isNanFillPixel (data, p) {
+    return data[p] === NAN_FILL_GRAY && data[p + 1] === NAN_FILL_GRAY && data[p + 2] === NAN_FILL_GRAY;
+}
+
+// Renders each of grids/ratios' own local views onto its OWN canvas (not
+// three calls into one shared canvas directly, because
+// renderGridToLocalCanvas paints via ctx.putImageData() - see its own
+// header comment on why; Gouraud-shading the quad-fill pass needs direct
+// per-pixel writes - and putImageData replaces whatever pixels were
+// already there outright rather than alpha-blending, so a second grid's
+// own call would stomp the first grid's already-drawn lake rather than
+// leaving it alone), then merges each layer onto one shared canvas by
+// hand rather than a plain ctx.drawImage(layer, 0, 0).
+//
+// A plain drawImage was this function's first version, on the
+// assumption that these three lakes' own windows never overlap each
+// other's real DATA (true) and so could never stomp one another (false -
+// caught by directly comparing a naive composite's output against each
+// layer rendered alone): each lake's own padded index WINDOW is a
+// rectangle in that lake's own geographic bounding box, and that
+// rectangle routinely extends well past the lake's own shoreline - often
+// far enough to cover part of a NEIGHBORING lake's real water, just with
+// NaN there (it's land, or simply not this lake, from this grid's own
+// point of view). drawImage paints that NaN fill fully opaque exactly
+// like real data, so whichever lake happens to be LAST in the forEach
+// below would silently paint its own "no data here" gray straight over
+// an earlier lake's real, already-drawn water (confirmed losing ~30,000
+// of Lake-Erie's own real pixels to Lake-Huron-Michigan's gray fill, in
+// the array order below, before this fix).
+//
+// isNanFillPixel's exact fingerprint fixes this with one rule, applied
+// per pixel regardless of draw order: real data always wins. A layer's
+// pixel is only written onto the composite if the composite doesn't
+// already hold real data there - so the first lake to claim a pixel with
+// real water keeps it, and a later lake's gray fill (or even another
+// lake's own gray fill) can only ever fill in a pixel nothing has
+// claimed yet, never overwrite one that has.
+function mergeLocalLayerOnto (compositeCtx, layerCanvas, size) {
+    var compositeImg = compositeCtx.getImageData(0, 0, size, size);
+    var layerImg = layerCanvas.getContext("2d").getImageData(0, 0, size, size);
+    var cData = compositeImg.data;
+    var lData = layerImg.data;
+    for (var p = 0; p < cData.length; p += 4) {
+        if (lData[p + 3] === 0) continue; // this layer never touched this pixel
+        if (cData[p + 3] !== 0 && !isNanFillPixel(cData, p)) continue; // composite already holds REAL data here - never overwritten
+        cData[p] = lData[p];
+        cData[p + 1] = lData[p + 1];
+        cData[p + 2] = lData[p + 2];
+        cData[p + 3] = lData[p + 3];
+    }
+    compositeCtx.putImageData(compositeImg, 0, 0);
+}
+
 function compositeLocalRenders (grids, sharedRatiosFor, mode, windowRatioRange) {
     var composite = createCanvas(SIZE, SIZE);
     var compositeCtx = composite.getContext("2d");
@@ -564,7 +617,7 @@ function compositeLocalRenders (grids, sharedRatiosFor, mode, windowRatioRange) 
         if (!win) return;
         var layer = createCanvas(SIZE, SIZE);
         postprocess.renderGridToLocalCanvas(grid, sharedRatiosFor(grid), layer, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, mode, windowRatioRange);
-        compositeCtx.drawImage(layer, 0, 0);
+        mergeLocalLayerOnto(compositeCtx, layer, SIZE);
     });
     return composite;
 }
