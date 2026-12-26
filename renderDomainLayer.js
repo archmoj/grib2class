@@ -53,14 +53,24 @@ function renderOneView(createCanvas, width, height, paintFill, paintContour) {
 // synthetic grid-shaped object with the same Nx/Ny/DataValues/getLonLat/
 // flat-row-order fields, see buildWindspdGrid below) to the flat view +
 // the 3 fixed local views. Returns
-// { flat: {png, range}, local: { Toronto: {png, range}, Montreal: ..., Vancouver: ... } }.
+// { flat: {png, range}, local: { Toronto: {png, range}, Montreal: ..., Vancouver: ... } },
+// `range` always a physical-unit {min, max} (or null for a local view
+// whose window doesn't overlap the grid at all).
 function renderFieldViews(grid, createCanvas) {
   var ratios = postprocess.computeRatios(grid);
+  // The grid's own global physical-unit range - needed not just for the
+  // flat view's own threshold, but to convert renderGridToLocalCanvas's
+  // own {ratioMin, ratioMax} return value (a window into computeRatios'
+  // GLOBAL 0..1 scale, NOT already a physical {min, max} - demo/
+  // render.js's own ratioToValue()/redrawLocalContour() do exactly this
+  // same conversion for the interactive local panels) back into the
+  // physical units drawLocalContour's own valueThreshold needs.
+  var globalRange = postprocess.computeDisplayRange(grid);
 
   var flat = renderOneView(createCanvas, grid.Nx, grid.Ny,
     function (fillCanvas) {
       postprocess.renderGridToCanvas(fillCanvas, grid, ratios);
-      return postprocess.computeDisplayRange(grid);
+      return globalRange;
     },
     function (contourCanvas, range) {
       var threshold = (range.min + range.max) / 2;
@@ -74,7 +84,13 @@ function renderFieldViews(grid, createCanvas) {
 
     local[station.name] = renderOneView(createCanvas, LOCAL_VIEW_SIZE, LOCAL_VIEW_SIZE,
       function (fillCanvas) {
-        return postprocess.renderGridToLocalCanvas(fillCanvas, grid, ratios, where, "fit");
+        var ratioRange = postprocess.renderGridToLocalCanvas(fillCanvas, grid, ratios, where, "fit");
+        if (!ratioRange || !globalRange) return null;
+        var span = globalRange.max - globalRange.min;
+        return {
+          min: globalRange.min + ratioRange.ratioMin * span,
+          max: globalRange.min + ratioRange.ratioMax * span
+        };
       },
       function (contourCanvas, range) {
         var threshold = (range.min + range.max) / 2;

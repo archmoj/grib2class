@@ -98,7 +98,12 @@ async function fetchGrib2Buffer(request) {
 
 function decodeGrib2(buffer) {
   var numMembers = countGribMessages(buffer);
-  var grid = new grib2class({ numMembers: numMembers, log: false });
+  // jpeg2000decoder is needed for every CMC domain here (GEPS/REPS/GDPS/
+  // RDPS/HRDPS all publish JPEG2000-packed grids, Data Representation
+  // Template 5.40 - see README.md's own option table); harmless to pass
+  // unconditionally for the NOAA domains too, since .parse() only ever
+  // calls it for a message that's actually JPEG2000-packed.
+  var grid = new grib2class({ numMembers: numMembers, log: false, jpeg2000decoder: grib2class.jpeg2000decoder });
   grid.parse(buffer);
   return grid;
 }
