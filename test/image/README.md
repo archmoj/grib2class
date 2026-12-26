@@ -25,8 +25,13 @@ above, on real ECCC domains (see that file's own header comment):
 - `postprocess-local-range-<domain>.render.png` - GEPS, GDPS, RDPS,
   HRDPS, each a 600x600 "Local-Range" (fit-mode)
   `renderGridToLocalCanvas` render, a 200km radius centered on Toronto.
+- `postprocess-base-range-<domain>.render.png` - the same four domains'
+  local view's OTHER panel, "Base-Range" (windowed mode: a fixed half of
+  the file's own overall scale, no per-window stretch), same 200km
+  radius and center, with its own `drawLocalContour` (threshold = the
+  window's own real mean value) composited on top.
 
-Both prefixes keep these from ever colliding with this file's own plain
+These prefixes keep these from ever colliding with this file's own plain
 `<domain>.render.png` names. Every one of the baselines above also has a
 colorbar composited below the render itself - the gradient
 (`renderColorbar`) stretched across the full width, with min/mid/max

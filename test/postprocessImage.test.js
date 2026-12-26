@@ -42,6 +42,9 @@
 // A second group below covers renderGridToLocalCanvas's own
 // "Local-Range" (fit) mode at a fixed 200km radius centered on Toronto,
 // for four of those same five domains (not GDWPS - see that group's own
+// comment). A third group covers that same view's other panel,
+// "Base-Range" (windowed mode), on the same four domains, this time with
+// its own drawLocalContour composited on top too (see that group's own
 // comment).
 //
 // Every baseline here also has a colorbar composited below the render
@@ -332,5 +335,106 @@ LOCAL_RANGE_DOMAINS.forEach(function (domain) {
     test("image render: local-range (" + domain + ") matches its committed baseline", async function () {
         var canvas = renderLocalRange(domain);
         await compareAgainstBaseline(canvas, "local-range-" + domain);
+    });
+});
+
+// Base-Range (the "windowed" mode) - the local view's OTHER panel: no
+// per-window stretch, just a half of the file's own overall scale shown
+// as-is (see renderGridToLocalCanvas's own header comment on "fit" vs
+// "windowed", and the LOCAL_RANGE_DOMAINS comment above). "windowed"
+// needs its own windowRatioRange picked first, same idea as
+// demo/render.js's own pickWindowRatioRange - which half (the file's
+// overall lower {0, 0.5} or upper {0.5, 1}) actually contains the
+// chosen point, so the local view doesn't render a flat, off-scale block
+// of one extreme color for a point nowhere near the half it's asking to
+// show. Reimplemented here against the window's own mean value (via
+// computeLocalIndexWindow, already exported) rather than
+// demo/render.js's own sampleGlobeValues (a bilinearly-interpolated
+// single-point sample, kept there as a decode/display concern - see
+// countGribMessages's own precedent for that split) - a window mean is
+// a perfectly good proxy for "which half" and avoids reimplementing
+// interpolation here just to pick a bucket.
+//
+// Same four domains as Local-Range, same 200km/Toronto center - and
+// this time with drawLocalContour composited on top too (threshold =
+// the window's own real mean value, not the displayed half's midpoint -
+// see pickWindowRatioRangeAndMean's own comment on why), the same
+// two-canvas composite drawGlobeContour's own group above already uses.
+var BASE_RANGE_DOMAINS = ["GEPS", "GDPS", "RDPS", "HRDPS"];
+
+// Returns both the picked half AND the window's own mean value - the
+// mean is reused by renderBaseRangeWithContour as its contour threshold
+// (see that function's own comment on why: the midpoint of whichever
+// half gets shown is a property of the FIXED half, not of the real data
+// in the window, so it isn't guaranteed to actually fall inside the
+// window's own real value spread - the mean, by construction, always
+// does).
+function pickWindowRatioRangeAndMean (grid, centerLat, centerLon, radiusKm, displayRange) {
+    var fallback = { range: { min: 0, max: 0.5 }, mean: null };
+    if (!displayRange) return fallback;
+
+    var win = postprocess.computeLocalIndexWindow(grid, centerLat, centerLon, radiusKm);
+    if (!win) return fallback;
+
+    var nx = grid.Nx;
+    var sum = 0;
+    var count = 0;
+    for (var m = 0; m < grid.DataValues.length; m++) {
+        var values = grid.DataValues[m];
+        for (var iy = win.iyMin; iy <= win.iyMax; iy++) {
+            for (var ix = win.ixMin; ix <= win.ixMax; ix++) {
+                var v = values[iy * nx + ix];
+                if (isNaN(v)) continue;
+                sum += v;
+                count++;
+            }
+        }
+    }
+    if (count === 0) return fallback;
+
+    var mean = sum / count;
+    var midpoint = (displayRange.min + displayRange.max) / 2;
+    var range = mean < midpoint ? { min: 0, max: 0.5 } : { min: 0.5, max: 1 };
+    return { range: range, mean: mean };
+}
+
+function renderBaseRangeWithContour (domain) {
+    var g = parseDomain(domain);
+    var ratios = postprocess.computeRatios(g);
+    var displayRange = postprocess.computeDisplayRange(g);
+    var picked = pickWindowRatioRangeAndMean(g, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, displayRange);
+
+    var canvas = createCanvas(SIZE, SIZE);
+    // "windowed" mode's own return value just echoes back the
+    // windowRatioRange it was given (see renderGridToLocalCanvas's own
+    // code) - unlike "fit", it never narrows to the window's own actual
+    // data extent, since the whole point is to show a fixed, real slice
+    // of the shared gradient.
+    var usedRange = postprocess.renderGridToLocalCanvas(g, ratios, canvas, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, "windowed", picked.range);
+
+    var span = displayRange.max - displayRange.min;
+    var physMin = displayRange.min + usedRange.ratioMin * span;
+    var physMax = displayRange.min + usedRange.ratioMax * span;
+    // The window's own real mean, not the displayed half's midpoint - see
+    // pickWindowRatioRangeAndMean's own comment on why only the mean is
+    // guaranteed to actually cross real data in the window.
+    var threshold = picked.mean;
+
+    var contourCanvas = createCanvas(1, 1);
+    postprocess.drawLocalContour(contourCanvas, g, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, threshold, { width: SIZE, height: SIZE });
+    canvas.getContext("2d").drawImage(contourCanvas, 0, 0, SIZE, SIZE);
+
+    return appendColorbar(canvas, g, physMin, physMax);
+}
+
+BASE_RANGE_DOMAINS.forEach(function (domain) {
+    test("image render: base-range+contour (" + domain + ") - real structure, not blank", function () {
+        var canvas = renderBaseRangeWithContour(domain);
+        assert.ok(sawDifferentPixel(canvas), domain + ": the base-range render must not be a single uniform color");
+    });
+
+    test("image render: base-range+contour (" + domain + ") matches its committed baseline", async function () {
+        var canvas = renderBaseRangeWithContour(domain);
+        await compareAgainstBaseline(canvas, "base-range-" + domain);
     });
 });
