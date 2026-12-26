@@ -7,29 +7,49 @@
 // reasoning) so it's shared, tested and reusable instead of living only
 // inside one browser demo page.
 //
-// Two kinds of function live here, in the order they'd normally be
-// used:
+// Three kinds of function live here, in the order they'd normally be
+// used (the same order module.exports below groups them in):
 //   - Pure data utilities (computeRatios, computeDisplayRange,
-//     computeLocalIndexWindow, colorScale, blendOverColor,
-//     flatRowIsFlipped) - plain numbers/objects in, plain numbers/
-//     objects out, no canvas or DOM reference anywhere. Useful even to
-//     a caller who's drawing with something other than Canvas 2D
-//     entirely (SVG, WebGL, a terminal, a GeoTIFF export, ...), or who
-//     just wants the numbers (e.g. "what range does this field span")
-//     without drawing anything at all.
+//     computeLocalIndexWindow, flatRowIsFlipped, colorScale,
+//     blendOverColor, DEFAULT_NO_DATA_COLOR, sampleFlatValues,
+//     sampleGlobeValues, pickWindowRatioRange, computeNormals) - plain
+//     numbers/objects in, plain numbers/objects out, no canvas or DOM
+//     reference anywhere. Useful even to a caller who's drawing with
+//     something other than Canvas 2D entirely (SVG, WebGL, a terminal,
+//     a GeoTIFF export, ...), or who just wants the numbers (e.g. "what
+//     range does this field span", "what are this ensemble's own min/
+//     max/percentiles at this point") without drawing anything at all.
+//   - Projection math (projectToScreen, unprojectFromScreen,
+//     makeGlobeProjector, makeLocalProjector, screenAngleDeg,
+//     flatScreenUpBearingDeg, globeTrueNorthScreenAngleDeg,
+//     directionArrowRotationDeg) - pure trig, no canvas/DOM reference
+//     either, but specifically about where something sits or points on
+//     screen (grid coordinates, globe projection, true-north/bearing,
+//     an arrow glyph's own rotation) rather than this field's data
+//     itself.
 //   - Canvas-2D renderers (renderGridToCanvas, renderGridToGlobeCanvas,
-//     renderGridToLocalCanvas, renderColorbar, drawGlobeContour,
-//     drawLocalContour, and their own smaller helpers) - these paint
-//     onto a `canvas`/`ctx` object passed in by the caller, and only
-//     ever call methods on THAT object, never reach for a global
-//     `document`/`window` to find their own canvas. That makes them
-//     equally usable with a real browser `<canvas>` or a headless one
-//     from the "canvas" npm package (node-canvas) - this project
-//     already depends on exactly that package for its own image tests
-//     (see test/imageRender.test.js's own header comment), so "render
-//     straight to a PNG buffer in Node, no browser involved" was
-//     already a proven capability here, just not one exposed as public
-//     API before now.
+//     renderGridToLocalCanvas, renderColorbar, drawGlobeGraticule,
+//     drawLocalCrosshair, traceContourCell, drawFlatContour,
+//     flatCanvasToColRow, drawLocalContour, drawGlobeContour) - these
+//     paint onto a `canvas`/`ctx` object passed in by the caller
+//     (flatCanvasToColRow is the one exception - it reads a canvas's
+//     own position/size to go the other way, screen point back to grid
+//     index), and only ever call methods on THAT object, never reach
+//     for a global `document`/`window` to find their own canvas. That
+//     makes them equally usable with a real browser `<canvas>` or a
+//     headless one from the "canvas" npm package (node-canvas) - this
+//     project already depends on exactly that package for its own
+//     image tests (see test/imageRender.test.js's own header comment),
+//     so "render straight to a PNG buffer in Node, no browser
+//     involved" was already a proven capability here, just not one
+//     exposed as public API before now.
+//
+// A decoded grid's own metadata (what variable/level/time this is, its
+// unit) is a different concern from all three of the above - it lives
+// in grib2class's own describe module instead (require("grib2class/
+// describe") or grib2class.describe - see its own header comment),
+// split out of demo/render.js the same way this file was, once it
+// became clear more than this file's own consumers needed it.
 //
 // Exactly three places ever did reach for a browser global on their own
 // rather than staying confined to the canvas object they were handed -

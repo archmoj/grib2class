@@ -49,6 +49,8 @@ thanks.
     -   [Multiple lakes in one local view](#multiple-lakes-in-one-local-view)
 -   [Station sampling (`ringSamples`)](#station-sampling-ringsamples)
     -   [Why `distRing=0`/`1`/`2` instead of a plain nearest point](#why-distring012-instead-of-a-plain-nearest-point)
+-   [Post-processing and visualization (`postprocess`)](#post-processing-and-visualization-postprocess)
+-   [Describing a decoded grid (`describe`)](#describing-a-decoded-grid-describe)
 -   [Bundled third-party code](#bundled-third-party-code)
 -   [Supported GRIB2 formats](#supported-grib2-formats)
 -   [From source (for development)](#from-source-for-development)
@@ -140,7 +142,7 @@ their own `require("grib2class/ringSamples")`/
 `require("grib2class/jpeg2000decoder")`/`require("grib2class/postprocess")`/
 `require("grib2class/describe")` subpaths for Node, see "Options",
 ["Why `distRing=0`/`1`/`2`..."](#why-distring012-instead-of-a-plain-nearest-point)
-and ["Post-processing and visualization"](#post-processing-and-visualization)
+and ["Post-processing and visualization"](#post-processing-and-visualization-postprocess)
 below - have no subpath to reach from a single `<script>`-tag global, so
 they're attached directly to the constructor instead, the same way in
 both environments: `grib2class.ringSamples`/`grib2class.jpeg2000decoder`/
@@ -348,7 +350,7 @@ one also doubles as a pixel-perfect regression baseline - see
 Real output from `test/postprocessImage.test.js` (see
 [`test/image/README.md`](test/image/README.md)) - `postprocess`'s own
 globe and local-view renderers (see
-["Post-processing and visualization"](#post-processing-and-visualization)
+["Post-processing and visualization"](#post-processing-and-visualization-postprocess)
 below), run on five of the real sample domains above, side by side to
 show what actually differs between an ensemble forecast and a
 deterministic one, and between a global, a regional and a
@@ -677,6 +679,18 @@ Every function here is pure - a grid (or plain value) in, a string (or
 `null`, where the underlying field itself isn't set) out - with no
 canvas/DOM reference anywhere, the same "Pure data utilities" spirit as
 `postprocess`'s own first category above.
+
+```js
+var grib2class = require("grib2class");
+var describe = require("grib2class/describe");
+var fs = require("fs");
+
+var myGrid = new grib2class({ numMembers: 1 });
+myGrid.parse(fs.readFileSync("./HRRR.grib2"));
+
+console.log(describe.describeVariable(myGrid)); // e.g. "Temperature (K)"
+console.log(describe.formatValidTime(myGrid)); // e.g. "2026-03-23 12Z"
+```
 
 ## Bundled third-party code
 
