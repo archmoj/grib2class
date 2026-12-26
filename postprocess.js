@@ -29,8 +29,9 @@
 //     itself.
 //   - Canvas-2D renderers (renderGridToCanvas, renderGridToGlobeCanvas,
 //     renderGridToLocalCanvas, renderColorbar, drawGlobeGraticule,
-//     drawLocalCrosshair, traceContourCell, drawFlatContour,
-//     flatCanvasToColRow, drawLocalContour, drawGlobeContour) - these
+//     drawLocalWindowOnGlobe, drawLocalCrosshair, traceContourCell,
+//     drawFlatContour, flatCanvasToColRow, drawLocalContour,
+//     drawGlobeContour) - these
 //     paint onto a `canvas`/`ctx` object passed in by the caller
 //     (flatCanvasToColRow is the one exception - it reads a canvas's
 //     own position/size to go the other way, screen point back to grid
@@ -1264,6 +1265,115 @@ function drawGlobeGraticule (ctx, basis, size) {
     ctx.restore();
 }
 
+// Draws the local view's own window - the square (in local tangent-
+// plane terms; a lat/lon box once expressed in true geographic terms)
+// renderGridToLocalCanvas's two panels currently show, plus a crosshair
+// through its center - as an outline on the globe, so it's visible at a
+// glance where on the sphere the local view is actually looking and how
+// big an area it covers. where is the same {lat, lon, radiusKm} bundle
+// renderGridToLocalCanvas/drawLocalContour take.
+//
+// Reuses projectToScreen (the exact forward projection
+// renderGridToGlobeCanvas itself paints with) and drawGlobeGraticule's
+// own point-array/break-on-null drawLine technique above, rather than
+// inventing a second way to trace a path across the sphere: a "straight"
+// box edge or crosshair line in lat/lon terms is no straighter than a
+// meridian/parallel once the sphere's curvature and this view's
+// perspective are applied, so it needs exactly the same per-point
+// visibility test (projectToScreen returning null on the far side) and
+// multi-point sampling drawGlobeGraticule's own lines do.
+//
+// The box's own geographic extent mirrors makeLocalProjector's forward
+// math exactly (same KM_PER_DEG_LAT=111.32, same cosLat-scaled
+// kmPerDegLon, same floor against a degenerate near-pole cosLat) solved
+// backward: center +/- radiusKm in km becomes center +/- radiusKm/that
+// same per-degree distance in degrees - so this box is always exactly
+// what the local view's own two panels are currently showing, never a
+// separately-eyeballed approximation of it. Its own north/south edges
+// are genuinely parallels of latitude and its east/west edges genuinely
+// meridians (sampleParallel/sampleMeridian below, named to match
+// drawGlobeGraticule's own parallels/meridians loops above) - not an
+// approximation of the box's shape either, just its actual shape once
+// no longer flattened onto a local tangent plane.
+function drawLocalWindowOnGlobe (ctx, basis, where) {
+    var KM_PER_DEG_LAT = 111.32;
+    var cosLat = Math.cos(where.lat * Math.PI / 180);
+    var kmPerDegLon = KM_PER_DEG_LAT * Math.max(0.01, cosLat);
+    var halfLatDeg = where.radiusKm / KM_PER_DEG_LAT;
+    var halfLonDeg = where.radiusKm / kmPerDegLon;
+
+    var latMin = where.lat - halfLatDeg;
+    var latMax = where.lat + halfLatDeg;
+    var lonMin = where.lon - halfLonDeg;
+    var lonMax = where.lon + halfLonDeg;
+
+    ctx.save();
+
+    function project (lonDeg, latDeg) {
+        return projectToScreen(lonDeg, latDeg, basis.lon0, basis.sinLat0, basis.cosLat0, basis.cosRoll, basis.sinRoll, basis.cosPitch, basis.sinPitch, basis.radius, basis.cx, basis.cy);
+    }
+
+    function drawLine (points) {
+        ctx.beginPath();
+        var drawing = false;
+        for (var i = 0; i < points.length; i++) {
+            if (points[i] === null) {
+                drawing = false;
+                continue;
+            }
+            if (drawing) {
+                ctx.lineTo(points[i][0], points[i][1]);
+            } else {
+                ctx.moveTo(points[i][0], points[i][1]);
+                drawing = true;
+            }
+        }
+        ctx.stroke();
+    }
+
+    // A fixed point count per edge, not a fixed degree step the way
+    // drawGlobeGraticule's whole-sphere lines use: this box is usually a
+    // small fraction of the globe, so resampling by degrees would often
+    // mean just 2-3 points across a narrow window, visibly faceted once
+    // projected - a fixed count keeps every edge equally smooth whether
+    // the window is 20km or 2000km wide.
+    var STEPS = 20;
+
+    function sampleParallel (latDeg) {
+        var points = [];
+        for (var i = 0; i <= STEPS; i++) {
+            points.push(project(lonMin + (i / STEPS) * (lonMax - lonMin), latDeg));
+        }
+        return points;
+    }
+    function sampleMeridian (lonDeg) {
+        var points = [];
+        for (var i = 0; i <= STEPS; i++) {
+            points.push(project(lonDeg, latMin + (i / STEPS) * (latMax - latMin)));
+        }
+        return points;
+    }
+
+    // The box's own 4 edges, drawn first and a touch bolder - this is
+    // the shape's own outline, so it should read as the dominant marker.
+    ctx.strokeStyle = "rgba(255, 221, 0, 0.9)";
+    ctx.lineWidth = Math.max(1.5, basis.radius / 150);
+    drawLine(sampleParallel(latMax)); // north edge
+    drawLine(sampleParallel(latMin)); // south edge
+    drawLine(sampleMeridian(lonMin)); // west edge
+    drawLine(sampleMeridian(lonMax)); // east edge
+
+    // The crosshair through its own center, same color but thinner - a
+    // secondary detail marking the exact center point, the same
+    // relationship drawLocalCrosshair's own faint lines have to that
+    // view's own frame.
+    ctx.lineWidth = Math.max(1, basis.radius / 300);
+    drawLine(sampleParallel(where.lat)); // horizontal
+    drawLine(sampleMeridian(where.lon)); // vertical
+
+    ctx.restore();
+}
+
 // A third, fixed-camera view: an ordinary flat local map, north-up,
 // centered on an arbitrary point (centerLon/centerLat) and spanning
 // +/-radiusKm in every direction - the globe's curvature is negligible
@@ -2285,6 +2395,7 @@ module.exports = {
     renderGridToLocalCanvas: renderGridToLocalCanvas,
     renderColorbar: renderColorbar,
     drawGlobeGraticule: drawGlobeGraticule,
+    drawLocalWindowOnGlobe: drawLocalWindowOnGlobe,
     drawLocalCrosshair: drawLocalCrosshair,
     traceContourCell: traceContourCell,
     drawFlatContour: drawFlatContour,

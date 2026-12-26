@@ -37,6 +37,7 @@ var flatCanvasToColRow = postprocess.flatCanvasToColRow;
 var drawLocalContour = postprocess.drawLocalContour;
 var drawGlobeContour = postprocess.drawGlobeContour;
 var drawGlobeGraticule = postprocess.drawGlobeGraticule;
+var drawLocalWindowOnGlobe = postprocess.drawLocalWindowOnGlobe;
 var drawLocalCrosshair = postprocess.drawLocalCrosshair;
 var sampleFlatValues = postprocess.sampleFlatValues;
 var sampleGlobeValues = postprocess.sampleGlobeValues;
@@ -369,6 +370,65 @@ function countGribMessages (bytes) {
     // was quietly blending colorScale()'s already-correct per-pixel
     // colors together on display, for every field, not just a visually
     // noisier ensemble-derived one.
+    // Redraws #globeContour alone - drawGlobeContour's own hover line
+    // (if any), the graticule, and the local view's own window marker -
+    // without touching #globe's own full raster (renderGridToGlobeCanvas
+    // below, the expensive part: a full per-pixel projection of the
+    // whole grid over the whole sphere). Called by renderGlobe itself
+    // (right after that raster redraw, so every full render still ends
+    // with an up to date overlay too) and, just as often, on its own:
+    // dragging or wheel-zooming the LOCAL view, or recentering it from a
+    // flat/globe click, happens far more often than the globe's own
+    // grid/orientation actually changes, and only moves the window
+    // marker drawn here - re-rastering the whole sphere for every one of
+    // those would be pure waste.
+    function redrawGlobeOverlay () {
+        if (!currentGrid) return;
+        var contourRect = globeContourCanvas.getBoundingClientRect();
+        if (contourRect.width <= 0) return;
+
+        // Keeps #globeContour's own backing store in sync with its CSS
+        // size on every redraw (resize, drag-rotate, a fresh decode, or
+        // any of the local-view changes above), the same way
+        // drawFlatContour already does for #plotContour.
+        // currentContourRatio is only ever non-null while the main
+        // colorbar is actively being hovered, which a drag can't be
+        // happening during at the same time (dragging starts on #globe
+        // itself, only reachable once the pointer has already left the
+        // colorbar and cleared this back to null) - so this never
+        // actually draws a fresh line mid-drag, just keeps the (usually
+        // empty) overlay correctly sized.
+        var orientation = { pitch: pitch, roll: roll, yaw: yaw };
+        drawGlobeContour(globeContourCanvas, currentGrid, orientation,
+            currentContourRatio === null ? null : ratioToValue(currentContourRatio));
+
+        // Drawn after drawGlobeContour, onto the same #globeContour
+        // overlay, never before it - drawGlobeContour's own first act on
+        // every call is ctx.clearRect() over the whole canvas (see its
+        // own comment), so anything drawn earlier would simply be wiped
+        // the instant a contour line toggles on or off. Sharing the
+        // overlay rather than adding more canvases keeps this to a
+        // couple of extra vector-stroke passes on top of whatever
+        // drawGlobeContour just left there, in the exact CSS-pixel
+        // coordinate space (and dpr transform) that function's own
+        // setTransform call already set up and left active.
+        var basis = globeCameraBasis(contourRect.width);
+        var ctx = globeContourCanvas.getContext("2d");
+        drawGlobeGraticule(ctx, basis, contourRect.width);
+
+        // The local view's own window, drawn last so it always wins
+        // over the (fainter) graticule beneath it - see
+        // drawLocalWindowOnGlobe's own comment. Skipped only if the
+        // local view's own lat/lon inputs aren't currently valid numbers
+        // (e.g. mid-edit, empty) - same guard renderLocal itself uses.
+        var localLat = parseFloat(localLatInput.value);
+        var localLon = parseFloat(localLonInput.value);
+        if (!isNaN(localLat) && !isNaN(localLon)) {
+            var localRadiusKm = clampLocalRadiusKm(parseFloat(localRadiusInput.value));
+            drawLocalWindowOnGlobe(ctx, basis, { lat: localLat, lon: localLon, radiusKm: localRadiusKm });
+        }
+    }
+
     function renderGlobe () {
         if (!currentGrid) return;
         var displaySize = globeFrame.clientWidth;
@@ -378,33 +438,7 @@ function countGribMessages (bytes) {
         globeCanvas.height = displaySize;
         var orientation = { pitch: pitch, roll: roll, yaw: yaw };
         renderGridToGlobeCanvas(globeCanvas, currentGrid, currentRatios, orientation);
-        // Keeps #globeContour's own backing store in sync with its CSS
-        // size on every redraw (resize, drag-rotate, a fresh decode -
-        // renderGlobe's own callers), the same way drawFlatContour
-        // already does for #plotContour. currentContourRatio is only
-        // ever non-null while the main colorbar is actively being
-        // hovered, which a drag can't be happening during at the same
-        // time (dragging starts on #globe itself, only reachable once
-        // the pointer has already left the colorbar and cleared this
-        // back to null) - so this never actually draws a fresh line
-        // mid-drag, just keeps the (usually empty) overlay correctly
-        // sized.
-        drawGlobeContour(globeContourCanvas, currentGrid, orientation,
-            currentContourRatio === null ? null : ratioToValue(currentContourRatio));
-
-        // Drawn after drawGlobeContour, onto the same #globeContour
-        // overlay, never before it - drawGlobeContour's own first act on
-        // every call is ctx.clearRect() over the whole canvas (see its
-        // own comment), so a graticule drawn earlier would simply be
-        // wiped the instant a contour line toggles on or off. Sharing
-        // the overlay rather than adding a 3rd canvas keeps this to one
-        // extra vector-stroke pass on top of whatever drawGlobeContour
-        // just left there, in the exact CSS-pixel coordinate space (and
-        // dpr transform) that function's own setTransform call already
-        // set up and left active.
-        var contourRect = globeContourCanvas.getBoundingClientRect();
-        var basis = globeCameraBasis(contourRect.width);
-        drawGlobeGraticule(globeContourCanvas.getContext("2d"), basis, contourRect.width);
+        redrawGlobeOverlay();
     }
 
 
@@ -541,6 +575,21 @@ function countGribMessages (bytes) {
         updateLocalColorbar(localWindowColorbarMin, localWindowColorbarMid, localWindowColorbarMax, windowRange, unit);
         currentLocalWindowRange = windowRange;
         redrawLocalContour(localWindowContourCanvas, windowRange, currentLocalWindowContourRatio, where);
+    }
+
+    // Every place that changes the local view's own lat/lon/radius -
+    // dragging or wheel-zooming either panel, recentering from a flat/
+    // globe click, or editing the inputs directly - needs both of these
+    // run together: renderLocal to redraw the two local panels
+    // themselves, and redrawGlobeOverlay so the window marker
+    // drawLocalWindowOnGlobe just added tracks the same change on the
+    // globe. One shared wrapper rather than pairing the two calls at
+    // each of those 6 call sites separately, so there's one place that
+    // knows a local-view change always means both, not six places that
+    // each have to remember it.
+    function renderLocalAndGlobeOverlay () {
+        renderLocal();
+        redrawGlobeOverlay();
     }
 
     // Dragging the globe tilts it (pitch) and spins it around the N-S
@@ -723,7 +772,7 @@ function countGribMessages (bytes) {
 
         localLatInput.value = lonLat[1].toFixed(4);
         localLonInput.value = lonLat[0].toFixed(4);
-        renderLocal();
+        renderLocalAndGlobeOverlay();
     });
 
     // The single physical value (the field's own real units) a hovered
@@ -923,7 +972,7 @@ function countGribMessages (bytes) {
 
         localLatInput.value = lonLat[1].toFixed(4);
         localLonInput.value = lonLat[0].toFixed(4);
-        renderLocal();
+        renderLocalAndGlobeOverlay();
     });
 
     // Drag-to-pan state for the local view's own two panels - declared
@@ -1080,7 +1129,7 @@ function countGribMessages (bytes) {
         );
         localLonInput.value = (localDragCenterLon + (localDragAnchorLonLat[0] - currentLonLat[0])).toFixed(4);
         localLatInput.value = (localDragCenterLat + (localDragAnchorLonLat[1] - currentLonLat[1])).toFixed(4);
-        renderLocal();
+        renderLocalAndGlobeOverlay();
     }
 
     function endLocalDrag () {
@@ -1129,7 +1178,7 @@ function countGribMessages (bytes) {
 
         var newRadiusKm = clampLocalRadiusKm(radiusKm * factor);
         localRadiusInput.value = Math.round(newRadiusKm * 100) / 100;
-        renderLocal();
+        renderLocalAndGlobeOverlay();
     }
 
     [localFitCanvas, localWindowCanvas].forEach(function (canvasEl) {
@@ -1184,9 +1233,9 @@ function countGribMessages (bytes) {
     // decoded grid, or the globe's own camera - "input" (not "change")
     // so a spinner click or an arrow-key nudge updates live rather than
     // only once the field loses focus.
-    localLatInput.addEventListener("input", renderLocal);
-    localLonInput.addEventListener("input", renderLocal);
-    localRadiusInput.addEventListener("input", renderLocal);
+    localLatInput.addEventListener("input", renderLocalAndGlobeOverlay);
+    localLonInput.addEventListener("input", renderLocalAndGlobeOverlay);
+    localRadiusInput.addEventListener("input", renderLocalAndGlobeOverlay);
 
     function showError (message) {
         errorBox.textContent = message;
