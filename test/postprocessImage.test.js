@@ -612,6 +612,24 @@ function mergeLocalLayerOnto (compositeCtx, layerCanvas, size) {
 function compositeLocalRenders (grids, sharedRatiosFor, mode, windowRatioRange) {
     var composite = createCanvas(SIZE, SIZE);
     var compositeCtx = composite.getContext("2d");
+
+    // Pre-filled with the exact same NaN-fill gray every lake's own
+    // "no data here" cells already use, rather than left transparent (the
+    // canvas's own default) - mergeLocalLayerOnto's own rule ("don't
+    // overwrite real data") treats this pre-fill exactly like any other
+    // lake's gray fill, since it's the identical (191,191,191) pixel: a
+    // real lake underneath still wins, an untouched pixel (no lake's own
+    // window reaches it at all) just keeps this color instead of falling
+    // through to the page's white background. Without this, a point no
+    // lake's window reaches at all (land well away from all three -
+    // see this function's own caller comment) reads as plain white,
+    // visually indistinguishable from "there's nothing to show here" -
+    // but a point a lake's window DOES reach, that just happens to be
+    // land there, reads as gray - two different reasons for "no lake
+    // water here" that shouldn't look like two different things.
+    compositeCtx.fillStyle = "rgb(" + NAN_FILL_GRAY + ", " + NAN_FILL_GRAY + ", " + NAN_FILL_GRAY + ")";
+    compositeCtx.fillRect(0, 0, SIZE, SIZE);
+
     grids.forEach(function (grid) {
         var win = postprocess.computeLocalIndexWindow(grid, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM);
         if (!win) return;
