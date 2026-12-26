@@ -590,6 +590,7 @@ function countGribMessages (bytes) {
     function renderLocalAndGlobeOverlay () {
         renderLocal();
         redrawGlobeOverlay();
+        updateLocalViewUrlParams();
     }
 
     // Dragging the globe tilts it (pitch) and spins it around the N-S
@@ -1435,6 +1436,15 @@ function countGribMessages (bytes) {
             // spot (most useful exactly when comparing how several
             // domains cover - or don't cover - that one location).
             renderLocal();
+            // Keeps ?lat=/?lon=/?radiusKm= on the address bar even on a
+            // sample switch or file upload - updateUrlForSample() above
+            // (called from the "change" handler, before loadSample() got
+            // here) already does this too, but only from whatever the
+            // inputs held at that moment; a deep-linked ?lat=/?lon=
+            // applied via applyDeepLinkedLocalView() just before the very
+            // first loadSample() call hasn't been written back yet until
+            // this runs.
+            updateLocalViewUrlParams();
 
             var variable = describeVariable(grid);
             var level = describeLevel(grid);
@@ -1545,6 +1555,16 @@ function countGribMessages (bytes) {
     // further selection instead of replacing it.
     var baseUrlPath = location.pathname.replace(/index\.html$/, "");
 
+    // Captured once, right alongside baseUrlPath above and for the same
+    // reason: updateUrlForSample() below replaces the whole address
+    // (path AND query/hash) with just baseUrlPath + the sample name, so
+    // any ?lat=/?lon=/?radiusKm= (or legacy ?sample=/#hash) a deep link
+    // arrived with would already be gone by the time a function reads
+    // location.search itself. Reading it fresh into this var before
+    // that first replaceState is the only point in the page's life
+    // those params are guaranteed to still be there.
+    var initialUrlParams = new URLSearchParams(location.search);
+
     // Keeps the address bar in sync with whichever sample is currently
     // selected, so the URL is always something that can be copied and
     // shared/reopened straight back into the same sample - not just
@@ -1568,23 +1588,75 @@ function countGribMessages (bytes) {
     // American models' own raw naming conventions). encodeURIComponent
     // guards against any other character a future label might contain
     // that isn't safe to put straight into a URL path segment.
+    //
+    // This wipes any existing ?lat=/?lon=/?radiusKm= query string along
+    // with everything else in the address, so it always re-appends them
+    // right away from the local view's own current values - the address
+    // bar never sits, even briefly, on a URL missing the local view
+    // that's actually on screen.
     function updateUrlForSample (label) {
         history.replaceState(null, "", baseUrlPath + encodeURIComponent(label.replace(/\s+/g, "-")));
+        updateLocalViewUrlParams();
     }
 
     function selectedSampleLabel () {
         return sampleSelect.options[sampleSelect.selectedIndex].textContent;
     }
 
+    // Mirrors updateUrlForSample, but for the local view's own center/
+    // radius: keeps ?lat=/?lon=/?radiusKm= on the current URL (whatever
+    // path updateUrlForSample last set) in sync with localLatInput/
+    // localLonInput/localRadiusInput, so a copied link reopens looking
+    // at the same spot, not just the same sample. Called from
+    // renderLocalAndGlobeOverlay() (every pan, zoom, recenter, or typed
+    // edit) and once more from updateUrlForSample() above (a sample
+    // switch doesn't move the local view - see renderLocalAndGlobeOverlay's
+    // own comment on that - but it does blank these params out, so they
+    // need putting straight back). Skipped while lat/lon aren't valid
+    // numbers yet (e.g. the very first call before any grid has loaded
+    // and the inputs still hold their blank/placeholder state).
+    function updateLocalViewUrlParams () {
+        var lat = parseFloat(localLatInput.value);
+        var lon = parseFloat(localLonInput.value);
+        if (isNaN(lat) || isNaN(lon)) return;
+        var radiusKm = clampLocalRadiusKm(parseFloat(localRadiusInput.value));
+        var params = new URLSearchParams(location.search);
+        params.set("lat", lat.toFixed(4));
+        params.set("lon", lon.toFixed(4));
+        params.set("radiusKm", Math.round(radiusKm * 100) / 100);
+        history.replaceState(null, "", location.pathname + "?" + params.toString());
+    }
+
     // Applied once, at page load, before the initial loadSample() call
     // below - a later change via the dropdown is instead kept in sync
     // by updateUrlForSample() in the "change" handler just below.
     function applyDeepLinkedSample () {
-        var requestedName = new URLSearchParams(location.search).get("sample") || location.hash.replace(/^#/, "");
+        var requestedName = initialUrlParams.get("sample") || location.hash.replace(/^#/, "");
         var matchedValue = findSampleOptionValue(requestedName);
         if (!matchedValue) return;
         sampleSelect.value = matchedValue;
         updateUrlForSample(selectedSampleLabel());
+    }
+
+    // Applied once, at page load, before the initial loadSample() call
+    // below - restores the local view's own center/radius from a
+    // shared link's ?lat=/?lon=/?radiusKm=, the same way
+    // applyDeepLinkedSample() above restores which sample is selected.
+    // Must read from initialUrlParams (captured before any
+    // replaceState), not location.search directly: applyDeepLinkedSample()
+    // runs right before this at page load and, via updateUrlForSample(),
+    // already rewrites the address to drop the query string entirely.
+    // Leaves the inputs at whatever default the HTML gives them if the
+    // link didn't specify a valid lat/lon - loadSample() below still
+    // renders the local view at that default, same as a plain visit.
+    function applyDeepLinkedLocalView () {
+        var lat = parseFloat(initialUrlParams.get("lat"));
+        var lon = parseFloat(initialUrlParams.get("lon"));
+        if (isNaN(lat) || isNaN(lon)) return;
+        localLatInput.value = lat;
+        localLonInput.value = lon;
+        var radiusKm = parseFloat(initialUrlParams.get("radiusKm"));
+        if (!isNaN(radiusKm)) localRadiusInput.value = clampLocalRadiusKm(radiusKm);
     }
 
     sampleSelect.addEventListener("change", function () {
@@ -1633,5 +1705,6 @@ function countGribMessages (bytes) {
     });
 
     applyDeepLinkedSample();
+    applyDeepLinkedLocalView();
     loadSample(sampleSelect.value);
 }());
