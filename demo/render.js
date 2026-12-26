@@ -357,7 +357,7 @@ function countGribMessages (bytes) {
 
         globeCanvas.width = displaySize;
         globeCanvas.height = displaySize;
-        renderGridToGlobeCanvas(currentGrid, currentRatios, globeCanvas, pitch, roll, yaw);
+        renderGridToGlobeCanvas(globeCanvas, currentGrid, currentRatios, pitch, roll, yaw);
         // Keeps #globeContour's own backing store in sync with its CSS
         // size on every redraw (resize, drag-rotate, a fresh decode -
         // renderGlobe's own callers), the same way drawFlatContour
@@ -384,9 +384,7 @@ function countGribMessages (bytes) {
         // set up and left active.
         var contourRect = globeContourCanvas.getBoundingClientRect();
         var basis = globeCameraBasis(contourRect.width);
-        drawGlobeGraticule(globeContourCanvas.getContext("2d"), basis.cx, basis.cy, basis.radius,
-            basis.lon0, basis.sinLat0, basis.cosLat0, basis.cosRoll, basis.sinRoll, basis.cosPitch, basis.sinPitch,
-            contourRect.width);
+        drawGlobeGraticule(globeContourCanvas.getContext("2d"), basis, contourRect.width);
     }
 
 
@@ -486,7 +484,7 @@ function countGribMessages (bytes) {
 
         localFitCanvas.width = fitSize;
         localFitCanvas.height = fitSize;
-        var fitRange = renderGridToLocalCanvas(currentGrid, currentRatios, localFitCanvas, lat, lon, radiusKm, "fit");
+        var fitRange = renderGridToLocalCanvas(localFitCanvas, currentGrid, currentRatios, lat, lon, radiusKm, "fit");
         updateLocalColorbar(localFitColorbarMin, localFitColorbarMid, localFitColorbarMax, fitRange, unit);
         currentLocalFitRange = fitRange;
         redrawLocalContour(localFitContourCanvas, fitRange, currentLocalFitContourRatio, lat, lon, radiusKm);
@@ -500,7 +498,7 @@ function countGribMessages (bytes) {
         renderColorbar(localWindowColorbar, windowRatioRange.min, windowRatioRange.max);
         localWindowCanvas.width = windowSize;
         localWindowCanvas.height = windowSize;
-        var windowRange = renderGridToLocalCanvas(currentGrid, currentRatios, localWindowCanvas, lat, lon, radiusKm, "windowed", windowRatioRange);
+        var windowRange = renderGridToLocalCanvas(localWindowCanvas, currentGrid, currentRatios, lat, lon, radiusKm, "windowed", windowRatioRange);
         updateLocalColorbar(localWindowColorbarMin, localWindowColorbarMid, localWindowColorbarMax, windowRange, unit);
         currentLocalWindowRange = windowRange;
         redrawLocalContour(localWindowContourCanvas, windowRange, currentLocalWindowContourRatio, lat, lon, radiusKm);
@@ -845,11 +843,7 @@ function countGribMessages (bytes) {
 
         var declinationDeg;
         if (isCircularDirectionVariable(currentGrid)) {
-            declinationDeg = globeTrueNorthScreenAngleDeg(
-                lonLat[0], lonLat[1], basis.lon0, basis.sinLat0, basis.cosLat0,
-                basis.cosRoll, basis.sinRoll, basis.cosPitch, basis.sinPitch,
-                basis.radius, basis.cx, basis.cy
-            );
+            declinationDeg = globeTrueNorthScreenAngleDeg(lonLat[0], lonLat[1], basis);
         }
 
         showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, lonLat, values, declinationDeg));
@@ -1274,7 +1268,7 @@ function countGribMessages (bytes) {
             grid.parse(data);
 
             var ratios = computeRatios(grid);
-            renderGridToCanvas(grid, ratios, canvas);
+            renderGridToCanvas(canvas, grid, ratios);
             // A fresh domain's own cells don't line up with whatever
             // ratio the cursor happened to be over on the PREVIOUS
             // domain's colorbar, so any contour line left over from it

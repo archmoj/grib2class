@@ -255,7 +255,7 @@ function renderFlatWithContour (domain) {
     var ratios = postprocess.computeRatios(g);
 
     var nativeCanvas = createCanvas(g.Nx, g.Ny);
-    postprocess.renderGridToCanvas(g, ratios, nativeCanvas);
+    postprocess.renderGridToCanvas(nativeCanvas, g, ratios);
 
     var range = postprocess.computeDisplayRange(g);
     var threshold = (range.min + range.max) / 2;
@@ -309,7 +309,7 @@ function renderGlobeWithContour (domain) {
     var ratios = postprocess.computeRatios(g);
 
     var canvas = createCanvas(SIZE, SIZE);
-    postprocess.renderGridToGlobeCanvas(g, ratios, canvas, 0, 0, 0, createCanvas);
+    postprocess.renderGridToGlobeCanvas(canvas, g, ratios, 0, 0, 0, createCanvas);
 
     var range = postprocess.computeDisplayRange(g);
     var threshold = (range.min + range.max) / 2;
@@ -320,8 +320,11 @@ function renderGlobeWithContour (domain) {
     var lon0 = midLonLat[0] * Math.PI / 180;
     var lat0 = midLonLat[1] * Math.PI / 180;
     var margin = Math.max(2, Math.round(SIZE / 300));
-    postprocess.drawGlobeGraticule(contourCanvas.getContext("2d"), SIZE / 2, SIZE / 2, SIZE / 2 - margin,
-        lon0, Math.sin(lat0), Math.cos(lat0), 1, 0, 1, 0, SIZE);
+    postprocess.drawGlobeGraticule(contourCanvas.getContext("2d"), {
+        cx: SIZE / 2, cy: SIZE / 2, radius: SIZE / 2 - margin,
+        lon0: lon0, sinLat0: Math.sin(lat0), cosLat0: Math.cos(lat0),
+        cosRoll: 1, sinRoll: 0, cosPitch: 1, sinPitch: 0
+    }, SIZE);
 
     canvas.getContext("2d").drawImage(contourCanvas, 0, 0, SIZE, SIZE);
     return appendColorbar(canvas, g, range.min, range.max);
@@ -428,7 +431,7 @@ function renderLocalRange (domain) {
     // formula), so converting back through the file's own
     // computeDisplayRange recovers the window's real physical min/max
     // for the colorbar.
-    var fitRatioRange = postprocess.renderGridToLocalCanvas(g, ratios, canvas, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, "fit");
+    var fitRatioRange = postprocess.renderGridToLocalCanvas(canvas, g, ratios, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, "fit");
     // drawLocalCrosshair never clears (unlike drawLocalContour/
     // drawGlobeContour, it's just 2 strokes - see its own comment), so
     // unlike the contour groups below this needs no separate overlay
@@ -532,7 +535,7 @@ function renderBaseRangeWithContour (domain) {
     // code) - unlike "fit", it never narrows to the window's own actual
     // data extent, since the whole point is to show a fixed, real slice
     // of the shared gradient.
-    var usedRange = postprocess.renderGridToLocalCanvas(g, ratios, canvas, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, "windowed", picked.range);
+    var usedRange = postprocess.renderGridToLocalCanvas(canvas, g, ratios, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, "windowed", picked.range);
 
     var span = displayRange.max - displayRange.min;
     var physMin = displayRange.min + usedRange.ratioMin * span;
@@ -754,7 +757,7 @@ function compositeLocalRenders (grids, sharedRatiosFor, mode, windowRatioRange) 
         var win = postprocess.computeLocalIndexWindow(grid, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM);
         if (!win) return;
         var layer = createCanvas(SIZE, SIZE);
-        postprocess.renderGridToLocalCanvas(grid, sharedRatiosFor(grid), layer, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, mode, windowRatioRange);
+        postprocess.renderGridToLocalCanvas(layer, grid, sharedRatiosFor(grid), TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, mode, windowRatioRange);
         mergeLocalLayerOnto(compositeCtx, layer, SIZE);
     });
     return composite;

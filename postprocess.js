@@ -473,7 +473,7 @@ function flatRowIsFlipped (grid) {
     return latAtRow0 < latAtLastRow;
 }
 
-function renderGridToCanvas (grid, ratios, canvas, noDataColor) {
+function renderGridToCanvas (canvas, grid, ratios, noDataColor) {
     if (noDataColor === undefined) noDataColor = DEFAULT_NO_DATA_COLOR;
 
     var nx = grid.Nx;
@@ -680,15 +680,24 @@ function flatScreenUpBearingDeg (grid, col, row) {
 // always visible here (the caller only reaches this after
 // unprojectFromScreen already found it), so at least one of the two
 // directions is too, except exactly at a pole.
-function globeTrueNorthScreenAngleDeg (lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy) {
+//
+// basis is the same {lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch,
+// sinPitch, radius, cx, cy} bundle demo/render.js's own
+// globeCameraBasis(size) already builds once per hover/recenter event -
+// one object here rather than 10 loose numbers, since this (unlike
+// projectToScreen itself, called once per grid point in a tight render
+// loop - see that function's own header comment on why IT stays flat)
+// only ever runs once per user interaction, so there's no hot-path
+// allocation cost to weigh against the readability win.
+function globeTrueNorthScreenAngleDeg (lonDeg, latDeg, basis) {
     var EPS_LAT = 0.05;
-    var p0 = projectToScreen(lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+    var p0 = projectToScreen(lonDeg, latDeg, basis.lon0, basis.sinLat0, basis.cosLat0, basis.cosRoll, basis.sinRoll, basis.cosPitch, basis.sinPitch, basis.radius, basis.cx, basis.cy);
     if (!p0) return null;
 
-    var north = projectToScreen(lonDeg, Math.min(89.9, latDeg + EPS_LAT), lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+    var north = projectToScreen(lonDeg, Math.min(89.9, latDeg + EPS_LAT), basis.lon0, basis.sinLat0, basis.cosLat0, basis.cosRoll, basis.sinRoll, basis.cosPitch, basis.sinPitch, basis.radius, basis.cx, basis.cy);
     if (north) return screenAngleDeg(north[0] - p0[0], north[1] - p0[1]);
 
-    var south = projectToScreen(lonDeg, Math.max(-89.9, latDeg - EPS_LAT), lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+    var south = projectToScreen(lonDeg, Math.max(-89.9, latDeg - EPS_LAT), basis.lon0, basis.sinLat0, basis.cosLat0, basis.cosRoll, basis.sinRoll, basis.cosPitch, basis.sinPitch, basis.radius, basis.cx, basis.cy);
     if (south) return (screenAngleDeg(south[0] - p0[0], south[1] - p0[1]) + 180) % 360;
 
     return null; // shouldn't happen in practice - both neighbors hidden
@@ -733,7 +742,7 @@ function directionArrowRotationDeg (value, declinationDeg) {
 // as 4x did, so this is now a plain constant rather than a function.
 var GLOBE_AA_SUPERSAMPLE = 2;
 
-function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw, createCanvas) {
+function renderGridToGlobeCanvas (canvas, grid, ratios, pitch, roll, yaw, createCanvas) {
     // size is this function's real output resolution - exactly what the
     // caller's canvas.width/height already is (see renderGlobe()), which
     // in turn is exactly the canvas's own CSS display size. Everything
@@ -1094,7 +1103,7 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw, create
 
     ctx.putImageData(img, 0, 0);
 
-    drawGlobeGraticule(ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, renderSize);
+    drawGlobeGraticule(ctx, { lon0: lon0, sinLat0: sinLat0, cosLat0: cosLat0, cosRoll: cosRoll, sinRoll: sinRoll, cosPitch: cosPitch, sinPitch: sinPitch, radius: radius, cx: cx, cy: cy }, renderSize);
 
     // The box filter: averages each supersample x supersample block of
     // the oversized offscreen image into one final pixel, in plain
@@ -1165,13 +1174,20 @@ function renderGridToGlobeCanvas (grid, ratios, canvas, pitch, roll, yaw, create
 // loop above: a line crossing the horizon is split into separate
 // subpaths (moveTo wherever it re-enters visibility) rather than drawn
 // straight across the back of the sphere.
-function drawGlobeGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, size) {
+// basis is the same {lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch,
+// sinPitch, radius, cx, cy} bundle globeTrueNorthScreenAngleDeg takes
+// above (demo/render.js's own globeCameraBasis(size) already builds one
+// per draw) - one object here rather than 10 loose numbers, since this
+// runs once per frame/interaction, not once per grid point the way
+// projectToScreen itself does (see that function's own header comment
+// on why IT stays flat).
+function drawGlobeGraticule (ctx, basis, size) {
     ctx.save();
     ctx.strokeStyle = "rgba(0, 0, 0, 0.25)";
     ctx.lineWidth = Math.max(1, size / 600);
 
     function project (lonDeg, latDeg) {
-        return projectToScreen(lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+        return projectToScreen(lonDeg, latDeg, basis.lon0, basis.sinLat0, basis.cosLat0, basis.cosRoll, basis.sinRoll, basis.cosPitch, basis.sinPitch, basis.radius, basis.cx, basis.cy);
     }
 
     function drawLine (points) {
@@ -1217,7 +1233,7 @@ function drawGlobeGraticule (ctx, cx, cy, radius, lon0, sinLat0, cosLat0, cosRol
     // The sphere's own limb - always exactly a circle by construction
     // of this projection, so no point-by-point visibility test needed.
     ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
+    ctx.arc(basis.cx, basis.cy, basis.radius, 0, 2 * Math.PI);
     ctx.stroke();
 
     ctx.restore();
@@ -1389,7 +1405,7 @@ function computeLocalIndexWindow (grid, centerLat, centerLon, radiusKm) {
     return { ixMin: ixMin, ixMax: ixMax, iyMin: iyMin, iyMax: iyMax };
 }
 
-function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, radiusKm, mode, windowRatioRange, noDataColor) {
+function renderGridToLocalCanvas (canvas, grid, ratios, centerLat, centerLon, radiusKm, mode, windowRatioRange, noDataColor) {
     if (noDataColor === undefined) noDataColor = DEFAULT_NO_DATA_COLOR;
 
     var size = canvas.width; // caller sets a fixed square size, same convention as the globe

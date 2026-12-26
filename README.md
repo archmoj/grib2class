@@ -624,7 +624,7 @@ myGrid.parse(fs.readFileSync("./HRRR.grib2"));
 
 var ratios = postprocess.computeRatios(myGrid);
 var canvas = createCanvas(myGrid.Nx, myGrid.Ny);
-postprocess.renderGridToCanvas(myGrid, ratios, canvas);
+postprocess.renderGridToCanvas(canvas, myGrid, ratios);
 
 fs.writeFileSync("./out.png", canvas.toBuffer("image/png"));
 ```

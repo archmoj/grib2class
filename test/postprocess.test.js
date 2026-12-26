@@ -189,7 +189,7 @@ test("renderGridToCanvas(): produces a non-blank image sized to the grid, headle
     var g = parseSmallFixture();
     var ratios = postprocess.computeRatios(g);
     var canvas = createCanvas(1, 1);
-    postprocess.renderGridToCanvas(g, ratios, canvas);
+    postprocess.renderGridToCanvas(canvas, g, ratios);
     assert.equal(canvas.width, g.Nx);
     assert.equal(canvas.height, g.Ny);
     assert.ok(sawDifferentPixel(canvas));
@@ -201,13 +201,13 @@ test("renderGridToCanvas(): the trailing noDataColor argument overrides DEFAULT_
     ratios[0] = undefined; // force at least one missing point to exercise the fill
 
     var implicitCanvas = createCanvas(1, 1);
-    postprocess.renderGridToCanvas(g, ratios, implicitCanvas);
+    postprocess.renderGridToCanvas(implicitCanvas, g, ratios);
 
     var explicitDefaultCanvas = createCanvas(1, 1);
-    postprocess.renderGridToCanvas(g, ratios, explicitDefaultCanvas, postprocess.DEFAULT_NO_DATA_COLOR);
+    postprocess.renderGridToCanvas(explicitDefaultCanvas, g, ratios, postprocess.DEFAULT_NO_DATA_COLOR);
 
     var redCanvas = createCanvas(1, 1);
-    postprocess.renderGridToCanvas(g, ratios, redCanvas, { r: 1, g: 0, b: 0, a: 1 });
+    postprocess.renderGridToCanvas(redCanvas, g, ratios, { r: 1, g: 0, b: 0, a: 1 });
 
     var implicitData = implicitCanvas.getContext("2d").getImageData(0, 0, g.Nx, g.Ny).data;
     var explicitDefaultData = explicitDefaultCanvas.getContext("2d").getImageData(0, 0, g.Nx, g.Ny).data;
@@ -247,7 +247,7 @@ test("renderGridToGlobeCanvas(): runs headlessly given an injected canvas factor
     // The one call site that needs an offscreen scratch canvas of its
     // own (see postprocess.js's own header comment) - outside a browser,
     // the caller has to supply its own factory, here node-canvas's.
-    postprocess.renderGridToGlobeCanvas(g, ratios, canvas, 0, 0, 0, createCanvas);
+    postprocess.renderGridToGlobeCanvas(canvas, g, ratios, 0, 0, 0, createCanvas);
     assert.ok(sawDifferentPixel(canvas));
 });
 
@@ -256,7 +256,7 @@ test("renderGridToGlobeCanvas(): throws if asked to create its own scratch canva
     var ratios = postprocess.computeRatios(g);
     var canvas = createCanvas(40, 40);
     assert.throws(function () {
-        postprocess.renderGridToGlobeCanvas(g, ratios, canvas, 0, 0, 0);
+        postprocess.renderGridToGlobeCanvas(canvas, g, ratios, 0, 0, 0);
     });
 });
 
@@ -266,11 +266,11 @@ test("renderGridToLocalCanvas(): \"fit\" and \"windowed\" modes both render, and
     var centerLonLat = g.getLonLat(Math.floor((g.Nx - 1) / 2), Math.floor((g.Ny - 1) / 2));
 
     var fitCanvas = createCanvas(80, 80);
-    postprocess.renderGridToLocalCanvas(g, ratios, fitCanvas, centerLonLat[1], centerLonLat[0], 50000, "fit");
+    postprocess.renderGridToLocalCanvas(fitCanvas, g, ratios, centerLonLat[1], centerLonLat[0], 50000, "fit");
     assert.ok(sawDifferentPixel(fitCanvas));
 
     var windowedCanvas = createCanvas(80, 80);
-    postprocess.renderGridToLocalCanvas(g, ratios, windowedCanvas, centerLonLat[1], centerLonLat[0], 50000, "windowed", { min: 0, max: 0.5 });
+    postprocess.renderGridToLocalCanvas(windowedCanvas, g, ratios, centerLonLat[1], centerLonLat[0], 50000, "windowed", { min: 0, max: 0.5 });
     assert.ok(sawDifferentPixel(windowedCanvas));
 });
 
@@ -287,13 +287,13 @@ test("renderGridToLocalCanvas(): the trailing noDataColor argument overrides DEF
     var centerLonLat = g.getLonLat(Math.floor((g.Nx - 1) / 2), Math.floor((g.Ny - 1) / 2));
 
     var implicitCanvas = createCanvas(80, 80);
-    postprocess.renderGridToLocalCanvas(g, ratios, implicitCanvas, centerLonLat[1], centerLonLat[0], 50000, "fit");
+    postprocess.renderGridToLocalCanvas(implicitCanvas, g, ratios, centerLonLat[1], centerLonLat[0], 50000, "fit");
 
     var explicitDefaultCanvas = createCanvas(80, 80);
-    postprocess.renderGridToLocalCanvas(g, ratios, explicitDefaultCanvas, centerLonLat[1], centerLonLat[0], 50000, "fit", undefined, postprocess.DEFAULT_NO_DATA_COLOR);
+    postprocess.renderGridToLocalCanvas(explicitDefaultCanvas, g, ratios, centerLonLat[1], centerLonLat[0], 50000, "fit", undefined, postprocess.DEFAULT_NO_DATA_COLOR);
 
     var redCanvas = createCanvas(80, 80);
-    postprocess.renderGridToLocalCanvas(g, ratios, redCanvas, centerLonLat[1], centerLonLat[0], 50000, "fit", undefined, { r: 1, g: 0, b: 0, a: 1 });
+    postprocess.renderGridToLocalCanvas(redCanvas, g, ratios, centerLonLat[1], centerLonLat[0], 50000, "fit", undefined, { r: 1, g: 0, b: 0, a: 1 });
 
     var implicitData = implicitCanvas.getContext("2d").getImageData(0, 0, 80, 80).data;
     var explicitDefaultData = explicitDefaultCanvas.getContext("2d").getImageData(0, 0, 80, 80).data;
@@ -332,7 +332,7 @@ test("drawGlobeGraticule()/drawLocalCrosshair(): draw onto a plain ctx without t
     var ctx = canvas.getContext("2d");
     ctx.fillStyle = "white"; // see traceContourCell's own test for why
     ctx.fillRect(0, 0, 100, 100);
-    postprocess.drawGlobeGraticule(ctx, 50, 50, 40, 0, 0, 1, 1, 0, 1, 0, 100);
+    postprocess.drawGlobeGraticule(ctx, { cx: 50, cy: 50, radius: 40, lon0: 0, sinLat0: 0, cosLat0: 1, cosRoll: 1, sinRoll: 0, cosPitch: 1, sinPitch: 0 }, 100);
     postprocess.drawLocalCrosshair(ctx, 50, 50, 100);
     assert.ok(sawDifferentPixel(canvas));
 });
@@ -421,7 +421,8 @@ test("globeTrueNorthScreenAngleDeg(): reads as 'straight up' (0) at the view's o
     // uses - at dead center (lon0, lat=0) there's no projection
     // distortion yet, so a hair further north must land exactly above
     // the center point on screen.
-    var angle = postprocess.globeTrueNorthScreenAngleDeg(0, 0, 0, 0, 1, 1, 0, 1, 0, 40, 50, 50);
+    var basis = { lon0: 0, sinLat0: 0, cosLat0: 1, cosRoll: 1, sinRoll: 0, cosPitch: 1, sinPitch: 0, radius: 40, cx: 50, cy: 50 };
+    var angle = postprocess.globeTrueNorthScreenAngleDeg(0, 0, basis);
     assert.ok(Math.abs(angle) < 1e-6, "expected ~0 (straight up), got " + angle);
 });
 
