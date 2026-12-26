@@ -488,6 +488,25 @@ function countGribMessages (bytes) {
         drawLocalCrosshair(contourCanvasEl.getContext("2d"), rect.width / 2, rect.height / 2, rect.width);
     }
 
+    // The local view's own radius bounds - shared by every place below
+    // that reads localRadiusInput (renderLocal, the colorbar hover
+    // handlers, handleLocalPointerMove, startLocalDrag, and the wheel-
+    // zoom handler further down), so there's exactly one place that
+    // decides what counts as too close or too far out, not a magic
+    // number repeated at each call site. min=20 keeps the view from
+    // zooming into a window so small the grid's own resolution (rather
+    // than anything genuinely worth seeing) dominates the picture;
+    // max=2000 keeps it from zooming out so far the "local" view stops
+    // meaning anything next to the flat/globe views that already show
+    // the whole grid.
+    var LOCAL_RADIUS_MIN_KM = 20;
+    var LOCAL_RADIUS_MAX_KM = 2000;
+
+    function clampLocalRadiusKm (radiusKm) {
+        if (isNaN(radiusKm)) return LOCAL_RADIUS_MIN_KM;
+        return Math.max(LOCAL_RADIUS_MIN_KM, Math.min(LOCAL_RADIUS_MAX_KM, radiusKm));
+    }
+
     function renderLocal () {
         if (!currentGrid) return;
         var fitSize = localFitFrame.clientWidth;
@@ -496,9 +515,8 @@ function countGribMessages (bytes) {
 
         var lat = parseFloat(localLatInput.value);
         var lon = parseFloat(localLonInput.value);
-        var radiusKm = parseFloat(localRadiusInput.value);
+        var radiusKm = clampLocalRadiusKm(parseFloat(localRadiusInput.value));
         if (isNaN(lat) || isNaN(lon)) return;
-        if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
         var where = { lat: lat, lon: lon, radiusKm: radiusKm };
 
         var unit = describeUnit(currentGrid);
@@ -778,9 +796,8 @@ function countGribMessages (bytes) {
             if (!currentGrid) return;
             var lat = parseFloat(localLatInput.value);
             var lon = parseFloat(localLonInput.value);
-            var radiusKm = parseFloat(localRadiusInput.value);
+            var radiusKm = clampLocalRadiusKm(parseFloat(localRadiusInput.value));
             if (isNaN(lat) || isNaN(lon)) return;
-            if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
 
             var rect = colorbarCanvasEl.getBoundingClientRect();
             var barRatio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -800,9 +817,8 @@ function countGribMessages (bytes) {
             setBarRatio(null);
             var lat = parseFloat(localLatInput.value);
             var lon = parseFloat(localLonInput.value);
-            var radiusKm = parseFloat(localRadiusInput.value);
+            var radiusKm = clampLocalRadiusKm(parseFloat(localRadiusInput.value));
             if (!isNaN(lat) && !isNaN(lon)) {
-                if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
                 redrawLocalContour(contourCanvasEl, null, null, { lat: lat, lon: lon, radiusKm: radiusKm });
             }
             hideHoverTooltip();
@@ -985,9 +1001,8 @@ function countGribMessages (bytes) {
 
         var lat = parseFloat(localLatInput.value);
         var lon = parseFloat(localLonInput.value);
-        var radiusKm = parseFloat(localRadiusInput.value);
+        var radiusKm = clampLocalRadiusKm(parseFloat(localRadiusInput.value));
         if (isNaN(lat) || isNaN(lon)) return;
-        if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
 
         var lonLat = localScreenToLonLat(canvasEl, e.clientX, e.clientY, lat, lon, radiusKm);
 
@@ -1035,9 +1050,8 @@ function countGribMessages (bytes) {
         if (!currentGrid) return;
         var lat = parseFloat(localLatInput.value);
         var lon = parseFloat(localLonInput.value);
-        var radiusKm = parseFloat(localRadiusInput.value);
+        var radiusKm = clampLocalRadiusKm(parseFloat(localRadiusInput.value));
         if (isNaN(lat) || isNaN(lon)) return;
-        if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
 
         // Same reasoning as globeCanvas's own pointerdown handler:
         // without this, Chrome can treat the drag as a native image-
@@ -1097,21 +1111,23 @@ function countGribMessages (bytes) {
     // treats both the same way rather than special-casing e.deltaMode.
     // Clamped to a sane per-event range so one unusually large delta
     // (some trackpads/touchpads can report a big burst at once) can't
-    // jump the radius by an extreme multiple in a single tick.
+    // jump the radius by an extreme multiple in a single tick. The
+    // resulting radius is then clamped again through the same
+    // clampLocalRadiusKm used everywhere else (LOCAL_RADIUS_MIN_KM/
+    // LOCAL_RADIUS_MAX_KM, above renderLocal) - zooming in stops at 20km
+    // and zooming out stops at 2000km, not a separate zoom-only bound.
     var LOCAL_ZOOM_WHEEL_SENSITIVITY = 0.0015;
-    var LOCAL_ZOOM_MIN_RADIUS_KM = 1; // matches localRadiusInput's own min="1"
 
     function handleLocalWheelZoom (e) {
         if (!currentGrid) return;
         e.preventDefault();
 
-        var radiusKm = parseFloat(localRadiusInput.value);
-        if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
+        var radiusKm = clampLocalRadiusKm(parseFloat(localRadiusInput.value));
 
         var factor = Math.exp(e.deltaY * LOCAL_ZOOM_WHEEL_SENSITIVITY);
         factor = Math.max(0.5, Math.min(2, factor));
 
-        var newRadiusKm = Math.max(LOCAL_ZOOM_MIN_RADIUS_KM, radiusKm * factor);
+        var newRadiusKm = clampLocalRadiusKm(radiusKm * factor);
         localRadiusInput.value = Math.round(newRadiusKm * 100) / 100;
         renderLocal();
     }
