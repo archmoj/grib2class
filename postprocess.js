@@ -1356,7 +1356,7 @@ function drawLocalWindowOnGlobe (ctx, basis, where) {
 
     // The box's own 4 edges, drawn first and a touch bolder - this is
     // the shape's own outline, so it should read as the dominant marker.
-    ctx.strokeStyle = "rgba(255, 221, 0, 0.9)";
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.75)";
     ctx.lineWidth = Math.max(1.5, basis.radius / 150);
     drawLine(sampleParallel(latMax)); // north edge
     drawLine(sampleParallel(latMin)); // south edge
