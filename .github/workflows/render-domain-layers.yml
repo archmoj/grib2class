@@ -1,0 +1,56 @@
+name: Render Domain Layers
+
+# Fires once daily at 09:00 UTC, 9h after the 00Z cycle - the same
+# post-cycle delay policy grib2_solarchvision's own xml-export.yml uses
+# for its own 00Z-run export, for the same reason (giving every one of
+# the 8 domains below time to actually publish their 00Z/forecast-hour-24
+# file before this workflow goes looking for it).
+on:
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+
+      # No package-lock.json is committed (see .gitignore), so `npm ci`
+      # isn't usable here - same reasoning as ci.yml's own "Install
+      # dependencies" step.
+      - name: Install dependencies
+        run: npm install
+
+      # Fetches drybulb + windU/windV for each of the 8 supported
+      # domains (GEPS, REPS, GDPS, RDPS, HRDPS, GFS, HRRR, RRFS - IFS is
+      # not supported by fetchLinks.js and is skipped), derives windspd,
+      # and renders flat + 3 fixed local views (Toronto/Montreal/
+      # Vancouver, 100km) for both fields. One domain failing doesn't
+      # stop the others (see renderAllDomains.js's own header comment),
+      # but the step - and so this job - still fails if any domain did,
+      # so a silently broken domain doesn't go unnoticed.
+      - name: Download and render domain layers
+        run: node scripts/renderAllDomains.js render-output
+
+      # Uploaded even if the step above failed, so a run where only some
+      # domains succeeded still leaves whatever did succeed inspectable,
+      # same "partial results over no results" choice
+      # grib2_solarchvision's own collect-all-models job makes.
+      - name: Upload rendered images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: domain-layer-renders
+          path: render-output
+          if-no-files-found: warn
+          retention-days: 2
