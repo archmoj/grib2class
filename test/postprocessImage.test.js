@@ -324,12 +324,13 @@ function renderGlobeWithContour (domain) {
     var ratios = postprocess.computeRatios(g);
 
     var canvas = createCanvas(SIZE, SIZE);
-    postprocess.renderGridToGlobeCanvas(canvas, g, ratios, 0, 0, 0, createCanvas);
+    var orientation = { pitch: 0, roll: 0, yaw: 0 };
+    postprocess.renderGridToGlobeCanvas(canvas, g, ratios, orientation, createCanvas);
 
     var range = postprocess.computeDisplayRange(g);
     var threshold = (range.min + range.max) / 2;
     var contourCanvas = createCanvas(1, 1);
-    postprocess.drawGlobeContour(contourCanvas, g, 0, 0, 0, threshold, { width: SIZE, height: SIZE });
+    postprocess.drawGlobeContour(contourCanvas, g, orientation, threshold, { width: SIZE, height: SIZE });
 
     var midLonLat = g.getLonLat(Math.floor((g.Nx - 1) / 2), Math.floor((g.Ny - 1) / 2));
     var lon0 = midLonLat[0] * Math.PI / 180;

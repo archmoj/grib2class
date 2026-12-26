@@ -357,7 +357,8 @@ function countGribMessages (bytes) {
 
         globeCanvas.width = displaySize;
         globeCanvas.height = displaySize;
-        renderGridToGlobeCanvas(globeCanvas, currentGrid, currentRatios, pitch, roll, yaw);
+        var orientation = { pitch: pitch, roll: roll, yaw: yaw };
+        renderGridToGlobeCanvas(globeCanvas, currentGrid, currentRatios, orientation);
         // Keeps #globeContour's own backing store in sync with its CSS
         // size on every redraw (resize, drag-rotate, a fresh decode -
         // renderGlobe's own callers), the same way drawFlatContour
@@ -369,7 +370,7 @@ function countGribMessages (bytes) {
         // back to null) - so this never actually draws a fresh line
         // mid-drag, just keeps the (usually empty) overlay correctly
         // sized.
-        drawGlobeContour(globeContourCanvas, currentGrid, pitch, roll, yaw,
+        drawGlobeContour(globeContourCanvas, currentGrid, orientation,
             currentContourRatio === null ? null : ratioToValue(currentContourRatio));
 
         // Drawn after drawGlobeContour, onto the same #globeContour
@@ -727,18 +728,18 @@ function countGribMessages (bytes) {
         if (currentGrid && currentDisplayRange) {
             var value = ratioToValue(currentContourRatio);
             drawFlatContour(plotContourCanvas, currentGrid, value);
-            drawGlobeContour(globeContourCanvas, currentGrid, pitch, roll, yaw, value);
+            drawGlobeContour(globeContourCanvas, currentGrid, { pitch: pitch, roll: roll, yaw: yaw }, value);
             showHoverTooltip(e.clientX, e.clientY, colorbarHoverBlocks(currentContourRatio));
         } else {
             drawFlatContour(plotContourCanvas, currentGrid, null);
-            drawGlobeContour(globeContourCanvas, currentGrid, pitch, roll, yaw, null);
+            drawGlobeContour(globeContourCanvas, currentGrid, { pitch: pitch, roll: roll, yaw: yaw }, null);
             hideHoverTooltip();
         }
     });
     colorbarCanvas.addEventListener("pointerleave", function () {
         currentContourRatio = null;
         drawFlatContour(plotContourCanvas, currentGrid, null);
-        drawGlobeContour(globeContourCanvas, currentGrid, pitch, roll, yaw, null);
+        drawGlobeContour(globeContourCanvas, currentGrid, { pitch: pitch, roll: roll, yaw: yaw }, null);
         hideHoverTooltip();
     });
 

@@ -742,7 +742,12 @@ function directionArrowRotationDeg (value, declinationDeg) {
 // as 4x did, so this is now a plain constant rather than a function.
 var GLOBE_AA_SUPERSAMPLE = 2;
 
-function renderGridToGlobeCanvas (canvas, grid, ratios, pitch, roll, yaw, createCanvas) {
+// orientation is {pitch, roll, yaw} - see makeGlobeProjector's own
+// comment on this same bundle. Placed right before createCanvas rather
+// than last: createCanvas is the one argument here callers already
+// omit to get defaultCreateCanvas (see this function's own header
+// comment), and that only works while it stays the final parameter.
+function renderGridToGlobeCanvas (canvas, grid, ratios, orientation, createCanvas) {
     // size is this function's real output resolution - exactly what the
     // caller's canvas.width/height already is (see renderGlobe()), which
     // in turn is exactly the canvas's own CSS display size. Everything
@@ -818,14 +823,14 @@ function renderGridToGlobeCanvas (canvas, grid, ratios, pitch, roll, yaw, create
     // (spins through longitude) by simply shifting which longitude is
     // treated as "center" - mathematically exactly a polar-axis
     // rotation, with no extra math needed anywhere else.
-    var lon0 = midLonLat[0] * Math.PI / 180 + yaw;
+    var lon0 = midLonLat[0] * Math.PI / 180 + orientation.yaw;
     var lat0 = midLonLat[1] * Math.PI / 180;
     var sinLat0 = Math.sin(lat0);
     var cosLat0 = Math.cos(lat0);
-    var cosRoll = Math.cos(roll);
-    var sinRoll = Math.sin(roll);
-    var cosPitch = Math.cos(pitch);
-    var sinPitch = Math.sin(pitch);
+    var cosRoll = Math.cos(orientation.roll);
+    var sinRoll = Math.sin(orientation.roll);
+    var cosPitch = Math.cos(orientation.pitch);
+    var sinPitch = Math.sin(orientation.pitch);
 
     function plotBlock (sx, sy, r, g, b, a) {
         var x0 = Math.max(0, Math.round(sx) - pointSize);
@@ -2007,18 +2012,24 @@ function drawLocalContour (contourCanvasEl, grid, where, valueThreshold, size) {
 // computed directly at the overlay canvas's own CSS display size
 // (`size` here), which also keeps cx/cy/radius in the same coordinate
 // space drawGlobeContour's own canvas-sizing code already uses.
-function makeGlobeProjector (grid, pitch, roll, yaw, size) {
+// orientation is {pitch, roll, yaw} - the same bundle
+// renderGridToGlobeCanvas/drawGlobeContour take, in place of the 3
+// loose numbers this file's own API-review found repeated across all
+// three. Kept in the same slot the 3 loose args used to occupy (right
+// after grid, before size), matching makeLocalProjector's own trailing
+// `size` - not forced to the very end.
+function makeGlobeProjector (grid, orientation, size) {
     var nx = grid.Nx;
     var ny = grid.Ny;
     var midLonLat = grid.getLonLat(Math.floor((nx - 1) / 2), Math.floor((ny - 1) / 2));
-    var lon0 = midLonLat[0] * Math.PI / 180 + yaw;
+    var lon0 = midLonLat[0] * Math.PI / 180 + orientation.yaw;
     var lat0 = midLonLat[1] * Math.PI / 180;
     var sinLat0 = Math.sin(lat0);
     var cosLat0 = Math.cos(lat0);
-    var cosRoll = Math.cos(roll);
-    var sinRoll = Math.sin(roll);
-    var cosPitch = Math.cos(pitch);
-    var sinPitch = Math.sin(pitch);
+    var cosRoll = Math.cos(orientation.roll);
+    var sinRoll = Math.sin(orientation.roll);
+    var cosPitch = Math.cos(orientation.pitch);
+    var sinPitch = Math.sin(orientation.pitch);
     var cx = size / 2;
     var cy = size / 2;
     var margin = Math.max(2, Math.round(size / 300));
@@ -2057,7 +2068,9 @@ function makeGlobeProjector (grid, pitch, roll, yaw, size) {
 // isGlobalLonWrap pass for exactly the same reason: the main loop never
 // pairs those two columns on its own, since it only ever steps forward
 // by stride.
-function drawGlobeContour (contourCanvasEl, grid, pitch, roll, yaw, valueThreshold, size) {
+// orientation is {pitch, roll, yaw} - see makeGlobeProjector's own
+// comment on this same bundle.
+function drawGlobeContour (contourCanvasEl, grid, orientation, valueThreshold, size) {
     var ctx = contourCanvasEl.getContext("2d");
     // See drawLocalContour's own comment on this same fallback.
     var rect = size || contourCanvasEl.getBoundingClientRect();
@@ -2075,7 +2088,7 @@ function drawGlobeContour (contourCanvasEl, grid, pitch, roll, yaw, valueThresho
 
     var nx = grid.Nx;
     var ny = grid.Ny;
-    var projector = makeGlobeProjector(grid, pitch, roll, yaw, rect.width);
+    var projector = makeGlobeProjector(grid, orientation, rect.width);
     var nMembers = grid.DataValues.length;
     var alpha = nMembers > 1 ? 0.2 : 0.85;
 

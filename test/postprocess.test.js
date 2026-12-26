@@ -179,7 +179,7 @@ test("makeLocalProjector()/makeGlobeProjector(): return a usable toScreen() func
     assert.ok(Math.abs(p[1] - 150) < 1, "the center point should land at the canvas's own center, y");
 
     var g = parseSample("GFS");
-    var globe = postprocess.makeGlobeProjector(g, 0, 0, 0, 300);
+    var globe = postprocess.makeGlobeProjector(g, { pitch: 0, roll: 0, yaw: 0 }, 300);
     assert.equal(typeof globe.toScreen, "function");
 });
 
@@ -247,7 +247,7 @@ test("renderGridToGlobeCanvas(): runs headlessly given an injected canvas factor
     // The one call site that needs an offscreen scratch canvas of its
     // own (see postprocess.js's own header comment) - outside a browser,
     // the caller has to supply its own factory, here node-canvas's.
-    postprocess.renderGridToGlobeCanvas(canvas, g, ratios, 0, 0, 0, createCanvas);
+    postprocess.renderGridToGlobeCanvas(canvas, g, ratios, { pitch: 0, roll: 0, yaw: 0 }, createCanvas);
     assert.ok(sawDifferentPixel(canvas));
 });
 
@@ -256,7 +256,7 @@ test("renderGridToGlobeCanvas(): throws if asked to create its own scratch canva
     var ratios = postprocess.computeRatios(g);
     var canvas = createCanvas(40, 40);
     assert.throws(function () {
-        postprocess.renderGridToGlobeCanvas(canvas, g, ratios, 0, 0, 0);
+        postprocess.renderGridToGlobeCanvas(canvas, g, ratios, { pitch: 0, roll: 0, yaw: 0 });
     });
 });
 
