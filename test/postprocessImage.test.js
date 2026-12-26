@@ -148,13 +148,22 @@ registerFont(path.join(__dirname, "fonts", "selawk.ttf"), { family: COLORBAR_FON
 // renderColorbar(colorbarCanvas) with no args - full 0..1 - for the
 // Local-Range/globe colorbar, and
 // renderColorbar(localWindowColorbar, windowRatioRange.min,
-// windowRatioRange.max) for Base-Range's own sub-range). Both of this
-// file's own renders already stretch their own full color range across
-// the whole 0..1 ratio span (that's what "fit" mode and the globe's own
-// computeRatios-based coloring both already do), so the gradient itself
-// is always the plain default 0..1 - only the text labels need the
-// physical min/mid/max.
-function appendColorbar (renderCanvas, grid, physMin, physMax) {
+// windowRatioRange.max) for Base-Range's own sub-range).
+//
+// gradientRatioRange (optional, {min, max}) is that same ratio sub-range
+// for the gradient strip itself - defaulting to the plain 0..1 full
+// spectrum (black-blue-white-red-black) for the globe and Local-Range
+// callers below, both of which already stretch their own full color
+// range across the whole 0..1 span. Base-Range is the one caller that
+// passes its own actual windowRatioRange here too: unlike those two, it
+// only ever shows ONE side of the full gradient at a time (dark-blue-
+// white for the lower half, white-red-dark for the upper half - see
+// renderGridToLocalCanvas's own header comment on "windowed" mode), so a
+// full black-blue-white-red-black strip under it would show colors that
+// never actually appear in the render above - passing the real
+// windowRatioRange through keeps the colorbar an honest key for what's
+// actually drawn, the same as the demo's own two call sites above.
+function appendColorbar (renderCanvas, grid, physMin, physMax, gradientRatioRange) {
     var width = renderCanvas.width;
     var out = createCanvas(width, renderCanvas.height + COLORBAR_HEIGHT);
     var ctx = out.getContext("2d");
@@ -165,7 +174,11 @@ function appendColorbar (renderCanvas, grid, physMin, physMax) {
     ctx.fillRect(0, renderCanvas.height, width, COLORBAR_HEIGHT);
 
     var gradientCanvas = createCanvas(1, 1);
-    postprocess.renderColorbar(gradientCanvas);
+    if (gradientRatioRange) {
+        postprocess.renderColorbar(gradientCanvas, gradientRatioRange.min, gradientRatioRange.max);
+    } else {
+        postprocess.renderColorbar(gradientCanvas);
+    }
     ctx.drawImage(gradientCanvas, 0, renderCanvas.height, width, COLORBAR_GRADIENT_HEIGHT);
     ctx.strokeStyle = "#ccc";
     ctx.lineWidth = 1;
@@ -424,7 +437,12 @@ function renderBaseRangeWithContour (domain) {
     postprocess.drawLocalContour(contourCanvas, g, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, threshold, { width: SIZE, height: SIZE });
     canvas.getContext("2d").drawImage(contourCanvas, 0, 0, SIZE, SIZE);
 
-    return appendColorbar(canvas, g, physMin, physMax);
+    // picked.range (the same {min, max} fed into renderGridToLocalCanvas
+    // above, and echoed back unchanged as usedRange.ratioMin/ratioMax for
+    // "windowed" mode) is also the gradient's own one-sided ratio range -
+    // see appendColorbar's own comment on why Base-Range needs this and
+    // the other two callers don't.
+    return appendColorbar(canvas, g, physMin, physMax, picked.range);
 }
 
 BASE_RANGE_DOMAINS.forEach(function (domain) {
