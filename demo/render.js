@@ -910,6 +910,19 @@ function countGribMessages (bytes) {
         renderLocal();
     });
 
+    // Drag-to-pan state for the local view's own two panels - declared
+    // here, ahead of localScreenToLonLat/handleLocalPointerMove below,
+    // because handleLocalPointerMove reads localDragging on every hover
+    // move (see its own comment on why); startLocalDrag/moveLocalDrag/
+    // endLocalDrag (further down, where the rest of the drag gesture's
+    // own comment lives) are what actually set it.
+    var localDragging = false;
+    var localDragCanvas = null;
+    var localDragCenterLat = 0;
+    var localDragCenterLon = 0;
+    var localDragRadiusKm = 0;
+    var localDragAnchorLonLat = null;
+
     // The local view's own inverse projection - screen position back to
     // lon/lat - mirrors renderGridToLocalCanvas's forward one exactly
     // (same center/scale, solved backward), rather than calling
@@ -918,11 +931,38 @@ function countGribMessages (bytes) {
     // system, whereas what's needed here is "what geographic point is
     // under the cursor on THIS rendered picture" - a question about the
     // view, answered by this view's own projection alone, independent
-    // of whatever grid happens to be loaded. grid.getValue (below) is
-    // what actually reads the data at that point, the same bilinear/
-    // nearest/circular lookup sampleGlobeValues above uses, for the same
-    // reasons given on its own comment - a hovered screen pixel only
-    // rarely lands exactly on a native grid vertex here either.
+    // of whatever grid happens to be loaded. Takes lat/lon/radiusKm as
+    // plain arguments rather than reading localLatInput/localLonInput/
+    // localRadiusInput itself - handleLocalPointerMove below always
+    // wants today's live values, but the drag handlers further down
+    // need to solve this same projection against a frozen drag-start
+    // center instead (see their own comment on why), so neither caller
+    // can just be "whatever the inputs currently say" baked in here.
+    // canvasEl is whichever of localFitCanvas/localWindowCanvas the
+    // caller is working with.
+    function localScreenToLonLat (canvasEl, clientX, clientY, lat, lon, radiusKm) {
+        var rect = canvasEl.getBoundingClientRect();
+        var scalePx = canvasEl.width / rect.width;
+        var sx = (clientX - rect.left) * scalePx;
+        var sy = (clientY - rect.top) * scalePx;
+
+        var size = canvasEl.width;
+        var cx = size / 2;
+        var cy = size / 2;
+        var scale = size / (2 * radiusKm);
+        var cosLat = Math.cos(lat * Math.PI / 180);
+        var kmPerDegLon = 111.32 * Math.max(0.01, cosLat);
+
+        var eastKm = (sx - cx) / scale;
+        var northKm = (cy - sy) / scale;
+        return [lon + eastKm / kmPerDegLon, lat + northKm / 111.32];
+    }
+
+    // grid.getValue (below) is what actually reads the data at that
+    // point, the same bilinear/nearest/circular lookup sampleGlobeValues
+    // above uses, for the same reasons given on its own comment - a
+    // hovered screen pixel only rarely lands exactly on a native grid
+    // vertex here either.
     //
     // No declinationDeg is passed to hoverLines for a direction field
     // here, unlike the flat and globe views: this view is built to be
@@ -936,8 +976,12 @@ function countGribMessages (bytes) {
     // since both panels always show the same place/radius and differ
     // only in color, not geometry. canvasEl is whichever of
     // localFitCanvas/localWindowCanvas the event actually fired on.
+    // Skips its own work while a drag is in progress (see
+    // startLocalDrag's own comment) - same reasoning, and same
+    // dragging-flag-checked-first shape, as globeCanvas's own hover
+    // pointermove handler further up.
     function handleLocalPointerMove (canvasEl, e) {
-        if (!currentGrid) return;
+        if (localDragging || !currentGrid) return;
 
         var lat = parseFloat(localLatInput.value);
         var lon = parseFloat(localLonInput.value);
@@ -945,24 +989,9 @@ function countGribMessages (bytes) {
         if (isNaN(lat) || isNaN(lon)) return;
         if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
 
-        var rect = canvasEl.getBoundingClientRect();
-        var scalePx = canvasEl.width / rect.width;
-        var sx = (e.clientX - rect.left) * scalePx;
-        var sy = (e.clientY - rect.top) * scalePx;
+        var lonLat = localScreenToLonLat(canvasEl, e.clientX, e.clientY, lat, lon, radiusKm);
 
-        var size = canvasEl.width;
-        var cx = size / 2;
-        var cy = size / 2;
-        var scale = size / (2 * radiusKm);
-        var cosLat = Math.cos(lat * Math.PI / 180);
-        var kmPerDegLon = 111.32 * Math.max(0.01, cosLat);
-
-        var eastKm = (sx - cx) / scale;
-        var northKm = (cy - sy) / scale;
-        var lonDeg = lon + eastKm / kmPerDegLon;
-        var latDeg = lat + northKm / 111.32;
-
-        var values = sampleGlobeValues(currentGrid, lonDeg, latDeg);
+        var values = sampleGlobeValues(currentGrid, lonLat[0], lonLat[1]);
         var anyValid = values.some(function (v) {
             return v !== null;
         });
@@ -971,12 +1000,93 @@ function countGribMessages (bytes) {
             return;
         }
 
-        showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, [lonDeg, latDeg], values));
+        showHoverTooltip(e.clientX, e.clientY, hoverLines(currentGrid, lonLat, values));
     }
+
+    // Drag-to-pan for the local view's own two panels. Unlike the globe
+    // (orbit/rotate around a fixed sphere) or #plot (always shows the
+    // whole grid - see its own comment on why there's nothing there to
+    // drag), this view's camera is a movable lat/lon/radius window, so
+    // dragging it recenters rather than rotates. Shared by both panels
+    // (see renderLocal's own comment: both always show the same place/
+    // radius) - a drag started on either one updates the same
+    // localLatInput/localLonInput and so redraws both.
+    //
+    // The dragged point itself, not a fixed pixels-per-degree rate,
+    // decides how far the center moves: localScreenToLonLat solves for
+    // the anchor geographic point once at pointerdown, then on every
+    // later move re-solves where that same screen position would fall
+    // if the center hadn't moved yet, and shifts the center by exactly
+    // the difference - so the point originally grabbed stays under the
+    // cursor for the whole gesture, the same feel as dragging a real
+    // map. That also absorbs this view's own latitude-dependent east/
+    // west scale (localScreenToLonLat's kmPerDegLon) automatically,
+    // rather than needing a separate guessed-at sensitivity constant the
+    // way the globe's own DRAG_SENSITIVITY is.
+    //
+    // localDragCenterLat/Lon/RadiusKm freeze the drag's own starting
+    // center/radius for the whole gesture rather than re-reading
+    // localLatInput/localLonInput on every move: re-reading them mid-
+    // drag would mean solving against a center that this same drag has
+    // already shifted, double-counting every earlier move's own delta.
+    // (State itself declared up with localScreenToLonLat, above - see
+    // that comment for why.)
+    function startLocalDrag (canvasEl, e) {
+        if (!currentGrid) return;
+        var lat = parseFloat(localLatInput.value);
+        var lon = parseFloat(localLonInput.value);
+        var radiusKm = parseFloat(localRadiusInput.value);
+        if (isNaN(lat) || isNaN(lon)) return;
+        if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
+
+        // Same reasoning as globeCanvas's own pointerdown handler:
+        // without this, Chrome can treat the drag as a native image-
+        // drag/text-selection gesture instead, swallowing the
+        // pointermove events this needs.
+        e.preventDefault();
+        localDragging = true;
+        localDragCanvas = canvasEl;
+        localDragCenterLat = lat;
+        localDragCenterLon = lon;
+        localDragRadiusKm = radiusKm;
+        localDragAnchorLonLat = localScreenToLonLat(canvasEl, e.clientX, e.clientY, lat, lon, radiusKm);
+        canvasEl.setPointerCapture(e.pointerId);
+        // Same reasoning as globeCanvas's own pointerdown handler: a
+        // tooltip left over from before the drag started would
+        // otherwise just sit there, frozen and increasingly wrong, for
+        // the whole gesture.
+        hideHoverTooltip();
+    }
+
+    function moveLocalDrag (e) {
+        if (!localDragging) return;
+        var currentLonLat = localScreenToLonLat(
+            localDragCanvas, e.clientX, e.clientY,
+            localDragCenterLat, localDragCenterLon, localDragRadiusKm
+        );
+        localLonInput.value = (localDragCenterLon + (localDragAnchorLonLat[0] - currentLonLat[0])).toFixed(4);
+        localLatInput.value = (localDragCenterLat + (localDragAnchorLonLat[1] - currentLonLat[1])).toFixed(4);
+        renderLocal();
+    }
+
+    function endLocalDrag () {
+        localDragging = false;
+        localDragCanvas = null;
+    }
+
     [localFitCanvas, localWindowCanvas].forEach(function (canvasEl) {
+        canvasEl.addEventListener("pointerdown", function (e) {
+            startLocalDrag(canvasEl, e);
+        });
         canvasEl.addEventListener("pointermove", function (e) {
+            if (localDragging) {
+                moveLocalDrag(e);
+                return;
+            }
             handleLocalPointerMove(canvasEl, e);
         });
+        canvasEl.addEventListener("pointerup", endLocalDrag);
+        canvasEl.addEventListener("pointercancel", endLocalDrag);
         canvasEl.addEventListener("pointerleave", hideHoverTooltip);
     });
 

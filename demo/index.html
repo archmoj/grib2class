@@ -590,13 +590,22 @@
     }
     /* Like #globe (fills its frame exactly, drawn at exactly its own
        backing-store resolution - see renderGridToLocalCanvas's own
-       comment), but not draggable - this view has a fixed, hover-only
-       camera (the lat/lon/radius inputs above it are how it's
-       repositioned), so none of #globe's cursor/touch-drag rules apply.
-       Shared by both of the view's two panels. */
+       comment), and - unlike this comment used to say - draggable the
+       same way: the lat/lon inputs above are still how this view can be
+       repositioned by hand, but dragging either panel directly pans the
+       camera too (see startLocalDrag/moveLocalDrag in render.js), so
+       #globe's own cursor/touch-drag rules apply here as well.
+       touch-action: none stops a touch-drag here from also scrolling
+       the page, same reasoning as #globe's own rule. Shared by both of
+       the view's two panels. */
     #localFit, #localWindow {
         width: 100%;
         height: 100%;
+        cursor: grab;
+        touch-action: none;
+    }
+    #localFit:active, #localWindow:active {
+        cursor: grabbing;
     }
     /* Follows the cursor over #plot/#globe (render.js's own pointermove
        handlers set left/top and toggle [hidden]) - fixed positioning so
