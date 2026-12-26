@@ -62,7 +62,13 @@ colorbar composited below the render itself - the gradient
 value labels drawn via `ctx.fillText()` using a font vendored at
 `test/fonts/` (see `test/postprocessImage.test.js`'s own header comment
 on why a specific bundled font file, not the host's own fontconfig
-default, is required to keep this an exact pixel match across machines).
+default, is needed to keep these labels close to pixel-identical across
+machines). The font file alone doesn't pin the rasterizer underneath it
+though - different machines' own `canvas` native builds (cairo/
+freetype/fontconfig) can still antialias the same glyph a pixel or two
+differently - so `compareAgainstBaseline` allows a small, fixed number
+of differing pixels (`ALLOWED_DIFF_PIXELS`, see that same comment) on
+top of the exact match below, rather than requiring literally zero.
 
 - **`baseline/`** - the committed reference PNG per domain, full native
   resolution (one pixel per grid point). Also what
