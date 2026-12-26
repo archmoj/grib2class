@@ -18,6 +18,11 @@ including three rank-weighted statistics of its own invention -
 "Leaning Low", "Well-tempered", and "Leaning High" - alongside the usual
 min/max/average and percentiles.
 
+[![Screenshot of the live demo: HRDPS temperature rendered as a flat
+grid-indexed plot alongside an orthographic globe, with the local
+view's own window outlined on the
+globe](https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/docs/images/demo-screenshot.png)](https://archmoj.github.io/grib2class/)
+
 Validated two ways rather than trusted on its own: [137 unit and
 pixel-level image-regression tests](test/README.md) against real sample
 files spanning every supported packing and projection, and - in its
