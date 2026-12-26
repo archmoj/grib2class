@@ -129,6 +129,25 @@ function colorscale (ratio) { // 0 to 1
     };
 }
 
+// renderGridToCanvas and renderGridToLocalCanvas's shared default for a
+// NaN/missing point - the same {r,g,b,a} shape colorscale() itself
+// returns (mid-gray at roughly half alpha), purely so both can run it
+// through the one blendOverColor() call below rather than needing a
+// separate code path just for "there's no value here". Exported as a
+// plain value, not a getter/setter: this module has no other mutable
+// state anywhere (every renderer below takes its own canvas/grid/ratios
+// explicitly and leaves nothing behind for a later call to trip over),
+// and a setter here would be the one exception - any caller wanting a
+// different no-data color passes its own {r,g,b,a} as the trailing
+// noDataColor argument to either renderer instead (see their own
+// comments), which is both per-call (no risk of leaking into some
+// unrelated later render) and exactly how every other customization
+// already works in this file. Reading this constant, rather than
+// hand-copying its numbers, is what keeps a caller that needs to
+// recognize this exact fill (compositing several renders together, say)
+// in sync if it's ever tuned.
+var DEFAULT_NO_DATA_COLOR = { r: 127 / 255, g: 127 / 255, b: 127 / 255, a: 127 / 255 };
+
 // colorscale()'s partial alpha is meant to fade its color toward
 // whatever sits behind it as the ratio approaches the diverging scale's
 // midpoint - by design, not a rendering accident (see colorscale()'s
@@ -362,7 +381,9 @@ function flatRowIsFlipped (grid) {
     return latAtRow0 < latAtLastRow;
 }
 
-function renderGridToCanvas (grid, ratios, canvas) {
+function renderGridToCanvas (grid, ratios, canvas, noDataColor) {
+    if (noDataColor === undefined) noDataColor = DEFAULT_NO_DATA_COLOR;
+
     var nx = grid.Nx;
     var ny = grid.Ny;
 
@@ -382,11 +403,15 @@ function renderGridToCanvas (grid, ratios, canvas) {
             // rather than left translucent for the browser to resolve
             // against the canvas's own CSS background - see
             // blendOverColor()'s own comment for why. NaN keeps its
-            // original mid-gray-at-roughly-half-alpha look (127,127,127
-            // at alpha 127/255) - expressed as a {r,g,b,a} object the
-            // same shape colorscale() returns, purely so it can share
-            // the one blend call below rather than needing its own.
-            var c = z === undefined ? { r: 127 / 255, g: 127 / 255, b: 127 / 255, a: 127 / 255 } : colorscale(z);
+            // original mid-gray-at-roughly-half-alpha look
+            // (DEFAULT_NO_DATA_COLOR, (127,127,127) at alpha 127/255) by
+            // default - overridable per call via the trailing
+            // noDataColor argument (see DEFAULT_NO_DATA_COLOR's own
+            // comment on why this is a parameter, not mutable state) -
+            // expressed as a {r,g,b,a} object the same shape colorscale()
+            // returns, purely so it can share the one blend call below
+            // rather than needing its own.
+            var c = z === undefined ? noDataColor : colorscale(z);
             var blended = blendOverColor(c);
             img.data[q + 0] = blended.r;
             img.data[q + 1] = blended.g;
@@ -1191,7 +1216,9 @@ function computeLocalIndexWindow (grid, centerLat, centerLon, radiusKm) {
     return { ixMin: ixMin, ixMax: ixMax, iyMin: iyMin, iyMax: iyMax };
 }
 
-function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, radiusKm, mode, windowRatioRange) {
+function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, radiusKm, mode, windowRatioRange, noDataColor) {
+    if (noDataColor === undefined) noDataColor = DEFAULT_NO_DATA_COLOR;
+
     var size = canvas.width; // caller sets a fixed square size, same convention as the globe
     var projector = makeLocalProjector(centerLat, centerLon, radiusKm, size);
     var cx = projector.cx;
@@ -1319,7 +1346,7 @@ function renderGridToLocalCanvas (grid, ratios, canvas, centerLat, centerLon, ra
     function colorFor (z) {
         var c;
         if (z === undefined) {
-            c = { r: 127 / 255, g: 127 / 255, b: 127 / 255, a: 127 / 255 };
+            c = noDataColor;
         } else if (mode === "fit") {
             var remapped = ratioSpan > 0 ? (z - ratioMin) / ratioSpan : 0.5;
             if (remapped < 0) remapped = 0; else if (remapped > 1) remapped = 1;
@@ -1772,6 +1799,7 @@ module.exports = {
     flatRowIsFlipped: flatRowIsFlipped,
     colorscale: colorscale,
     blendOverColor: blendOverColor,
+    DEFAULT_NO_DATA_COLOR: DEFAULT_NO_DATA_COLOR,
 
     // Projection math - pure trig, no canvas/DOM reference.
     projectToScreen: projectToScreen,

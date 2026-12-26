@@ -544,18 +544,20 @@ function remapRatiosToSharedRange (grid, sharedMin, sharedMax) {
 // a specific pale gray, not a hole - every point inside a grid's own
 // (padded) index window gets an opaque pixel one way or another, real
 // data or this fill (see colorFor's own comment: "NaN/near-midpoint
-// reads as pale, not a hole"). That gray is always this exact triple,
-// derived from blendOverColor({r:127/255, g:127/255, b:127/255,
-// a:127/255}, 255, 255, 255): 255*(127/255)*(127/255) +
-// 255*(1-127/255) = 191.25 -> 191 once ImageData rounds it to an
-// integer channel. No REAL colorscale() output can ever land on this
-// exact triple: colorscale() always forces at least one of r/b to a
-// literal 0 before blending (r=0 for a ratio below the midpoint, b=0
-// above it), so a blended r and b only come out equal when alpha is 0 -
-// which blends to pure white (255,255,255), not (191,191,191). That
-// makes this triple a reliable, exact "no data here" fingerprint,
-// independent of what any lake's own real values happen to look like.
-var NAN_FILL_GRAY = 191;
+// reads as pale, not a hole"). Derived here from
+// postprocess.DEFAULT_NO_DATA_COLOR itself (via the same blendOverColor()
+// renderGridToLocalCanvas uses internally) rather than a hand-copied
+// number, so this stays in sync automatically if that default is ever
+// retuned - see DEFAULT_NO_DATA_COLOR's own comment in postprocess.js for
+// why it's a plain exported value instead of a getter/setter. No REAL
+// colorscale() output can ever land on this exact triple: colorscale()
+// always forces at least one of r/b to a literal 0 before blending (r=0
+// for a ratio below the midpoint, b=0 above it), so a blended r and b
+// only come out equal when alpha is 0 - which blends to pure white
+// (255,255,255), not this pale gray. That makes it a reliable, exact "no
+// data here" fingerprint, independent of what any lake's own real values
+// happen to look like.
+var NAN_FILL_GRAY = Math.round(postprocess.blendOverColor(postprocess.DEFAULT_NO_DATA_COLOR).r);
 function isNanFillPixel (data, p) {
     return data[p] === NAN_FILL_GRAY && data[p + 1] === NAN_FILL_GRAY && data[p + 2] === NAN_FILL_GRAY;
 }

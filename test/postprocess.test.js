@@ -194,6 +194,36 @@ test("renderGridToCanvas(): produces a non-blank image sized to the grid, headle
     assert.ok(sawDifferentPixel(canvas));
 });
 
+test("renderGridToCanvas(): the trailing noDataColor argument overrides DEFAULT_NO_DATA_COLOR, and omitting it matches that default exactly", function () {
+    var g = parseSmallFixture();
+    var ratios = postprocess.computeRatios(g);
+    ratios[0] = undefined; // force at least one missing point to exercise the fill
+
+    var implicitCanvas = createCanvas(1, 1);
+    postprocess.renderGridToCanvas(g, ratios, implicitCanvas);
+
+    var explicitDefaultCanvas = createCanvas(1, 1);
+    postprocess.renderGridToCanvas(g, ratios, explicitDefaultCanvas, postprocess.DEFAULT_NO_DATA_COLOR);
+
+    var redCanvas = createCanvas(1, 1);
+    postprocess.renderGridToCanvas(g, ratios, redCanvas, { r: 1, g: 0, b: 0, a: 1 });
+
+    var implicitData = implicitCanvas.getContext("2d").getImageData(0, 0, g.Nx, g.Ny).data;
+    var explicitDefaultData = explicitDefaultCanvas.getContext("2d").getImageData(0, 0, g.Nx, g.Ny).data;
+    var redData = redCanvas.getContext("2d").getImageData(0, 0, g.Nx, g.Ny).data;
+
+    assert.deepEqual(Array.from(implicitData), Array.from(explicitDefaultData), "omitting noDataColor must render identically to passing DEFAULT_NO_DATA_COLOR explicitly");
+
+    var sawDifference = false;
+    for (var p = 0; p < implicitData.length; p += 4) {
+        if (implicitData[p] !== redData[p] || implicitData[p + 1] !== redData[p + 1] || implicitData[p + 2] !== redData[p + 2]) {
+            sawDifference = true;
+            break;
+        }
+    }
+    assert.ok(sawDifference, "a custom noDataColor must actually change at least one pixel");
+});
+
 test("renderColorbar(): a 256x1 gradient whose two ends match colorscale(rangeMin/rangeMax)", function () {
     var canvas = createCanvas(1, 1);
     postprocess.renderColorbar(canvas, 0, 1);
@@ -241,6 +271,43 @@ test("renderGridToLocalCanvas(): \"fit\" and \"windowed\" modes both render, and
     var windowedCanvas = createCanvas(80, 80);
     postprocess.renderGridToLocalCanvas(g, ratios, windowedCanvas, centerLonLat[1], centerLonLat[0], 50000, "windowed", { min: 0, max: 0.5 });
     assert.ok(sawDifferentPixel(windowedCanvas));
+});
+
+test("renderGridToLocalCanvas(): the trailing noDataColor argument overrides DEFAULT_NO_DATA_COLOR, and omitting it matches that default exactly", function () {
+    var g = parseSmallFixture();
+    var ratios = postprocess.computeRatios(g);
+    // The LAST point, not the first: this fixture's own real extent is
+    // tiny next to a 50000km radius (this function's own first pass
+    // paints points in iy/ix order, and later points' own blocks heavily
+    // overlap earlier ones at this scale - a forced-undefined point at
+    // index 0 gets entirely painted over by every point after it, well
+    // before this test ever gets to look at the result).
+    ratios[g.Nx * g.Ny - 1] = undefined;
+    var centerLonLat = g.getLonLat(Math.floor((g.Nx - 1) / 2), Math.floor((g.Ny - 1) / 2));
+
+    var implicitCanvas = createCanvas(80, 80);
+    postprocess.renderGridToLocalCanvas(g, ratios, implicitCanvas, centerLonLat[1], centerLonLat[0], 50000, "fit");
+
+    var explicitDefaultCanvas = createCanvas(80, 80);
+    postprocess.renderGridToLocalCanvas(g, ratios, explicitDefaultCanvas, centerLonLat[1], centerLonLat[0], 50000, "fit", undefined, postprocess.DEFAULT_NO_DATA_COLOR);
+
+    var redCanvas = createCanvas(80, 80);
+    postprocess.renderGridToLocalCanvas(g, ratios, redCanvas, centerLonLat[1], centerLonLat[0], 50000, "fit", undefined, { r: 1, g: 0, b: 0, a: 1 });
+
+    var implicitData = implicitCanvas.getContext("2d").getImageData(0, 0, 80, 80).data;
+    var explicitDefaultData = explicitDefaultCanvas.getContext("2d").getImageData(0, 0, 80, 80).data;
+    var redData = redCanvas.getContext("2d").getImageData(0, 0, 80, 80).data;
+
+    assert.deepEqual(Array.from(implicitData), Array.from(explicitDefaultData), "omitting noDataColor must render identically to passing DEFAULT_NO_DATA_COLOR explicitly");
+
+    var sawDifference = false;
+    for (var p = 0; p < implicitData.length; p += 4) {
+        if (implicitData[p] !== redData[p] || implicitData[p + 1] !== redData[p + 1] || implicitData[p + 2] !== redData[p + 2]) {
+            sawDifference = true;
+            break;
+        }
+    }
+    assert.ok(sawDifference, "a custom noDataColor must actually change at least one pixel");
 });
 
 test("traceContourCell(): draws without throwing when the threshold crosses one of the cell's own edges", function () {
