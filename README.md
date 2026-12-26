@@ -82,6 +82,24 @@ console.log(myGrid.La1, myGrid.Lo1);  // first grid point's lat/lon
 console.log(myGrid.DataValues);       // decoded data values, one array per ensemble member
 ```
 
+This package is published as plain CommonJS, but ES6 `import` works
+against it too, with no extra build step - Node's own CommonJS/ESM
+interop handles it:
+
+```js
+import grib2class from "grib2class";
+import fs from "fs";
+
+var myGrid = new grib2class({ numMembers: 1, log: false });
+myGrid.parse(fs.readFileSync("./some-file.grib2"));
+```
+
+(This applies to every `require(...)` example in this README, `grib2class/ringSamples`/
+`grib2class/jpeg2000decoder`/`grib2class/postprocess` included - swap
+`require("x")` for `import x from "x"`, or `import { y, z } from "x"` for
+the named exports those three subpaths publish, e.g.
+`import { computeRatios } from "grib2class/postprocess"`.)
+
 `.parse(bytes)` accepts a `Buffer` (Node.js) or anything else `fileBytes`
 can be indexed into like one. The snippet above works as-is for a GRIB2
 file that doesn't use JPEG2000 or PNG packing; most of CMC/MSC's own
