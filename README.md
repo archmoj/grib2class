@@ -115,13 +115,15 @@ dependencies, just one file and one global:
 Pin a specific version, e.g. `grib2class@2.0.0`, for anything other
 than local experimentation - `@2` always resolves to the newest 2.x.)
 
-`ringSamples`/`jpeg2000decoder` - published as their own
-`require("grib2class/ringSamples")`/`require("grib2class/jpeg2000decoder")`
-subpaths for Node, see "Options" and
+`ringSamples`/`jpeg2000decoder`/`postprocess` - published as their own
+`require("grib2class/ringSamples")`/`require("grib2class/jpeg2000decoder")`/
+`require("grib2class/postprocess")` subpaths for Node, see "Options",
 ["Why `distRing=0`/`1`/`2`..."](#why-distring012-instead-of-a-plain-nearest-point)
+and ["Post-processing and visualization"](#post-processing-and-visualization)
 below - have no subpath to reach from a single `<script>`-tag global, so
 they're attached directly to the constructor instead, the same way in
-both environments: `grib2class.ringSamples`/`grib2class.jpeg2000decoder`.
+both environments: `grib2class.ringSamples`/`grib2class.jpeg2000decoder`/
+`grib2class.postprocess`.
 (Node gets this too, purely additively - `require("grib2class").ringSamples`
 works there as well, alongside the existing subpath require, not instead
 of it.)
@@ -458,6 +460,72 @@ confirming every `distRing: 1` corner it reports matches eccodes, GDAL,
 and wgrib2 independently decoding the same file, and that its
 `distRing: 0` bilinear estimate matches that same Java decoder's own,
 separately-written interpolation of those verified corners.
+
+## Post-processing and visualization (`postprocess`)
+
+Decoding a grid is step one; actually *looking* at one - a colored
+image, a globe, a zoomed-in local view, a contour line - needs turning
+those raw values into ratios, colors and pixels first. `postprocess`
+is exactly that: the same rendering logic this project's own
+[`demo/`](demo/) page uses, published as its own
+`require("grib2class/postprocess")` subpath (`grib2class.postprocess`
+from a single `<script>` tag - see "Browser usage" above) instead of
+living only inside that one demo page.
+
+Two kinds of function live here:
+
+- **Pure data utilities** - `computeRatios`, `computeDisplayRange`,
+  `computeLocalIndexWindow`, `flatRowIsFlipped`, `colorscale`,
+  `blendOverColor` - plain numbers/objects in, plain numbers/objects
+  out, no canvas or DOM reference anywhere. Useful even if you're not
+  drawing with Canvas 2D at all (SVG, WebGL, a terminal, a GeoTIFF
+  export, ...), or just want the numbers (e.g. "what range does this
+  field span") without drawing anything.
+- **Canvas 2D renderers** - `renderGridToCanvas`, `renderGridToGlobeCanvas`,
+  `renderGridToLocalCanvas`, `renderColorbar`, `drawGraticule`,
+  `drawLocalCrosshair`, `traceContourCell`, `drawLocalContour`,
+  `drawGlobeContour`, plus the projection helpers `projectToScreen`/
+  `unprojectFromScreen`/`makeGlobeProjector`/`makeLocalProjector` - these
+  paint onto a `canvas`/`ctx` object you pass in, and only ever call
+  methods on that object, never reach for a global `document`/`window`
+  to find their own canvas. That makes them equally usable with a real
+  browser `<canvas>` or a headless one from the
+  [`canvas`](https://www.npmjs.com/package/canvas) npm package
+  (node-canvas) - this project already depends on exactly that package
+  for its own image tests (see `test/imageRender.test.js`'s own header
+  comment), so rendering straight to a PNG buffer in Node, no browser
+  involved, was already a proven capability here, just not one exposed
+  as public API before now:
+
+```js
+var grib2class = require("grib2class");
+var postprocess = require("grib2class/postprocess");
+var createCanvas = require("canvas").createCanvas;
+var fs = require("fs");
+
+var myGrid = new grib2class({ numMembers: 1 });
+myGrid.parse(fs.readFileSync("./HRRR.grib2"));
+
+var ratios = postprocess.computeRatios(myGrid);
+var canvas = createCanvas(myGrid.Nx, myGrid.Ny);
+postprocess.renderGridToCanvas(myGrid, ratios, canvas);
+
+fs.writeFileSync("./out.png", canvas.toBuffer("image/png"));
+```
+
+`postprocess` is not a hard dependency on `canvas` (node-canvas) itself
+- it just accepts anything satisfying the Canvas 2D interface, so a
+caller who only wants decoding, or only wants the pure data utilities
+above, never pays for node-canvas's own native build requirements.
+`renderGridToGlobeCanvas` is the one function that needs an *extra*
+canvas of its own internally (an offscreen scratch buffer); in a
+browser it defaults to `document.createElement("canvas")`, but outside
+one it needs that factory passed in explicitly as its own trailing
+argument (`require("canvas").createCanvas` above), or it throws.
+`drawLocalContour`/`drawGlobeContour` are not yet fully headless: both
+still call their own `canvasEl.getBoundingClientRect()` for layout
+sizing, which a node-canvas `Canvas` doesn't implement (it isn't a laid
+out DOM element) - every other function here works headlessly today.
 
 ## Bundled third-party code
 

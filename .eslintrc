@@ -98,6 +98,24 @@
       "globals": {
         "grib2class": false
       }
+    },
+    {
+      // postprocess.js is required from Node (require("grib2class/postprocess"),
+      // or indirectly via grib2class.js's own lazy getter - see its own
+      // header comment) exactly like ringSamples.js/jpeg2000decoder.js,
+      // so it keeps the base config's "commonjs" env, not demo/*.js's
+      // full "browser" one above - it only ever touches two specific
+      // browser globals itself (document, inside defaultCreateCanvas;
+      // window, inside the devicePixelRatio fallback), both already
+      // guarded at runtime for when neither exists (see postprocess.js's
+      // own header comment), so just declaring those two read-only here
+      // is enough, rather than pulling in every other "browser" env
+      // global (fetch, navigator, ...) this file never uses.
+      "files": ["postprocess.js"],
+      "globals": {
+        "document": false,
+        "window": false
+      }
     }
   ]
 }

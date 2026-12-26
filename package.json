@@ -13,6 +13,7 @@
     "jpeg2000decoder.js",
     "vendor/jpeg2000/jpx.js",
     "ringSamples.js",
+    "postprocess.js",
     "stationDocument.js",
     "stationDocumentFile.js",
     "dist/grib2class.browser.js",
