@@ -814,18 +814,27 @@ function countGribMessages (bytes) {
         if (currentGrid && currentDisplayRange) {
             var value = ratioToValue(currentContourRatio);
             drawFlatContour(plotContourCanvas, currentGrid, value);
-            drawGlobeContour(globeContourCanvas, currentGrid, { pitch: pitch, roll: roll, yaw: yaw }, value);
+            // redrawGlobeOverlay, not drawGlobeContour directly: that
+            // function's own first act is ctx.clearRect() over the whole
+            // overlay (see its own comment), which would otherwise wipe
+            // the graticule and the local view's own window marker
+            // (drawLocalWindowOnGlobe) every time this fires, with
+            // nothing below to put them back - redrawGlobeOverlay is the
+            // one place that draws the contour AND redraws both of those
+            // after it, reading currentContourRatio (just set above)
+            // itself rather than needing value passed in again.
+            redrawGlobeOverlay();
             showHoverTooltip(e.clientX, e.clientY, colorbarHoverBlocks(currentContourRatio));
         } else {
             drawFlatContour(plotContourCanvas, currentGrid, null);
-            drawGlobeContour(globeContourCanvas, currentGrid, { pitch: pitch, roll: roll, yaw: yaw }, null);
+            redrawGlobeOverlay();
             hideHoverTooltip();
         }
     });
     colorbarCanvas.addEventListener("pointerleave", function () {
         currentContourRatio = null;
         drawFlatContour(plotContourCanvas, currentGrid, null);
-        drawGlobeContour(globeContourCanvas, currentGrid, { pitch: pitch, roll: roll, yaw: yaw }, null);
+        redrawGlobeOverlay();
         hideHoverTooltip();
     });
 
