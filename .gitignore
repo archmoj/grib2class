@@ -20,3 +20,10 @@ test/image/new-baseline/*
 !test/image/actual/.gitkeep
 !test/image/diff/.gitkeep
 !test/image/new-baseline/.gitkeep
+
+# Copied in from test/grib2_samples/ at deploy time by
+# .github/workflows/pages-demo.yml's "Copy sample fixtures into demo"
+# step - those ~30MB of fixtures are already committed once for the test
+# suite, so demo/samples/ is never hand-committed too (see that
+# workflow's own comment on why).
+demo/samples
