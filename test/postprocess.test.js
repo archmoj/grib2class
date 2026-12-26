@@ -464,3 +464,38 @@ test("flatCanvasColRow(): the exact inverse of drawFlatContour's own object-fit:
     };
     assert.deepEqual(postprocess.flatCanvasColRow(fakeCanvas, g, contentLeft + 3.5 * scale, contentTop + 7.5 * scale), { col: 3, destRow: 7 });
 });
+
+test("computeNormals(): returns null when every member is missing, otherwise the 9 representative values hand-computed against normal.pde's own formulas", function () {
+    assert.equal(postprocess.computeNormals([null, null]), null);
+
+    // nv=4 (even): m50 averages the two middle ranks, q75/q25 both land
+    // on an exact integer rank (no roundHalfDown tie to exercise yet).
+    assert.deepEqual(postprocess.computeNormals([10, 20, 30, 40]), {
+        midLow: 20,
+        middle: 25,
+        midHigh: 30,
+        m25: 20,
+        m50: 25,
+        m75: 40,
+        min: 10,
+        ave: 25,
+        max: 40
+    });
+
+    // nv=3 (odd), with nulls filtered out first (missing/masked members)
+    // and unsorted input (sorting is this function's own job): m50 is
+    // the single middle rank, and q25's own roundHalfDown(0.75) ties
+    // toward the ceiling (the "break toward the floor only on an exact
+    // .5" rule doesn't apply off of an exact half-integer).
+    assert.deepEqual(postprocess.computeNormals([30, null, 10, 20]), {
+        midLow: 16.666666666666668,
+        middle: 20,
+        midHigh: 23.333333333333332,
+        m25: 20,
+        m50: 20,
+        m75: 30,
+        min: 10,
+        ave: 20,
+        max: 30
+    });
+});
