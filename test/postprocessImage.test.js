@@ -75,6 +75,7 @@ var PNG = require("pngjs").PNG;
 var grib2class = require("../grib2class.js");
 var jpeg2000Decoder = require("../jpeg2000decoder.js");
 var postprocess = require("../postprocess.js");
+var describe = require("../describe.js");
 var countGribMessages = require("../test-support/countGribMessages.js");
 
 var pixelmatchPromise = import("pixelmatch").then(function (m) {
@@ -94,29 +95,6 @@ function parseDomain (domain) {
     });
     g.parse(bytes);
     return g;
-}
-
-// Local copies of demo/render.js's own describeUnit/roundForDisplay/
-// formatHoverValue - small, display-only formatting helpers that stayed
-// in the demo rather than postprocess.js (same reasoning as
-// countGribMessages staying there: a decode/display-labeling concern,
-// not a post-processing one), reproduced here just closely enough to
-// label a colorbar the same way the real demo's own #colorbarMin/Mid/Max
-// spans do, down to the exact 3-decimal rounding.
-function describeUnit (grid) {
-    var nameAndUnit = (grid.meta && grid.meta.ParameterNumberByProductDisciplineAndParameterCategory) || grid.ParameterNameAndUnit;
-    if (!nameAndUnit || typeof nameAndUnit !== "string") return null;
-    var match = nameAndUnit.match(/\(([^()]*)\)$/);
-    return match ? match[1] : null;
-}
-
-function roundForDisplay (value) {
-    return (Math.round(value * 1000) / 1000).toString();
-}
-
-function formatHoverValue (value, unit) {
-    var text = roundForDisplay(value);
-    return unit ? text + " " + unit : text;
 }
 
 // A colorbar strip - the gradient (renderColorbar) stretched across the
@@ -208,18 +186,18 @@ function appendColorbar (renderCanvas, grid, physMin, physMax, gradientRatioRang
     ctx.lineWidth = 1;
     ctx.strokeRect(0.5, renderCanvas.height + 0.5, width - 1, COLORBAR_GRADIENT_HEIGHT - 1);
 
-    var unit = describeUnit(grid);
+    var unit = describe.describeUnit(grid);
     var labelY = renderCanvas.height + COLORBAR_GRADIENT_HEIGHT + COLORBAR_LABEL_HEIGHT / 2;
     ctx.font = "14px " + COLORBAR_FONT_FAMILY;
     ctx.fillStyle = "#333";
     ctx.textBaseline = "middle";
 
     ctx.textAlign = "left";
-    ctx.fillText(formatHoverValue(physMin, unit), 4, labelY);
+    ctx.fillText(describe.formatValueWithUnit(physMin, unit), 4, labelY);
     ctx.textAlign = "center";
-    ctx.fillText(formatHoverValue((physMin + physMax) / 2, unit), width / 2, labelY);
+    ctx.fillText(describe.formatValueWithUnit((physMin + physMax) / 2, unit), width / 2, labelY);
     ctx.textAlign = "right";
-    ctx.fillText(formatHoverValue(physMax, unit), width - 4, labelY);
+    ctx.fillText(describe.formatValueWithUnit(physMax, unit), width - 4, labelY);
 
     return out;
 }
