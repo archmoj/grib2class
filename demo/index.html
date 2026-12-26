@@ -239,16 +239,18 @@
        red or blue tint, not white (confirmed by actually rendering it:
        rgba(255,127,127,255)/rgba(128,128,255,255) at that column,
        versus rgba(254,254,254,255) for the always-white full-range
-       case). A text-shadow halo alone only holds up against a light
-       background; it gives no real guarantee against a solid, fully
-       saturated tint at the far end of either scale. The opaque pill
-       background below does - same light color regardless of what's
-       underneath, so legibility never depends on telling the two cases
-       apart. pointer-events: none so this never steals a pointermove
-       the canvas underneath would otherwise get (see
+       case). Despite that, those two fixed halves - pickWindowRatioRange
+       only ever returns exactly {0,0.5} or {0.5,1}, never anything more
+       extreme than that - mean the middle column's background can only
+       ever be one of those exact three colors, all light; a text-shadow
+       halo holds up fine against all three (checked by rendering it),
+       so it's used here rather than an opaque pill, which would cost
+       more visual weight for a guarantee this doesn't actually need.
+       pointer-events: none so this never steals a pointermove the
+       canvas underneath would otherwise get (see
        wireLocalColorbarHover's own listener, attached to the canvas
        itself) - the hover crosshair must keep working right under this
-       label's own pill, not just beside it. */
+       label's own text, not just beside it. */
     .local-colorbar-mid-label {
         position: absolute;
         top: 0;
@@ -259,10 +261,7 @@
         align-items: center;
         font-size: var(--font-size-meta);
         color: #222;
-        background: rgba(255, 255, 255, 0.85);
-        padding: 0 0.3rem;
-        border-radius: 0.6rem;
-        white-space: nowrap;
+        text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 2px #fff;
         pointer-events: none;
     }
     .local-colorbar-labels {
