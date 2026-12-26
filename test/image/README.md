@@ -30,6 +30,21 @@ above, on real ECCC domains (see that file's own header comment):
   the file's own overall scale, no per-window stretch), same 200km
   radius and center, with its own `drawLocalContour` (threshold = the
   window's own real mean value) composited on top.
+- `postprocess-local-range-Lakes.render.png` /
+  `postprocess-base-range-Lakes.render.png` - the same two panels again,
+  same 200km/Toronto view, but composited from THREE separately-gridded
+  Great Lakes wave domains (Lake-Erie, Lake-Huron-Michigan, Lake-Ontario
+  - Lake-Superior doesn't reach this far north of Toronto) instead of
+  one of the five named model domains above, since no single
+  `Lake-*.grib2` file has more than one lake's own water in it (see
+  `test/postprocessImage.test.js`'s own `LAKE_DOMAINS` comment). Colored
+  against one shared physical scale (pooled across all three lakes'
+  local windows), not each lake's own independent range, so a given
+  color means the same wave height everywhere in the image. The
+  base-range+contour version's contour line only actually shows up on
+  Lake-Huron-Michigan for the bundled sample data - see that file's own
+  `renderLakesBaseRangeWithContour` comment for why that's a real
+  property of this particular view/date, not a bug.
 
 These prefixes keep these from ever colliding with this file's own plain
 `<domain>.render.png` names. Every one of the baselines above also has a

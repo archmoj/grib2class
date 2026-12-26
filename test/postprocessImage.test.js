@@ -456,3 +456,205 @@ BASE_RANGE_DOMAINS.forEach(function (domain) {
         await compareAgainstBaseline(canvas, "base-range-" + domain);
     });
 });
+
+// Multi-lake composite, same 200km/Toronto center as the two groups
+// above - but instead of one of the five named model domains, this
+// combines THREE separately-gridded Great Lakes wave domains into one
+// local view. Each Lake-*.grib2 in test/grib2_samples/ is its own
+// tight, independent regional grid cropped to roughly that one lake's
+// own footprint (confirmed by their actual extents - Lake-Erie
+// 398x210 covering lon -83.6..-78.7/lat 41.2..43.1, Lake-Ontario
+// 348x158 covering -80.0..-75.7/43.1..44.5, Lake-Huron-Michigan
+// 698x573 covering -88.2..-79.5/41.4..46.6, Lake-Superior 658x318
+// covering -92.3..-84.2/46.3..49.1) - none of them has another lake's
+// water anywhere in its own data, so no single one of these files, at
+// any radius, can show a second lake the way a genuinely combined grid
+// (test/grib2_samples/GLWU.grib2 happens to be exactly that - the
+// whole Great Lakes basin in one grid - but isn't used here) would.
+// Showing more than one lake therefore means rendering each lake's own
+// grid separately and compositing the results, not a single call into
+// a single grid.
+//
+// Of the four lake domains, only three actually reach the 200km/Toronto
+// window at all (checked via computeLocalIndexWindow): Lake-Erie,
+// Lake-Huron-Michigan (its southern end, Georgian Bay side) and
+// Lake-Ontario itself, which Toronto sits directly on. Lake-Superior's
+// own window doesn't overlap this one at all (its nearest edge is
+// several hundred km further north) - its computeLocalIndexWindow
+// returns null, with no pixels to draw, so it's left out rather than
+// carried along as a silent no-op.
+var LAKE_DOMAINS = ["Lake-Erie", "Lake-Huron-Michigan", "Lake-Ontario"];
+
+// Each lake file has its own independent computeDisplayRange (its own
+// file-wide physical min/max), so running computeRatios on each
+// separately and compositing the results would let "red" mean a
+// different wave height in each lake's own patch of the final image -
+// a reasonable rule for one domain at a time, but not when three are
+// shown side by side in what reads as a single scene with one shared
+// colorbar. This computes ONE physical {min, max, mean} by pooling
+// every real (non-NaN) point inside each grid's own local window
+// together, so all three lakes can be colored against the same scale.
+function collectWindowValues (grids, centerLat, centerLon, radiusKm) {
+    var min = Infinity;
+    var max = -Infinity;
+    var sum = 0;
+    var count = 0;
+    grids.forEach(function (grid) {
+        var win = postprocess.computeLocalIndexWindow(grid, centerLat, centerLon, radiusKm);
+        if (!win) return; // this grid's own window doesn't reach here at all
+        var nx = grid.Nx;
+        for (var m = 0; m < grid.DataValues.length; m++) {
+            var values = grid.DataValues[m];
+            for (var iy = win.iyMin; iy <= win.iyMax; iy++) {
+                for (var ix = win.ixMin; ix <= win.ixMax; ix++) {
+                    var v = values[iy * nx + ix];
+                    if (isNaN(v)) continue;
+                    if (v < min) min = v;
+                    if (v > max) max = v;
+                    sum += v;
+                    count++;
+                }
+            }
+        }
+    });
+    if (count === 0) return null;
+    return { min: min, max: max, mean: sum / count };
+}
+
+// computeRatios' own formula ((value - min) / (max - min)), just fed an
+// externally-chosen {min, max} (collectWindowValues' shared pool) rather
+// than recomputing it from this one grid's own file-wide range - the
+// result is a ratios array renderGridToLocalCanvas can draw exactly like
+// any other, already expressed on the shared 0..1 scale all three lakes
+// are meant to share.
+function remapRatiosToSharedRange (grid, sharedMin, sharedMax) {
+    var nPoints = grid.Nx * grid.Ny;
+    var span = sharedMax - sharedMin;
+    var values = grid.DataValues[0];
+    var ratios = [];
+    for (var i = 0; i < nPoints; i++) {
+        var v = values[i];
+        if (isNaN(v)) continue;
+        ratios[i] = span > 0 ? (v - sharedMin) / span : 0.5;
+    }
+    return ratios;
+}
+
+// Renders each of grids/ratios' own local views onto its OWN canvas,
+// then drawImage()s each onto one shared canvas in turn - not three
+// calls into one shared canvas directly, because renderGridToLocalCanvas
+// paints via ctx.putImageData() (see its own header comment on why -
+// Gouraud-shading the quad-fill pass needs direct per-pixel writes), and
+// putImageData replaces whatever pixels were already there outright
+// rather than alpha-blending, so a second grid's own call would stomp
+// the first grid's already-drawn lake rather than leaving it alone.
+// drawImage, used here, does respect alpha - and every pixel
+// renderGridToLocalCanvas actually draws is already fully opaque (see
+// colorFor's own blendOverColor call inside it), with everywhere else
+// left at alpha 0 - so compositing multiple lakes this way is safe
+// regardless of draw order: none of these three lakes' own windows
+// overlap each other's data in the first place (they're different real
+// lakes), so there's nothing for a later draw to actually stomp even if
+// it tried.
+function compositeLocalRenders (grids, sharedRatiosFor, mode, windowRatioRange) {
+    var composite = createCanvas(SIZE, SIZE);
+    var compositeCtx = composite.getContext("2d");
+    grids.forEach(function (grid) {
+        var win = postprocess.computeLocalIndexWindow(grid, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM);
+        if (!win) return;
+        var layer = createCanvas(SIZE, SIZE);
+        postprocess.renderGridToLocalCanvas(grid, sharedRatiosFor(grid), layer, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, mode, windowRatioRange);
+        compositeCtx.drawImage(layer, 0, 0);
+    });
+    return composite;
+}
+
+// Fit-mode equivalent for the composite: there's no single grid for
+// "fit" mode to stretch to its own window min/max (see
+// renderGridToLocalCanvas's own "fit" vs "windowed" distinction), so
+// this reproduces fit's own full-contrast stretch manually - remap
+// every lake's real values into 0..1 against the SHARED pooled
+// {min, max} (not each lake's own), then draw with "windowed" mode and
+// an explicit {0, 1} range, which (unlike an actual fit-mode call) just
+// clamps-and-colors its input as-is with no further remap - exactly a
+// no-op here, since the ratios are already 0..1 by construction. The
+// net effect is the same full black-blue-white-red-black contrast
+// range Local-Range's own single-domain renders use, just keyed to one
+// scale shared by all three lakes instead of three independent ones.
+function renderLakesLocalRange () {
+    var grids = LAKE_DOMAINS.map(parseDomain);
+    var pooled = collectWindowValues(grids, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM);
+    var canvas = compositeLocalRenders(grids, function (grid) {
+        return remapRatiosToSharedRange(grid, pooled.min, pooled.max);
+    }, "windowed", { min: 0, max: 1 });
+    return appendColorbar(canvas, grids[0], pooled.min, pooled.max);
+}
+
+// Base-Range equivalent: same one-sided-half idea as
+// pickWindowRatioRangeAndMean above, but the "which half" decision and
+// the contour threshold are both made ONCE from the pooled mean across
+// all three lakes, not per-lake - so every lake composited here is
+// judged against, and colored against, the exact same real slice of
+// the gradient, and wherever a contour line does appear, it marks the
+// same physical wave height everywhere in the image.
+//
+// "wherever a contour line does appear" is deliberate: at this exact
+// 200km/Toronto view, only Lake-Huron-Michigan reliably shows one for
+// the bundled sample data. Traced directly (dumping drawLocalContour's
+// own moveTo/lineTo calls): Lake-Erie's and Lake-Ontario's own crossing
+// segments for the pooled mean are real (their own window data does
+// span it), but they land right at or just past the very edge of this
+// 600x600 frame - both lakes only poke a small sliver into a Toronto-
+// centered 200km circle in the first place (see LAKE_DOMAINS' own
+// comment on their real extents), and the wave-height variation that
+// actually crosses the shared mean apparently sits in the larger part
+// of each lake that this particular radius doesn't reach. This isn't a
+// bug in drawLocalContour or in pickWindowRatioRangeAndMean's own
+// "the mean always crosses real data in the window" guarantee - that
+// guarantee is about the rectangular INDEX window (padded, deliberately
+// a bit larger than the visible circle - see renderGridToLocalCanvas's
+// own comment on that padding), not about where on screen the crossing
+// ends up. Kept as-is rather than reaching for a different radius or
+// center for this group alone: the whole point was the same real view
+// as the HRDPS/RDPS/etc. groups above, and the colored fill already
+// shows all three lakes clearly even where the contour doesn't draw.
+function renderLakesBaseRangeWithContour () {
+    var grids = LAKE_DOMAINS.map(parseDomain);
+    var pooled = collectWindowValues(grids, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM);
+    var midpoint = (pooled.min + pooled.max) / 2;
+    var half = pooled.mean < midpoint ? { min: 0, max: 0.5 } : { min: 0.5, max: 1 };
+
+    var canvas = compositeLocalRenders(grids, function (grid) {
+        return remapRatiosToSharedRange(grid, pooled.min, pooled.max);
+    }, "windowed", half);
+
+    var contourComposite = createCanvas(SIZE, SIZE);
+    var contourCompositeCtx = contourComposite.getContext("2d");
+    grids.forEach(function (grid) {
+        var win = postprocess.computeLocalIndexWindow(grid, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM);
+        if (!win) return;
+        var contourCanvas = createCanvas(1, 1);
+        postprocess.drawLocalContour(contourCanvas, grid, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, pooled.mean, { width: SIZE, height: SIZE });
+        contourCompositeCtx.drawImage(contourCanvas, 0, 0, SIZE, SIZE);
+    });
+    canvas.getContext("2d").drawImage(contourComposite, 0, 0);
+
+    var physMin = pooled.min + half.min * (pooled.max - pooled.min);
+    var physMax = pooled.min + half.max * (pooled.max - pooled.min);
+    return appendColorbar(canvas, grids[0], physMin, physMax, half);
+}
+
+[
+    { name: "Lakes (local-range)", baseline: "local-range-Lakes", render: renderLakesLocalRange },
+    { name: "Lakes (base-range+contour)", baseline: "base-range-Lakes", render: renderLakesBaseRangeWithContour }
+].forEach(function (entry) {
+    test("image render: " + entry.name + " - real structure, not blank", function () {
+        var canvas = entry.render();
+        assert.ok(sawDifferentPixel(canvas), entry.name + ": the composite render must not be a single uniform color");
+    });
+
+    test("image render: " + entry.name + " matches its committed baseline", async function () {
+        var canvas = entry.render();
+        await compareAgainstBaseline(canvas, entry.baseline);
+    });
+});
