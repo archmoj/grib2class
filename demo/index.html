@@ -730,7 +730,8 @@
              by side, sharing one set of Lat/Lon/+/-km inputs (so they
              always show exactly the same place) but coloring it two
              different ways - see renderGridToLocalCanvas's own comment
-             in render.js for what "Fit" and "Windowed" each mean.
+             in render.js for what "Local-Range" (code: "fit") and
+             "Base-Range" (code: "windowed") each mean.
              Defaults to Toronto - an arbitrary but fixed choice, same
              reasoning as RDPS being the page's own default sample:
              picking something rather than leaving the fields
@@ -747,7 +748,7 @@
             </div>
             <div class="local-pair">
                 <div class="local-panel">
-                    <div class="local-panel-label">Windowed (1/2 shared)</div>
+                    <div class="local-panel-label">Base-Range (1/2)</div>
                     <div class="local-frame">
                         <canvas id="localWindow"></canvas>
                         <canvas id="localWindowContour" class="local-contour"></canvas>
@@ -762,7 +763,7 @@
                     </div>
                 </div>
                 <div class="local-panel">
-                    <div class="local-panel-label">Fit</div>
+                    <div class="local-panel-label">Local-Range</div>
                     <div class="local-frame">
                         <canvas id="localFit"></canvas>
                         <canvas id="localFitContour" class="local-contour"></canvas>
@@ -792,10 +793,10 @@
     Color is a red/white/blue diverging scale over each file's own
     min/max (not shared across files); a mid-gray pixel in the flat view
     is a missing value. Right-click a point on the flat view or the globe
-    to set it as the local view's center. Of its two panels, "Fit"
-    stretches that window's own min/max for the most contrast; "Windowed"
-    shows a fixed half of the shared scale instead, with no stretch, so a
-    color there means exactly what it does on the flat view and the
+    to set it as the local view's center. Of its two panels, "Local-Range"
+    stretches that window's own min/max for the most contrast; "Base-Range"
+    shows a half of the file's own overall scale instead, with no stretch,
+    so a color there means exactly what it does on the flat view and the
     globe - dark-blue-white for a point in the lower half of the file's
     range, white-red-dark for a point in the upper half. A
     domain that doesn't reach the chosen location, or is coarser than the
