@@ -29,6 +29,8 @@ var renderGridToLocalCanvas = postprocess.renderGridToLocalCanvas;
 var traceContourCell = postprocess.traceContourCell;
 var drawLocalContour = postprocess.drawLocalContour;
 var drawGlobeContour = postprocess.drawGlobeContour;
+var drawGraticule = postprocess.drawGraticule;
+var drawLocalCrosshair = postprocess.drawLocalCrosshair;
 
 // GRIB2 messages are simply concatenated back-to-back in a file, with
 // no index or wrapper around them - one message per ensemble member
@@ -279,6 +281,38 @@ function countGribMessages (bytes) {
     var roll = 0;
     var yaw = 0;
 
+    // The handful of values projectToScreen/unprojectFromScreen/
+    // drawGraticule all need to place themselves on the current globe
+    // view - lon0 (the domain's own mid-point longitude, offset by the
+    // current yaw) plus pitch/roll/lat0 broken into their sin/cos pairs,
+    // and the view's own screen-space circle (cx, cy, radius) for a
+    // `size`-square canvas. Factored out once here rather than
+    // recomputed inline at each of its three call sites (the hover
+    // readout, the right-click recenter, and drawGraticule below) -
+    // those all need to agree on exactly the same camera, so one
+    // function computing it is one less way for them to quietly drift
+    // apart. margin matches renderGridToGlobeCanvas's own (size / 300,
+    // floored at 2px) so this circle always lines up with the sphere
+    // that function actually painted.
+    function globeCameraBasis (size) {
+        var cx = size / 2;
+        var cy = size / 2;
+        var margin = Math.max(2, Math.round(size / 300));
+        var radius = size / 2 - margin;
+
+        var midLonLat = currentGrid.getLonLat(Math.floor((currentGrid.Nx - 1) / 2), Math.floor((currentGrid.Ny - 1) / 2));
+        var lon0 = midLonLat[0] * Math.PI / 180 + yaw;
+        var lat0 = midLonLat[1] * Math.PI / 180;
+
+        return {
+            cx: cx, cy: cy, radius: radius,
+            lon0: lon0,
+            sinLat0: Math.sin(lat0), cosLat0: Math.cos(lat0),
+            cosRoll: Math.cos(roll), sinRoll: Math.sin(roll),
+            cosPitch: Math.cos(pitch), sinPitch: Math.sin(pitch)
+        };
+    }
+
     // #plot and #globe are both fixed, equally-sized squares purely via
     // CSS now (see demo/index.html's own comment on .plot-frame) - no JS
     // needed to keep their displayed sizes in sync with each other.
@@ -323,6 +357,22 @@ function countGribMessages (bytes) {
         // sized.
         drawGlobeContour(globeContourCanvas, currentGrid, pitch, roll, yaw,
             currentContourRatio === null ? null : ratioToValue(currentContourRatio));
+
+        // Drawn after drawGlobeContour, onto the same #globeContour
+        // overlay, never before it - drawGlobeContour's own first act on
+        // every call is ctx.clearRect() over the whole canvas (see its
+        // own comment), so a graticule drawn earlier would simply be
+        // wiped the instant a contour line toggles on or off. Sharing
+        // the overlay rather than adding a 3rd canvas keeps this to one
+        // extra vector-stroke pass on top of whatever drawGlobeContour
+        // just left there, in the exact CSS-pixel coordinate space (and
+        // dpr transform) that function's own setTransform call already
+        // set up and left active.
+        var contourRect = globeContourCanvas.getBoundingClientRect();
+        var basis = globeCameraBasis(contourRect.width);
+        drawGraticule(globeContourCanvas.getContext("2d"), basis.cx, basis.cy, basis.radius,
+            basis.lon0, basis.sinLat0, basis.cosLat0, basis.cosRoll, basis.sinRoll, basis.cosPitch, basis.sinPitch,
+            contourRect.width);
     }
 
     // Picks which half of the shared ratio scale the "Base-Range" panel
@@ -425,10 +475,27 @@ function countGribMessages (bytes) {
     function redrawLocalContour (contourCanvasEl, range, barRatio, lat, lon, radiusKm) {
         if (barRatio === null || !range) {
             drawLocalContour(contourCanvasEl, null, lat, lon, radiusKm, null);
-            return;
+        } else {
+            var actualRatio = range.ratioMin + barRatio * (range.ratioMax - range.ratioMin);
+            drawLocalContour(contourCanvasEl, currentGrid, lat, lon, radiusKm, ratioToValue(actualRatio));
         }
-        var actualRatio = range.ratioMin + barRatio * (range.ratioMax - range.ratioMin);
-        drawLocalContour(contourCanvasEl, currentGrid, lat, lon, radiusKm, ratioToValue(actualRatio));
+
+        // Drawn after drawLocalContour, never before it - like
+        // drawGlobeContour, drawLocalContour's own first act on every
+        // call is ctx.clearRect() over the whole overlay (see its own
+        // comment), so a crosshair drawn earlier would be wiped the
+        // instant this panel's contour line toggles on or off. This is
+        // the one place every refresh of either panel's overlay passes
+        // through (renderLocal's own initial draw and
+        // wireLocalColorbarHover's hover updates both call this, never
+        // drawLocalContour directly), so marking the chosen center here
+        // once covers both panels without a 3rd call site to keep in
+        // sync. rect.width/2, rect.height/2 is this overlay's own CSS-
+        // pixel center, in the exact coordinate space (and dpr
+        // transform) drawLocalContour's own setTransform call just left
+        // active on this same ctx.
+        var rect = contourCanvasEl.getBoundingClientRect();
+        drawLocalCrosshair(contourCanvasEl.getContext("2d"), rect.width / 2, rect.height / 2, rect.width);
     }
 
     function renderLocal () {
@@ -870,7 +937,7 @@ function countGribMessages (bytes) {
             var radiusKm = parseFloat(localRadiusInput.value);
             if (!isNaN(lat) && !isNaN(lon)) {
                 if (isNaN(radiusKm) || radiusKm < 0.1) radiusKm = 0.1;
-                drawLocalContour(contourCanvasEl, null, lat, lon, radiusKm, null);
+                redrawLocalContour(contourCanvasEl, null, null, lat, lon, radiusKm);
             }
             hideHoverTooltip();
         });
@@ -908,20 +975,12 @@ function countGribMessages (bytes) {
         var screenX = (e.clientX - rect.left) * scale;
         var screenY = (e.clientY - rect.top) * scale;
 
-        var size = globeCanvas.width;
-        var cx = size / 2;
-        var cy = size / 2;
-        var margin = Math.max(2, Math.round(size / 300));
-        var radius = size / 2 - margin;
-
-        var midLonLat = currentGrid.getLonLat(Math.floor((currentGrid.Nx - 1) / 2), Math.floor((currentGrid.Ny - 1) / 2));
-        var lon0 = midLonLat[0] * Math.PI / 180 + yaw;
-        var lat0 = midLonLat[1] * Math.PI / 180;
+        var basis = globeCameraBasis(globeCanvas.width);
 
         var lonLat = unprojectFromScreen(
-            screenX, screenY, lon0, Math.sin(lat0), Math.cos(lat0),
-            Math.cos(roll), Math.sin(roll), Math.cos(pitch), Math.sin(pitch),
-            radius, cx, cy
+            screenX, screenY, basis.lon0, basis.sinLat0, basis.cosLat0,
+            basis.cosRoll, basis.sinRoll, basis.cosPitch, basis.sinPitch,
+            basis.radius, basis.cx, basis.cy
         );
         if (lonLat === null) {
             hideHoverTooltip(); // off the sphere entirely (space)
@@ -940,9 +999,9 @@ function countGribMessages (bytes) {
         var declinationDeg;
         if (isCircularDirectionVariable(currentGrid)) {
             declinationDeg = globeTrueNorthScreenAngleDeg(
-                lonLat[0], lonLat[1], lon0, Math.sin(lat0), Math.cos(lat0),
-                Math.cos(roll), Math.sin(roll), Math.cos(pitch), Math.sin(pitch),
-                radius, cx, cy
+                lonLat[0], lonLat[1], basis.lon0, basis.sinLat0, basis.cosLat0,
+                basis.cosRoll, basis.sinRoll, basis.cosPitch, basis.sinPitch,
+                basis.radius, basis.cx, basis.cy
             );
         }
 
@@ -969,20 +1028,12 @@ function countGribMessages (bytes) {
         var screenX = (e.clientX - rect.left) * scale;
         var screenY = (e.clientY - rect.top) * scale;
 
-        var size = globeCanvas.width;
-        var cx = size / 2;
-        var cy = size / 2;
-        var margin = Math.max(2, Math.round(size / 300));
-        var radius = size / 2 - margin;
-
-        var midLonLat = currentGrid.getLonLat(Math.floor((currentGrid.Nx - 1) / 2), Math.floor((currentGrid.Ny - 1) / 2));
-        var lon0 = midLonLat[0] * Math.PI / 180 + yaw;
-        var lat0 = midLonLat[1] * Math.PI / 180;
+        var basis = globeCameraBasis(globeCanvas.width);
 
         var lonLat = unprojectFromScreen(
-            screenX, screenY, lon0, Math.sin(lat0), Math.cos(lat0),
-            Math.cos(roll), Math.sin(roll), Math.cos(pitch), Math.sin(pitch),
-            radius, cx, cy
+            screenX, screenY, basis.lon0, basis.sinLat0, basis.cosLat0,
+            basis.cosRoll, basis.sinRoll, basis.cosPitch, basis.sinPitch,
+            basis.radius, basis.cx, basis.cy
         );
         if (lonLat === null) return; // clicked off the sphere entirely (space)
 

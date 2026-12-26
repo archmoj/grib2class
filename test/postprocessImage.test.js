@@ -212,8 +212,22 @@ function sawDifferentPixel (canvas) {
 }
 
 // Renders domain's globe at SIZE x SIZE with its own midpoint-threshold
-// contour composited on top - see this file's own header comment on why
-// drawGlobeContour needs its own separate canvas first.
+// contour AND its lat/lon graticule composited on top - see this file's
+// own header comment on why drawGlobeContour needs its own separate
+// canvas first. drawGraticule is drawn onto that exact same overlay
+// canvas, after drawGlobeContour, never before it - drawGlobeContour's
+// own first act on every call is ctx.clearRect() over the whole canvas
+// (see its own comment), so a graticule drawn earlier would simply be
+// erased. This is also what actually exercises drawGraticule headlessly
+// at all (same reason this file's own header comment gives for
+// drawGlobeContour) - until now only a plain-ctx smoke test in
+// test/postprocess.test.js ever called it, with no baseline to catch a
+// regression in where its lines actually land. pitch/roll/yaw are 0
+// here (same as the two calls above), so lon0 is exactly the grid's own
+// midpoint longitude and every trig pair collapses to the sin=0/cos=1
+// pair it would for any angle of 0 - mirrors demo/render.js's own
+// globeCameraBasis() helper, which every one of its 3 call sites
+// (including this same graticule) now shares.
 function renderGlobeWithContour (domain) {
     var g = parseDomain(domain);
     var ratios = postprocess.computeRatios(g);
@@ -225,6 +239,13 @@ function renderGlobeWithContour (domain) {
     var threshold = (range.min + range.max) / 2;
     var contourCanvas = createCanvas(1, 1);
     postprocess.drawGlobeContour(contourCanvas, g, 0, 0, 0, threshold, { width: SIZE, height: SIZE });
+
+    var midLonLat = g.getLonLat(Math.floor((g.Nx - 1) / 2), Math.floor((g.Ny - 1) / 2));
+    var lon0 = midLonLat[0] * Math.PI / 180;
+    var lat0 = midLonLat[1] * Math.PI / 180;
+    var margin = Math.max(2, Math.round(SIZE / 300));
+    postprocess.drawGraticule(contourCanvas.getContext("2d"), SIZE / 2, SIZE / 2, SIZE / 2 - margin,
+        lon0, Math.sin(lat0), Math.cos(lat0), 1, 0, 1, 0, SIZE);
 
     canvas.getContext("2d").drawImage(contourCanvas, 0, 0, SIZE, SIZE);
     return appendColorbar(canvas, g, range.min, range.max);
@@ -332,6 +353,18 @@ function renderLocalRange (domain) {
     // computeDisplayRange recovers the window's real physical min/max
     // for the colorbar.
     var fitRatioRange = postprocess.renderGridToLocalCanvas(g, ratios, canvas, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, "fit");
+    // drawLocalCrosshair never clears (unlike drawLocalContour/
+    // drawGlobeContour, it's just 2 strokes - see its own comment), so
+    // unlike the contour groups below this needs no separate overlay
+    // canvas: it's safe straight on top of the data `canvas` itself.
+    // This is also what actually exercises drawLocalCrosshair headlessly
+    // at all - until now only a plain-ctx smoke test in
+    // test/postprocess.test.js ever called it, with no baseline to catch
+    // a regression in where its lines actually land. Marks the exact
+    // same TORONTO_LAT/TORONTO_LON center every one of these local-view
+    // baselines is already built around, mirroring demo/render.js's own
+    // redrawLocalContour, which now draws this on both of its panels too.
+    postprocess.drawLocalCrosshair(canvas.getContext("2d"), SIZE / 2, SIZE / 2, SIZE);
     var globalRange = postprocess.computeDisplayRange(g);
     var span = globalRange.max - globalRange.min;
     var physMin = globalRange.min + fitRatioRange.ratioMin * span;
@@ -435,6 +468,15 @@ function renderBaseRangeWithContour (domain) {
 
     var contourCanvas = createCanvas(1, 1);
     postprocess.drawLocalContour(contourCanvas, g, TORONTO_LAT, TORONTO_LON, LOCAL_RADIUS_KM, threshold, { width: SIZE, height: SIZE });
+    // After drawLocalContour, never before it - same reason as the globe
+    // group's drawGraticule placement above: drawLocalContour's own
+    // first act is to clearRect() the whole overlay (see its own
+    // comment), so this has to land on the same canvas afterward, not on
+    // a separate one or before the contour call. Mirrors
+    // demo/render.js's own redrawLocalContour, which runs this on the
+    // exact same overlay canvas right after drawLocalContour for the
+    // same reason.
+    postprocess.drawLocalCrosshair(contourCanvas.getContext("2d"), SIZE / 2, SIZE / 2, SIZE);
     canvas.getContext("2d").drawImage(contourCanvas, 0, 0, SIZE, SIZE);
 
     // picked.range (the same {min, max} fed into renderGridToLocalCanvas
