@@ -1,29 +1,37 @@
 "use strict";
 
-// Image regression tests for postprocess.js's own globe renderer - see
-// test/imageRenderSamples.test.js (the plain flat/grid-indexed render)
-// and its own header comment for the pipeline this reuses in full
-// (committed baseline/, ignored actual/+diff/+new-baseline/,
-// UPDATE_BASELINE=1 to regenerate on purpose, exact pixel-for-pixel
-// comparison via pixelmatch) - just keyed by "which domain" among the
-// five below, each composited at a fixed 600x600, rather than by all 21
-// real sample domains at native resolution.
+// Image regression tests for postprocess.js's own flat/globe/local
+// renderers - see test/imageRenderSamples.test.js (the plain flat/
+// grid-indexed render, at NATIVE resolution, with no overlay) and its
+// own header comment for the pipeline this reuses in full (committed
+// baseline/, ignored actual/+diff/+new-baseline/, UPDATE_BASELINE=1 to
+// regenerate on purpose, exact pixel-for-pixel comparison via
+// pixelmatch) - just keyed by "which domain" among the five below, each
+// composited at a fixed 600x600, rather than by all 21 real sample
+// domains at native resolution.
 //
-// Each baseline is the globe render (renderGridToGlobeCanvas) with its
-// own contour line (drawGlobeContour) composited on top into a single
-// image - the same two-canvas-stack the real demo page itself uses
-// (#globeCanvas under #globeContour - see demo/index.html's own
-// ".plot-contour" CSS comment), just flattened into one PNG here rather
-// than kept as two separate <canvas> elements. drawGlobeContour clears
-// whatever canvas it's given first (it's written to be its own
-// transparent overlay, not painted straight onto the data layer), so it
-// has to run on its own canvas and get drawImage'd onto the globe's
-// canvas afterward, not called directly on the globe's own canvas.
+// The first group below composites renderGridToCanvas's own flat, row/
+// column raster render with its own contour line (drawFlatContour) on
+// top - the demo's own #plot/#plotContour pair. The second composites
+// the globe render (renderGridToGlobeCanvas) with its own contour line
+// (drawGlobeContour) AND lat/lon graticule (drawGraticule) on top - the
+// demo's own #globeCanvas/#globeContour pair. Both are the same two-
+// canvas-stack idea the real demo page itself uses for every view (see
+// demo/index.html's own ".plot-contour" CSS comment), just flattened
+// into one PNG here rather than kept as two separate <canvas> elements.
+// drawFlatContour/drawGlobeContour both clear whatever canvas they're
+// given first (each is written to be its own transparent overlay, not
+// painted straight onto the data layer), so each has to run on its own
+// canvas and get drawImage'd onto the data layer's canvas afterward, not
+// called directly on that canvas; drawGraticule, which never clears, is
+// drawn directly onto that same overlay canvas, after drawGlobeContour -
+// see that group's own comment for why the order matters there even
+// though drawGraticule itself doesn't clear.
 //
-// This is also what actually exercises drawGlobeContour headlessly at
-// all - see postprocess.js's own header comment on the `size` parameter
-// this needed before a node-canvas Canvas (no getBoundingClientRect())
-// could call it.
+// This is also what actually exercises drawFlatContour/drawGlobeContour
+// headlessly at all - see postprocess.js's own header comment on the
+// `size` parameter this needed before a node-canvas Canvas (no
+// getBoundingClientRect()) could call either one.
 //
 // Five real domains, not all 21 - these are the ECCC (Environment and
 // Climate Change Canada) MSC Datamart domains from this project's own
@@ -39,13 +47,14 @@
 // camera tuning - a regional domain like HRDPS centers on itself
 // exactly as cleanly as a global one like GDPS.
 //
-// A second group below covers renderGridToLocalCanvas's own
+// A third group below covers renderGridToLocalCanvas's own
 // "Local-Range" (fit) mode at a fixed 200km radius centered on Toronto,
 // for four of those same five domains (not GDWPS - see that group's own
-// comment). A third group covers that same view's other panel,
-// "Base-Range" (windowed mode), on the same four domains, this time with
-// its own drawLocalContour composited on top too (see that group's own
-// comment).
+// comment), with drawLocalCrosshair marking that center point. A fourth
+// group covers that same view's other panel, "Base-Range" (windowed
+// mode), on the same four domains, this time with its own
+// drawLocalContour (and the same crosshair) composited on top too (see
+// that group's own comment).
 //
 // Every baseline here also has a colorbar composited below the render
 // itself (see appendColorbar) - the gradient from renderColorbar,
@@ -210,6 +219,73 @@ function sawDifferentPixel (canvas) {
     }
     return false;
 }
+
+// Renders domain's flat, row/column raster view (renderGridToCanvas -
+// the demo's own #plot) with its own midpoint-threshold contour
+// (drawFlatContour - the demo's own #plotContour) composited on top.
+// Until now this was the one of the three drawXContour functions with
+// no coverage here at all - it lived only as a closure inside
+// demo/render.js, exercised by hand in a real browser (see this file's
+// own header comment on why drawGlobeContour/drawLocalContour get real
+// pixel baselines rather than a structural-only check); promoted into
+// postprocess.js alongside its two siblings, this is what actually
+// exercises it headlessly for the first time, with a real baseline to
+// catch a regression in where its line lands.
+//
+// Unlike the globe/local groups below, renderGridToCanvas draws at the
+// grid's own NATIVE nx*ny resolution (no SIZE-square scaling built in -
+// that only happens in the browser via CSS, object-fit: contain
+// shrinking #plot into its square frame), so this has to replicate that
+// same letterboxing by hand before compositing: drawFlatContour's own
+// screenPos() already computes an identical scale/offsetX/offsetY
+// (min(SIZE/nx, SIZE/ny), centered) for its own SIZE-square overlay, so
+// using that exact same formula here is what keeps the fill and the
+// contour line agreeing on where the grid's own edges land, the same
+// way the real page's independently-CSS-scaled #plot and
+// independently-JS-scaled #plotContour already have to agree.
+// drawImage's own bilinear downscaling (not drawFlatContour's pixel-
+// exact math) is what actually produces this composite's pixels, so a
+// future change to either one's own rounding could in principle drift
+// them apart by a sub-pixel amount without this test catching it - a
+// real caveat, but the same one the browser itself already lives with
+// (two independently-computed scalings, not one shared one), not a new
+// gap introduced here.
+function renderFlatWithContour (domain) {
+    var g = parseDomain(domain);
+    var ratios = postprocess.computeRatios(g);
+
+    var nativeCanvas = createCanvas(g.Nx, g.Ny);
+    postprocess.renderGridToCanvas(g, ratios, nativeCanvas);
+
+    var range = postprocess.computeDisplayRange(g);
+    var threshold = (range.min + range.max) / 2;
+    var contourCanvas = createCanvas(1, 1);
+    postprocess.drawFlatContour(contourCanvas, g, threshold, { width: SIZE, height: SIZE });
+
+    var canvas = createCanvas(SIZE, SIZE);
+    var ctx = canvas.getContext("2d");
+    var scale = Math.min(SIZE / g.Nx, SIZE / g.Ny);
+    var w = g.Nx * scale;
+    var h = g.Ny * scale;
+    var offsetX = (SIZE - w) / 2;
+    var offsetY = (SIZE - h) / 2;
+    ctx.drawImage(nativeCanvas, offsetX, offsetY, w, h);
+    ctx.drawImage(contourCanvas, 0, 0, SIZE, SIZE);
+
+    return appendColorbar(canvas, g, range.min, range.max);
+}
+
+DOMAINS.forEach(function (domain) {
+    test("image render: flat+contour (" + domain + ") - real structure, not blank", function () {
+        var canvas = renderFlatWithContour(domain);
+        assert.ok(sawDifferentPixel(canvas), domain + ": the flat+contour render must not be a single uniform color");
+    });
+
+    test("image render: flat+contour (" + domain + ") matches its committed baseline", async function () {
+        var canvas = renderFlatWithContour(domain);
+        await compareAgainstBaseline(canvas, "flat-" + domain);
+    });
+});
 
 // Renders domain's globe at SIZE x SIZE with its own midpoint-threshold
 // contour AND its lat/lon graticule composited on top - see this file's

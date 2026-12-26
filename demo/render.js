@@ -26,7 +26,7 @@ var projectToScreen = postprocess.projectToScreen;
 var unprojectFromScreen = postprocess.unprojectFromScreen;
 var renderGridToGlobeCanvas = postprocess.renderGridToGlobeCanvas;
 var renderGridToLocalCanvas = postprocess.renderGridToLocalCanvas;
-var traceContourCell = postprocess.traceContourCell;
+var drawFlatContour = postprocess.drawFlatContour;
 var drawLocalContour = postprocess.drawLocalContour;
 var drawGlobeContour = postprocess.drawGlobeContour;
 var drawGraticule = postprocess.drawGraticule;
@@ -750,98 +750,6 @@ function countGribMessages (bytes) {
         renderLocal();
     });
 
-    // Draws a black contour line on #plotContour (an otherwise-empty
-    // overlay sitting right on top of #plot - see its own CSS comment)
-    // tracing every point where the flat view crosses valueThreshold -
-    // a PHYSICAL value, in the field's own real units - via marching
-    // squares (the shared traceContourCell) over each 2x2 cell of
-    // native grid points. Pass null to just clear any previous line
-    // (mouse left the colorbar, or nothing's loaded yet); also doubles
-    // as the one place this canvas's own backing resolution gets kept
-    // in sync with its CSS size, so it's safe to call after a resize
-    // even with threshold null.
-    //
-    // Traces each of currentGrid.DataValues' own members separately,
-    // directly against their own raw values - NOT currentRatios, the
-    // single blended-and-averaged field renderGridToCanvas colors every
-    // pixel with - rather than re-deriving a separate physical-value
-    // grid. For an ordinary single-member domain that's one line, drawn
-    // solid (85% opacity): exactly the one honest isoline the fill
-    // underneath implies. For a genuine ensemble (GEPS/REPS) it's one
-    // fainter (20%-opacity) line per member instead - a "spaghetti
-    // plot": wherever members agree, their lines sit on top of each
-    // other and the overlapping 20%-opacity strokes compound into a
-    // visibly darker, more solid-looking line (each member gets its own
-    // beginPath()/stroke() call specifically so that compounding
-    // happens - a single shared path's self-overlaps would not double
-    // up this way); wherever they disagree, the lines fan out and read
-    // as lighter and more spread apart. That is a literally true picture
-    // of ensemble agreement at this one physical value, unlike
-    // thresholding the already-blended ratio field itself, which - since
-    // computeRatios normalizes each member by its OWN min/max before
-    // averaging - answers a vaguer question ("where do members agree on
-    // their own relative extremity", not "where do they agree on this
-    // value").
-    //
-    // Corner/edge geometry mirrors flatCanvasColRow's own screen<->grid
-    // mapping (object-fit: contain's centered, uniform-scale placement),
-    // just running it forwards (grid index -> screen position) instead
-    // of backwards - see that function's own comment for why a naive
-    // per-axis scale would be wrong here for the same reason. A grid
-    // point (col, srcRow) is treated as sitting at its own pixel's
-    // center, exactly as renderGridToCanvas draws it: screenPos() is an
-    // affine map, so interpolating its two corners' already-transformed
-    // screen positions (rather than interpolating in grid space and
-    // transforming the result) gives the identical answer with less
-    // work.
-    function drawFlatContour (valueThreshold) {
-        var ctx = plotContourCanvas.getContext("2d");
-        var rect = plotContourCanvas.getBoundingClientRect();
-        var dpr = window.devicePixelRatio || 1;
-        var w = Math.max(1, Math.round(rect.width * dpr));
-        var h = Math.max(1, Math.round(rect.height * dpr));
-        if (plotContourCanvas.width !== w || plotContourCanvas.height !== h) {
-            plotContourCanvas.width = w;
-            plotContourCanvas.height = h;
-        }
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, rect.width, rect.height);
-
-        if (valueThreshold === null || !currentGrid) return;
-
-        var nx = currentGrid.Nx;
-        var ny = currentGrid.Ny;
-        var flipRows = flatRowIsFlipped(currentGrid);
-        var scale = Math.min(rect.width / nx, rect.height / ny);
-        var offsetX = (rect.width - nx * scale) / 2;
-        var offsetY = (rect.height - ny * scale) / 2;
-        var nMembers = currentGrid.DataValues.length;
-        var alpha = nMembers > 1 ? 0.2 : 0.85;
-
-        function screenPos (col, srcRow) {
-            var destRow = flipRows ? (ny - 1 - srcRow) : srcRow;
-            return [offsetX + (col + 0.5) * scale, offsetY + (destRow + 0.5) * scale];
-        }
-
-        ctx.lineWidth = Math.max(1, Math.min(rect.width, rect.height) / 400);
-
-        for (var m = 0; m < nMembers; m++) {
-            var values = currentGrid.DataValues[m];
-            ctx.strokeStyle = "rgba(0, 0, 0, " + alpha + ")";
-            ctx.beginPath();
-
-            for (var row = 0; row < ny - 1; row++) {
-                for (var col = 0; col < nx - 1; col++) {
-                    traceContourCell(ctx, valueThreshold,
-                        values[row * nx + col], values[row * nx + col + 1],
-                        values[(row + 1) * nx + col + 1], values[(row + 1) * nx + col],
-                        screenPos(col, row), screenPos(col + 1, row), screenPos(col + 1, row + 1), screenPos(col, row + 1));
-                }
-            }
-            ctx.stroke();
-        }
-    }
-
     // The single physical value (the field's own real units) a hovered
     // colorbar ratio (0..1) corresponds to, via currentDisplayRange -
     // shared by colorbarHoverBlocks (the tooltip text) and every
@@ -880,18 +788,18 @@ function countGribMessages (bytes) {
 
         if (currentGrid && currentDisplayRange) {
             var value = ratioToValue(currentContourRatio);
-            drawFlatContour(value);
+            drawFlatContour(plotContourCanvas, currentGrid, value);
             drawGlobeContour(globeContourCanvas, currentGrid, pitch, roll, yaw, value);
             showHoverTooltip(e.clientX, e.clientY, colorbarHoverBlocks(currentContourRatio));
         } else {
-            drawFlatContour(null);
+            drawFlatContour(plotContourCanvas, currentGrid, null);
             drawGlobeContour(globeContourCanvas, currentGrid, pitch, roll, yaw, null);
             hideHoverTooltip();
         }
     });
     colorbarCanvas.addEventListener("pointerleave", function () {
         currentContourRatio = null;
-        drawFlatContour(null);
+        drawFlatContour(plotContourCanvas, currentGrid, null);
         drawGlobeContour(globeContourCanvas, currentGrid, pitch, roll, yaw, null);
         hideHoverTooltip();
     });
@@ -1137,7 +1045,7 @@ function countGribMessages (bytes) {
         // that - redraw at whatever ratio (if any) is currently hovered,
         // same idea as the three observers just above.
         new ResizeObserver(function () {
-            drawFlatContour(currentContourRatio === null ? null : ratioToValue(currentContourRatio));
+            drawFlatContour(plotContourCanvas, currentGrid, currentContourRatio === null ? null : ratioToValue(currentContourRatio));
         }).observe(canvas.parentElement);
     } else {
         window.addEventListener("resize", renderGlobe);
@@ -1610,7 +1518,7 @@ function countGribMessages (bytes) {
             // holds, so leaving it at a stale non-null value here would
             // have that redraw immediately put a stale line back.
             currentContourRatio = null;
-            drawFlatContour(null);
+            drawFlatContour(plotContourCanvas, currentGrid, null);
 
             // The gradient itself (renderColorbar) is grid-independent
             // and was already drawn once at page load - only the end

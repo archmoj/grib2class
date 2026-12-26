@@ -1555,6 +1555,103 @@ function traceContourCell (ctx, threshold, v00, v10, v11, v01, p00, p10, p11, p0
     }
 }
 
+// Draws a black contour line onto contourCanvasEl - an otherwise-empty
+// overlay meant to sit right on top of a flat, row/column raster view
+// painted by renderGridToCanvas (the demo's own #plotContour over #plot -
+// see its own CSS comment) - tracing every point where that view crosses
+// valueThreshold (a PHYSICAL value, the field's own real units) via
+// marching squares (the shared traceContourCell) over each 2x2 cell of
+// native grid points. Pass null to just clear any previous line (the
+// cursor left the colorbar, or nothing's loaded yet); also doubles as
+// the one place this canvas's own backing resolution gets kept in sync
+// with its CSS size, so it's safe to call after a resize even with
+// threshold null - this was originally demo/render.js's own
+// drawFlatContour, kept there as a closure over currentGrid/
+// plotContourCanvas; promoted here (contourCanvasEl/grid taken as
+// explicit parameters instead) once drawLocalContour/drawGlobeContour
+// had already made the same move, for the same reason: a shared,
+// independently-testable implementation the demo now just calls rather
+// than owns.
+//
+// Traces each of grid.DataValues' own members separately, directly
+// against their own raw values - NOT a blended-and-averaged ratio field
+// - rather than re-deriving a separate physical-value grid. For an
+// ordinary single-member domain that's one line, drawn solid
+// (85%-opacity): exactly the one honest isoline the fill underneath
+// implies. For a genuine ensemble (GEPS/REPS) it's one fainter
+// (20%-opacity) line per member instead - a "spaghetti plot": wherever
+// members agree, their lines sit on top of each other and the
+// overlapping 20%-opacity strokes compound into a visibly darker, more
+// solid-looking line (each member gets its own beginPath()/stroke()
+// call specifically so that compounding happens - a single shared
+// path's self-overlaps would not double up this way); wherever they
+// disagree, the lines fan out and read as lighter and more spread
+// apart. That is a literally true picture of ensemble agreement at this
+// one physical value, unlike thresholding the already-blended ratio
+// field itself, which - since computeRatios normalizes each member by
+// its OWN min/max before averaging - answers a vaguer question ("where
+// do members agree on their own relative extremity", not "where do
+// they agree on this value").
+//
+// Corner/edge geometry mirrors renderGridToCanvas's own object-fit:
+// contain letterboxing (a grid point sits at its own pixel's center,
+// uniformly scaled and centered within the canvas) - this is the one
+// of the three drawXContour functions that has to account for
+// letterboxing at all: the local and globe views each fill their own
+// canvas edge-to-edge by construction, so only this one needs
+// scale/offsetX/offsetY here. screenPos() is an affine map, so
+// interpolating its two corners' already-transformed screen positions
+// (rather than interpolating in grid space and transforming the
+// result) gives the identical answer with less work.
+function drawFlatContour (contourCanvasEl, grid, valueThreshold, size) {
+    var ctx = contourCanvasEl.getContext("2d");
+    // See drawLocalContour's own comment on this same fallback.
+    var rect = size || contourCanvasEl.getBoundingClientRect();
+    var dpr = (typeof window !== "undefined" && window.devicePixelRatio) || HEADLESS_DEFAULT_DPR;
+    var w = Math.max(1, Math.round(rect.width * dpr));
+    var h = Math.max(1, Math.round(rect.height * dpr));
+    if (contourCanvasEl.width !== w || contourCanvasEl.height !== h) {
+        contourCanvasEl.width = w;
+        contourCanvasEl.height = h;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+
+    if (valueThreshold === null || !grid) return;
+
+    var nx = grid.Nx;
+    var ny = grid.Ny;
+    var flipRows = flatRowIsFlipped(grid);
+    var scale = Math.min(rect.width / nx, rect.height / ny);
+    var offsetX = (rect.width - nx * scale) / 2;
+    var offsetY = (rect.height - ny * scale) / 2;
+    var nMembers = grid.DataValues.length;
+    var alpha = nMembers > 1 ? 0.2 : 0.85;
+
+    function screenPos (col, srcRow) {
+        var destRow = flipRows ? (ny - 1 - srcRow) : srcRow;
+        return [offsetX + (col + 0.5) * scale, offsetY + (destRow + 0.5) * scale];
+    }
+
+    ctx.lineWidth = Math.max(1, Math.min(rect.width, rect.height) / 400);
+
+    for (var m = 0; m < nMembers; m++) {
+        var values = grid.DataValues[m];
+        ctx.strokeStyle = "rgba(0, 0, 0, " + alpha + ")";
+        ctx.beginPath();
+
+        for (var row = 0; row < ny - 1; row++) {
+            for (var col = 0; col < nx - 1; col++) {
+                traceContourCell(ctx, valueThreshold,
+                    values[row * nx + col], values[row * nx + col + 1],
+                    values[(row + 1) * nx + col + 1], values[(row + 1) * nx + col],
+                    screenPos(col, row), screenPos(col + 1, row), screenPos(col + 1, row + 1), screenPos(col, row + 1));
+            }
+        }
+        ctx.stroke();
+    }
+}
+
 // Same marching-squares idea as drawFlatContour (traces every point
 // where a field crosses valueThreshold as a black line), but for a
 // local panel's own tangent-plane projection instead of #plot's row/
@@ -1817,6 +1914,7 @@ module.exports = {
     drawGraticule: drawGraticule,
     drawLocalCrosshair: drawLocalCrosshair,
     traceContourCell: traceContourCell,
+    drawFlatContour: drawFlatContour,
     drawLocalContour: drawLocalContour,
     drawGlobeContour: drawGlobeContour
 };

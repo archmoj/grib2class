@@ -16,20 +16,29 @@ pipeline with no GPU/Xvfb/sharding concerns to work around.
 `test/postprocessImage.test.js` (also run as part of `npm test`) shares
 this exact same pipeline, baseline/actual/diff/new-baseline directories
 and `UPDATE_BASELINE=1` convention included, but for `postprocess.js`'s
-own globe and local-view renderers instead of the plain flat/grid render
-above, on real ECCC domains (see that file's own header comment):
+own flat, globe and local-view renderers instead of the plain flat/grid
+render above (that one is native-resolution with no overlay at all; this
+one is a fixed 600x600 composite, data layer plus overlay), on real ECCC
+domains (see that file's own header comment):
 
-- `postprocess-globe-<domain>.render.png` - GEPS, GDPS, RDPS, HRDPS,
-  GDWPS, each composited at a fixed 600x600 with its own contour line
-  (`drawGlobeContour`) drawn on top.
+- `postprocess-flat-<domain>.render.png` - GEPS, GDPS, RDPS, HRDPS,
+  GDWPS, each composited at a fixed 600x600 (the grid's own native
+  aspect ratio letterboxed into that square, matching the demo's own
+  `object-fit: contain` CSS) with its own contour line
+  (`drawFlatContour`) drawn on top.
+- `postprocess-globe-<domain>.render.png` - the same five domains, each
+  composited at a fixed 600x600 with its own contour line
+  (`drawGlobeContour`) AND lat/lon graticule (`drawGraticule`) drawn on
+  top.
 - `postprocess-local-range-<domain>.render.png` - GEPS, GDPS, RDPS,
   HRDPS, each a 600x600 "Local-Range" (fit-mode)
-  `renderGridToLocalCanvas` render, a 200km radius centered on Toronto.
+  `renderGridToLocalCanvas` render, a 200km radius centered on Toronto,
+  with `drawLocalCrosshair` marking that center point.
 - `postprocess-base-range-<domain>.render.png` - the same four domains'
   local view's OTHER panel, "Base-Range" (windowed mode: a fixed half of
   the file's own overall scale, no per-window stretch), same 200km
   radius and center, with its own `drawLocalContour` (threshold = the
-  window's own real mean value) composited on top.
+  window's own real mean value) and the same crosshair composited on top.
 - `postprocess-local-range-Lakes.render.png` /
   `postprocess-base-range-Lakes.render.png` - the same two panels again,
   same 200km/Toronto view, but composited from THREE separately-gridded
