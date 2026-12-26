@@ -336,3 +336,131 @@ test("drawGraticule()/drawLocalCrosshair(): draw onto a plain ctx without throwi
     postprocess.drawLocalCrosshair(ctx, 50, 50, 100);
     assert.ok(sawDifferentPixel(canvas));
 });
+
+// ---- Promoted from demo/render.js, "same shape as drawFlatContour" ----
+//
+// sampleFlatValues, sampleGlobeValues, pickWindowRatioRange, screenAngleDeg,
+// flatScreenUpBearingDeg, globeTrueNorthScreenAngleDeg,
+// directionArrowRotationDeg and flatCanvasColRow used to live only in
+// demo/render.js, exercised by hand in a real browser - same gap
+// drawFlatContour itself used to have (see this file's own header
+// comment). These are all plain data/trig functions (no canvas), so
+// direct value checks are enough; none of them need an image baseline.
+
+test("sampleFlatValues(): reads a grid's own native value at (ix, iy) directly, one entry per member, null for NaN", function () {
+    var g = parseSmallFixture();
+    assert.deepEqual(postprocess.sampleFlatValues(g, 0, 0), [g.DataValues[0][0]]);
+    assert.deepEqual(postprocess.sampleFlatValues(g, 3, 2), [g.DataValues[0][2 * g.Nx + 3]]);
+
+    var withNaN = new grib2class({ numMembers: 1, log: false });
+    withNaN.Nx = 2;
+    withNaN.Ny = 1;
+    withNaN.DataValues = [[1, NaN]];
+    assert.deepEqual(postprocess.sampleFlatValues(withNaN, 1, 0), [null]);
+});
+
+test("sampleGlobeValues(): matches grid.getValue's own bilinear lookup for a plain (non-categorical, non-circular) field", function () {
+    var g = parseSmallFixture();
+    // ParameterNameAndUnit is null on this fixture, so
+    // ringSamples.isCategoricalVariable/isCircularDirectionVariable are
+    // both false and the "bilinear" branch is the one under test here -
+    // the method-selection logic itself already has its own coverage in
+    // ringSamples.test.js.
+    var lon = 10;
+    var lat = 40;
+    var expected = g.getValue(lon, lat, { member: 0, method: "bilinear" });
+    assert.deepEqual(postprocess.sampleGlobeValues(g, lon, lat), [expected]);
+});
+
+test("pickWindowRatioRange(): falls back to the lower half when there's nothing to zoom into, and reads which half the center point falls in otherwise", function () {
+    var g = parseSmallFixture();
+    assert.deepEqual(postprocess.pickWindowRatioRange(g, 40, 10, null), { min: 0, max: 0.5 });
+    assert.deepEqual(postprocess.pickWindowRatioRange(g, 40, 10, { min: 5, max: 5 }), { min: 0, max: 0.5 });
+
+    // Real fixture range is 0..49 (see computeDisplayRange's own test);
+    // its corner (lon=0, lat=60) sits at the grid's own minimum (0),
+    // well under the midpoint, so the lower half is correct here too -
+    // and raising the range's own max until the corner value sits above
+    // the midpoint instead must flip the result to the upper half.
+    var displayRange = postprocess.computeDisplayRange(g);
+    assert.deepEqual(postprocess.pickWindowRatioRange(g, 60, 0, displayRange), { min: 0, max: 0.5 });
+    assert.deepEqual(postprocess.pickWindowRatioRange(g, 60, 0, { min: -100, max: 1 }), { min: 0.5, max: 1 });
+});
+
+test("screenAngleDeg(): 0 = up, clockwise positive, matching buildArrowSpan's own rotate() convention", function () {
+    assert.ok(Math.abs(postprocess.screenAngleDeg(0, -1)) < 1e-9, "straight up should read as 0");
+    assert.ok(Math.abs(postprocess.screenAngleDeg(1, 0) - 90) < 1e-9, "right should read as 90");
+    assert.ok(Math.abs(postprocess.screenAngleDeg(0, 1) - 180) < 1e-9, "down should read as 180");
+    assert.ok(Math.abs(postprocess.screenAngleDeg(-1, 0) - 270) < 1e-9, "left should read as 270");
+});
+
+test("flatScreenUpBearingDeg(): the real-world bearing of one native row step in the 'up' direction, falling back to the backward difference at the grid's own last row", function () {
+    var ringSamples = require("../ringSamples.js");
+    var g = parseSmallFixture();
+
+    var step = postprocess.flatRowIsFlipped(g) ? 1 : -1;
+    var p0 = g.getLonLat(4, 10);
+    var p1 = g.getLonLat(4, 10 + step);
+    var expected = ringSamples.bearingBetween(p0[0], p0[1], p1[0], p1[1]);
+    assert.equal(postprocess.flatScreenUpBearingDeg(g, 4, 10), expected);
+
+    // Forward step from the grid's own last row in that direction would
+    // run off the edge, so this must read the backward difference
+    // instead - still the same local "up" direction, from the other side.
+    var lastRow = step > 0 ? g.Ny - 1 : 0;
+    var pPrev = g.getLonLat(4, lastRow - step);
+    var pHere = g.getLonLat(4, lastRow);
+    var expectedEdge = ringSamples.bearingBetween(pPrev[0], pPrev[1], pHere[0], pHere[1]);
+    assert.equal(postprocess.flatScreenUpBearingDeg(g, 4, lastRow), expectedEdge);
+});
+
+test("globeTrueNorthScreenAngleDeg(): reads as 'straight up' (0) at the view's own center point under an unrotated camera", function () {
+    // pitch = roll = yaw = 0 (sinLat0=0, cosLat0=1, cosRoll=1, sinRoll=0,
+    // cosPitch=1, sinPitch=0) is the same "flat-at-the-time" camera
+    // test/postprocessImage.test.js's own globe+graticule composite
+    // uses - at dead center (lon0, lat=0) there's no projection
+    // distortion yet, so a hair further north must land exactly above
+    // the center point on screen.
+    var angle = postprocess.globeTrueNorthScreenAngleDeg(0, 0, 0, 0, 1, 1, 0, 1, 0, 40, 50, 50);
+    assert.ok(Math.abs(angle) < 1e-6, "expected ~0 (straight up), got " + angle);
+});
+
+test("directionArrowRotationDeg(): points the arrow where the flow is headed (value + 180), relative to whatever 'up' actually is", function () {
+    assert.equal(postprocess.directionArrowRotationDeg(0, 0), 180);
+    assert.equal(postprocess.directionArrowRotationDeg(180, 0), 0);
+    // declinationDeg re-expresses the result relative to screen-up, same
+    // sense as subtracting it from a compass bearing.
+    assert.equal(postprocess.directionArrowRotationDeg(90, 90), 180);
+    // Stays positive even when value + 180 - declinationDeg goes negative.
+    assert.equal(postprocess.directionArrowRotationDeg(0, 270), 270);
+});
+
+test("flatCanvasColRow(): the exact inverse of drawFlatContour's own object-fit: contain letterboxing math, null in the letterboxed margin", function () {
+    var g = parseSmallFixture(); // Nx=16, Ny=31, non-square
+    // Headless-style call: an explicit {width, height} override instead
+    // of a real canvas's own getBoundingClientRect() - same convention
+    // flatCanvasColRow shares with drawFlatContour/drawLocalContour/
+    // drawGlobeContour's own trailing `size` parameter.
+    var size = { width: 100, height: 100 };
+    var scale = Math.min(size.width / g.Nx, size.height / g.Ny); // narrower axis (Ny) wins
+    var contentLeft = (size.width - g.Nx * scale) / 2;
+    var contentTop = (size.height - g.Ny * scale) / 2;
+
+    // A point squarely inside the drawn content at grid cell (3, 7).
+    var hit = postprocess.flatCanvasColRow(null, g, contentLeft + 3.5 * scale, contentTop + 7.5 * scale, size);
+    assert.deepEqual(hit, { col: 3, destRow: 7 });
+
+    // A point in the horizontal letterboxed margin (left of the content).
+    assert.equal(postprocess.flatCanvasColRow(null, g, contentLeft - 1, size.height / 2, size), null);
+
+    // canvasEl.getBoundingClientRect() is used when no explicit size is
+    // given, same fallback flatCanvasColRow shares with the draw*
+    // functions - a plain object with that one method stands in for a
+    // real canvas element here.
+    var fakeCanvas = {
+        getBoundingClientRect: function () {
+            return size;
+        }
+    };
+    assert.deepEqual(postprocess.flatCanvasColRow(fakeCanvas, g, contentLeft + 3.5 * scale, contentTop + 7.5 * scale), { col: 3, destRow: 7 });
+});

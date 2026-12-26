@@ -69,6 +69,23 @@
 // rather than a post-processing one (what do I do with an
 // already-decoded grid) - see its own header comment in demo/render.js.
 
+// This file's first (and so far only) dependency on another local
+// module: sampleGlobeValues below needs isCategoricalVariable/
+// isCircularDirectionVariable to pick the right interpolation method,
+// and flatScreenUpBearingDeg needs bearingBetween - all three already
+// live in ringSamples.js (they used to be hand-duplicated a second time
+// inside demo/render.js too, "kept in sync... not re-derived
+// independently" per ringSamples.test.js's own comment on that, until
+// that duplication was removed in favor of aliasing them from here).
+// Safe to require unconditionally, unlike a `document`/`window`
+// reference: ringSamples.js is itself a plain, dependency-free Node
+// module (no DOM reference of its own - see its own file), so this
+// doesn't compromise this file's own "no document/window at all unless
+// explicitly handed one" guarantee (this file's own header comment)
+// one bit - it is a require() of ordinary, already-headless code, not a
+// reach for a global.
+var ringSamples = require("./ringSamples.js");
+
 // Browser port of test-support/basicPlotRender.js's rendering algorithm
 // (see that file's own header comment for the full derivation - this
 // keeps the exact same logic: per-member min/max normalization into a
@@ -309,6 +326,81 @@ function computeDisplayRange (grid) {
     return min === Infinity ? null : { min: min, max: max };
 }
 
+// The flat view is drawn one canvas pixel per native grid point (see
+// renderGridToCanvas), so a hovered pixel's value is a direct index,
+// not an interpolation. Returns one entry per ensemble member (null for
+// one that's NaN at this exact point, e.g. right at a land/sea bitmap
+// boundary) rather than a single averaged value - an ensemble (GEPS,
+// REPS, ...) is many genuinely different forecasts, not one number, and
+// it's the caller's job to decide how to display that (demo/render.js's
+// own formatMemberValues is one such caller).
+function sampleFlatValues (grid, ix, iy) {
+    var i = iy * grid.Nx + ix;
+    var values = [];
+    for (var m = 0; m < grid.DataValues.length; m++) {
+        var v = grid.DataValues[m][i];
+        values.push(isNaN(v) ? null : v);
+    }
+    return values;
+}
+
+// The globe is a continuous projection, so a hovered screen position
+// only rarely lands exactly on a native grid vertex - grid.getValue
+// (grib2class.js's own coordinate lookup, see README.md's "Coordinate
+// lookups" section) bilinearly interpolates the 4 surrounding vertices
+// by default, which reads better under the mouse than snapping to
+// "nearest" would for an ordinary physical field. Two exceptions: a
+// categorical field (ringSamples.isCategoricalVariable) has no
+// "in-between" code number, so this uses { method: "nearest" } instead;
+// a circular/angular field (ringSamples.isCircularDirectionVariable,
+// e.g. wind direction) wraps at 0/360, so this uses
+// { method: "circular" } instead. Per-member, same reason as
+// sampleFlatValues above.
+function sampleGlobeValues (grid, lonDeg, latDeg) {
+    var method = ringSamples.isCategoricalVariable(grid) ? "nearest" : (ringSamples.isCircularDirectionVariable(grid) ? "circular" : "bilinear");
+    var values = [];
+    for (var m = 0; m < grid.DataValues.length; m++) {
+        var v = grid.getValue(lonDeg, latDeg, { member: m, method: method });
+        values.push((v === undefined || isNaN(v)) ? null : v);
+    }
+    return values;
+}
+
+// Picks which half of the shared ratio scale a "Base-Range"-style panel
+// (see renderGridToLocalCanvas's own header comment on "windowed" mode)
+// should color against: whichever half contains the real value at the
+// chosen center point, averaged across members the same way
+// sampleGlobeValues reports them individually (a single scalar is
+// needed here to pick ONE of the 2 halves, so an ensemble's spread
+// isn't meaningful to preserve at this step the way it might be for a
+// hover readout). Falls back to the lower half when there's no usable
+// value at the chosen point at all - the point sits outside every
+// member's own coverage, or the file's whole range is degenerate
+// (displayRange.max === displayRange.min, nothing to zoom into anyway)
+// - an arbitrary but fixed choice, same reasoning as any other "has to
+// pick something" default.
+function pickWindowRatioRange (grid, centerLat, centerLon, displayRange) {
+    var fallback = { min: 0, max: 0.5 };
+    if (!displayRange) return fallback;
+    var delta = displayRange.max - displayRange.min;
+    if (delta <= 0) return fallback;
+
+    var values = sampleGlobeValues(grid, centerLon, centerLat);
+    var sum = 0;
+    var count = 0;
+    for (var i = 0; i < values.length; i++) {
+        if (values[i] !== null) {
+            sum += values[i];
+            count++;
+        }
+    }
+    if (count === 0) return fallback;
+    var centerValue = sum / count;
+
+    var midpoint = displayRange.min + delta / 2;
+    return (centerValue < midpoint) ? { min: 0, max: 0.5 } : { min: 0.5, max: 1 };
+}
+
 // Draws colorscale()'s own red/white/blue diverging scale as a
 // horizontal gradient, low end (rangeMin, default 0) at the left through
 // to high end (rangeMax, default 1) at the right - straight from that
@@ -536,6 +628,87 @@ function unprojectFromScreen (screenX, screenY, lon0, sinLat0, cosLat0, cosRoll,
     var lon = lon0 + dLon;
 
     return [lon * 180 / Math.PI, lat * 180 / Math.PI];
+}
+
+// Angle (degrees) of screen vector (dx, dy) - pixels, Y growing
+// downward, the same convention clientX/clientY use - as "0 = up (-Y),
+// clockwise positive". A caller drawing a rotated glyph that points up
+// at rotate(0deg) can feed this straight into that rotation.
+function screenAngleDeg (dx, dy) {
+    return (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360;
+}
+
+// What true compass bearing "screen up" actually represents at this
+// exact flat-view pixel (col, row) - needed because a projected grid's
+// own row axis (the direction renderGridToCanvas/flatRowIsFlipped draws
+// "up" in) isn't aligned with true north except by coincidence: a
+// Rotated Lat/Lon grid (TypeOfProjection 1) can be tens of degrees off
+// from true north away from its rotated "equator", and Polar
+// Stereographic/Lambert Conformal/Mercator all have their own,
+// differently-shaped distortion. Approximated as the real-world bearing
+// of one native grid row step in the "up" direction (flatRowIsFlipped's
+// own step), which is an excellent local tangent approximation given
+// how fine actual grid spacing is - falls back to the backward
+// difference at the one row where the forward step would run off the
+// grid's own edge (still the same local "up" direction, just read from
+// the other side of this same point).
+function flatScreenUpBearingDeg (grid, col, row) {
+    var step = flatRowIsFlipped(grid) ? 1 : -1;
+    var row2 = row + step;
+    if (row2 < 0 || row2 >= grid.Ny) {
+        var rowPrev = row - step;
+        var pPrev = grid.getLonLat(col, rowPrev);
+        var pHere = grid.getLonLat(col, row);
+        return ringSamples.bearingBetween(pPrev[0], pPrev[1], pHere[0], pHere[1]);
+    }
+    var p0 = grid.getLonLat(col, row);
+    var p1 = grid.getLonLat(col, row2);
+    return ringSamples.bearingBetween(p0[0], p0[1], p1[0], p1[1]);
+}
+
+// What screen-space angle represents "pointing toward true north" at
+// this exact hovered point on the globe, under whatever pitch/roll/yaw
+// the view is currently at - projectToScreen already carries the full
+// camera transform, so this just projects the hovered point and a point
+// a hair further north, and reads the on-screen angle between them
+// (same screenAngleDeg convention as the flat view's declination
+// above). EPS_LAT is small enough to be a good local tangent
+// approximation (only the local direction matters, not an exact great
+// circle) yet far enough from latDeg to avoid float noise. Falls back
+// to stepping south (and flipping 180 degrees) if the northward step
+// lands just past the visible limb - the hovered point itself is
+// always visible here (the caller only reaches this after
+// unprojectFromScreen already found it), so at least one of the two
+// directions is too, except exactly at a pole.
+function globeTrueNorthScreenAngleDeg (lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy) {
+    var EPS_LAT = 0.05;
+    var p0 = projectToScreen(lonDeg, latDeg, lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+    if (!p0) return null;
+
+    var north = projectToScreen(lonDeg, Math.min(89.9, latDeg + EPS_LAT), lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+    if (north) return screenAngleDeg(north[0] - p0[0], north[1] - p0[1]);
+
+    var south = projectToScreen(lonDeg, Math.max(-89.9, latDeg - EPS_LAT), lon0, sinLat0, cosLat0, cosRoll, sinRoll, cosPitch, sinPitch, radius, cx, cy);
+    if (south) return (screenAngleDeg(south[0] - p0[0], south[1] - p0[1]) + 180) % 360;
+
+    return null; // shouldn't happen in practice - both neighbors hidden
+}
+
+// A direction value is "the direction FROM which it's blowing/flowing"
+// (GRIB2 convention) - a caller drawing an arrow should point it where
+// the flow is headed, i.e. the opposite way, so +180. declinationDeg
+// (from flatScreenUpBearingDeg/globeTrueNorthScreenAngleDeg above) is
+// the true bearing "screen up" actually represents at this point -
+// without it (0 for a plain unrotated Lat/Lon grid dead center) the
+// rotation below would silently assume screen-up is always true north,
+// which isn't so for a Rotated Lat/Lon, Polar Stereographic or Lambert
+// Conformal grid, or for a tilted/panned globe - see those two
+// functions' own comments. Subtracting it re-expresses the true compass
+// bearing as a rotation relative to whatever "up" actually is on screen
+// here. The extra +360 before the final %360 keeps the result positive
+// regardless of how negative value+180-declinationDeg gets.
+function directionArrowRotationDeg (value, declinationDeg) {
+    return ((value + 180 - (declinationDeg || 0)) % 360 + 360) % 360;
 }
 
 // Anti-aliasing factor for renderGridToGlobeCanvas's own internal
@@ -1652,6 +1825,61 @@ function drawFlatContour (contourCanvasEl, grid, valueThreshold, size) {
     }
 }
 
+// The inverse of drawFlatContour's own screenPos(): given a screen
+// position (clientX/clientY - the same coordinates a pointer event
+// reports), recovers which native grid column/row it falls on, or null
+// if it falls in the letterboxed margin rather than on the drawn
+// content. #plot (the demo's own flat view) is drawn one canvas pixel
+// per native grid point, but DISPLAYED via object-fit: contain inside a
+// square frame - for any domain whose Nx:Ny aspect ratio isn't square
+// (virtually all of them), contain letterboxes/pillarboxes the actual
+// drawn content within that square, centered, rather than stretching it
+// to fill the square on both axes independently. A canvas element's own
+// bounding rect still reports the full square box regardless (object-
+// fit changes how the content is painted inside the box, never the box
+// itself), so naively scaling by canvas.width/rect.width and
+// canvas.height/rect.height separately - as if the content filled the
+// box on both axes - is only correct for a perfectly square grid; for
+// every other grid it silently maps clicks in the letterboxed margin to
+// some wrong-but-still-in-range grid cell instead of recognizing them
+// as off the drawn content, and distorts the mapping everywhere else by
+// however much the two axes' assumed scale factors disagree with the
+// single uniform one object-fit: contain actually used. This mirrors
+// object-fit: contain's own placement algorithm (uniform scale = the
+// smaller of the two axis ratios, content centered in the larger axis)
+// to recover the correct grid index.
+//
+// destRow is the row as actually drawn on screen (top = 0), not
+// necessarily the grid's own native row order - see drawFlatContour's
+// own screenPos() for why (flatRowIsFlipped); the caller re-derives the
+// native row the same way that function's own callers already do
+// (demo/render.js's own pointermove/contextmenu handlers) if it needs
+// to look values up in grid.DataValues itself.
+//
+// size is the same optional override every other headlessly-callable
+// function in this file accepts (see this file's own header comment) -
+// canvasEl.getBoundingClientRect() in a real browser (left/top are the
+// canvas's own page position, since clientX/clientY are page-relative
+// pointer coordinates there too), an explicit {width, height} object
+// anywhere else (a node-canvas Canvas isn't a laid-out DOM element) -
+// left/top default to 0 there, so a headless caller's own clientX/
+// clientY are simply canvas-relative pixel coordinates instead of
+// page-relative ones, with nothing resembling a laid-out page for them
+// to be relative to in the first place.
+function flatCanvasColRow (canvasEl, grid, clientX, clientY, size) {
+    var rect = size || canvasEl.getBoundingClientRect();
+    var left = rect.left || 0;
+    var top = rect.top || 0;
+    var scale = Math.min(rect.width / grid.Nx, rect.height / grid.Ny);
+    var contentLeft = left + (rect.width - grid.Nx * scale) / 2;
+    var contentTop = top + (rect.height - grid.Ny * scale) / 2;
+
+    var col = Math.floor((clientX - contentLeft) / scale);
+    var destRow = Math.floor((clientY - contentTop) / scale);
+    if (col < 0 || col >= grid.Nx || destRow < 0 || destRow >= grid.Ny) return null;
+    return { col: col, destRow: destRow };
+}
+
 // Same marching-squares idea as drawFlatContour (traces every point
 // where a field crosses valueThreshold as a black line), but for a
 // local panel's own tangent-plane projection instead of #plot's row/
@@ -1897,12 +2125,19 @@ module.exports = {
     colorscale: colorscale,
     blendOverColor: blendOverColor,
     DEFAULT_NO_DATA_COLOR: DEFAULT_NO_DATA_COLOR,
+    sampleFlatValues: sampleFlatValues,
+    sampleGlobeValues: sampleGlobeValues,
+    pickWindowRatioRange: pickWindowRatioRange,
 
     // Projection math - pure trig, no canvas/DOM reference.
     projectToScreen: projectToScreen,
     unprojectFromScreen: unprojectFromScreen,
     makeGlobeProjector: makeGlobeProjector,
     makeLocalProjector: makeLocalProjector,
+    screenAngleDeg: screenAngleDeg,
+    flatScreenUpBearingDeg: flatScreenUpBearingDeg,
+    globeTrueNorthScreenAngleDeg: globeTrueNorthScreenAngleDeg,
+    directionArrowRotationDeg: directionArrowRotationDeg,
 
     // Canvas-2D renderers - paint onto the `canvas`/`ctx` object passed
     // in, equally usable with a real browser <canvas> or a headless one
@@ -1915,6 +2150,7 @@ module.exports = {
     drawLocalCrosshair: drawLocalCrosshair,
     traceContourCell: traceContourCell,
     drawFlatContour: drawFlatContour,
+    flatCanvasColRow: flatCanvasColRow,
     drawLocalContour: drawLocalContour,
     drawGlobeContour: drawGlobeContour
 };
