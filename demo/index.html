@@ -201,12 +201,16 @@
        #plot's own square, see that rule's comment for why), this sits in
        normal flow right under .local-frame, since there's no risk of
        covering up map content down here and no need to claim space
-       inside the square itself. Scaled-down versions of #colorbar/
-       .colorbar-labels in both markup and styling - renderColorbarSlice
-       (render.js) draws into the canvas here exactly like renderColorbar
-       draws into the page's main one, just over a (possibly narrower)
-       slice of the gradient instead of always the full 0..1 range. */
+       inside the square itself. A scaled-down version of #colorbar in
+       styling (renderColorbarSlice (render.js) draws into the canvas
+       here exactly like renderColorbar draws into the page's main one,
+       just over a (possibly narrower) slice of the gradient instead of
+       always the full 0..1 range) - but not quite in markup any more:
+       the mid label moved on top of the bar itself (see
+       .local-colorbar-mid-label's own comment on why), where .colorbar
+       still keeps all three of its own labels in the row below. */
     .local-colorbar-wrap {
+        position: relative;
         margin-top: 0.3rem;
     }
     .local-colorbar {
@@ -216,6 +220,41 @@
         border: 1px solid #ccc;
         border-radius: 0.2rem;
         cursor: crosshair;
+    }
+    /* Sits on top of .local-colorbar itself (not in the row below, with
+       min/max - see .local-colorbar-labels) rather than taking a third
+       slot that row no longer has room for on a narrow screen (see
+       .local-pair's own comment on why this row can shrink below its
+       labels' natural width in the first place). Centered on the bar's
+       own middle column, which is exactly where this value's own ratio
+       always falls (renderColorbar draws rangeMin..rangeMax linearly
+       end to end, and this is always (rangeMin+rangeMax)/2 - see
+       updateLocalColorbar's own call). That's pure white only when the
+       bar spans the full 0..1 range (colorScale(0.5) is fully
+       transparent - see colorScale's own comment - so #localFitColorbar
+       always lands exactly there); #localWindowColorbar only ever draws
+       one HALF of that range (pickWindowRatioRange's own {0,0.5}/
+       {0.5,1}, never anything in between), so its own middle column
+       sits at ratio 0.25/0.75 instead - a solid, moderately saturated
+       red or blue tint, not white. The text-shadow halo below keeps
+       this readable either way without needing to tell the two apart.
+       pointer-events: none so this never steals a pointermove the
+       canvas underneath would otherwise get (see
+       wireLocalColorbarHover's own listener, attached to the canvas
+       itself) - the hover crosshair must keep working right under this
+       label's own text, not just beside it. */
+    .local-colorbar-mid-label {
+        position: absolute;
+        top: 0;
+        left: 50%;
+        transform: translateX(-50%);
+        height: 20px;
+        display: flex;
+        align-items: center;
+        font-size: var(--font-size-meta);
+        color: #222;
+        text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 2px #fff;
+        pointer-events: none;
     }
     .local-colorbar-labels {
         display: flex;
@@ -755,9 +794,9 @@
                     </div>
                     <div class="local-colorbar-wrap">
                         <canvas id="localWindowColorbar" class="local-colorbar"></canvas>
+                        <span id="localWindowColorbarMid" class="local-colorbar-mid-label"></span>
                         <div class="local-colorbar-labels">
                             <span id="localWindowColorbarMin"></span>
-                            <span id="localWindowColorbarMid"></span>
                             <span id="localWindowColorbarMax"></span>
                         </div>
                     </div>
@@ -770,9 +809,9 @@
                     </div>
                     <div class="local-colorbar-wrap">
                         <canvas id="localFitColorbar" class="local-colorbar"></canvas>
+                        <span id="localFitColorbarMid" class="local-colorbar-mid-label"></span>
                         <div class="local-colorbar-labels">
                             <span id="localFitColorbarMin"></span>
-                            <span id="localFitColorbarMid"></span>
                             <span id="localFitColorbarMax"></span>
                         </div>
                     </div>
