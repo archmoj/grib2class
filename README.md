@@ -45,6 +45,7 @@ thanks.
     -   [CMC regional models](#cmc-regional-models)
     -   [NOAA/NCEP regional models](#noaancep-regional-models)
     -   [Great Lakes wave models](#great-lakes-wave-models)
+    -   [Ensemble, global, regional and high-resolution forecasts](#ensemble-global-regional-and-high-resolution-forecasts)
 -   [Station sampling (`ringSamples`)](#station-sampling-ringsamples)
     -   [Why `distRing=0`/`1`/`2` instead of a plain nearest point](#why-distring012-instead-of-a-plain-nearest-point)
 -   [Bundled third-party code](#bundled-third-party-code)
@@ -337,6 +338,65 @@ one also doubles as a pixel-perfect regression baseline - see
 <tr>
 <td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Ontario.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Ontario.render.png" width="390"></a><br><sub>Lake Ontario</sub></td>
 <td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Superior.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/Lake-Superior.render.png" width="390"></a><br><sub>Lake Superior</sub></td>
+</tr>
+</table>
+
+### Ensemble, global, regional and high-resolution forecasts
+
+Real output from `test/postprocessImage.test.js` (see
+[`test/image/README.md`](test/image/README.md)) - `postprocess`'s own
+globe and local-view renderers (see
+["Post-processing and visualization"](#post-processing-and-visualization)
+below), run on five of the real sample domains above, side by side to
+show what actually differs between an ensemble forecast and a
+deterministic one, and between a global, a regional and a
+high-resolution model.
+
+**Global vs. regional coverage.** GDPS and GEPS cover the whole globe;
+RDPS and HRDPS are both limited-area ("LAM" - Limited Area Model)
+forecasts covering only a pan-Canadian region, which is why only a
+patch of the globe below is colored rather than the whole disc.
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-globe-GDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-globe-GDPS.render.png" width="390"></a><br><sub>GDPS - global, ~15km</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-globe-RDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-globe-RDPS.render.png" width="390"></a><br><sub>RDPS - regional (pan-Canadian), ~10km</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-globe-GEPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-globe-GEPS.render.png" width="390"></a><br><sub>GEPS - global ensemble, ~25km</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-globe-HRDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-globe-HRDPS.render.png" width="390"></a><br><sub>HRDPS - regional (pan-Canadian), ~2.5km</sub></td>
+</tr>
+</table>
+
+**Ensemble vs. deterministic.** GEPS runs the same forecast 21 times
+from slightly different starting conditions instead of once; GDPS runs
+it once. The difference shows up directly in a contour line: GDPS's
+threshold crossing is a single clean line, GEPS's is a tangle of 21
+individually-traced, nearby-but-different lines - the ensemble's own
+spread, drawn exactly as `drawLocalContour` sees it (one trace per
+member - see that function's own code).
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-base-range-GEPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-base-range-GEPS.render.png" width="390"></a><br><sub>GEPS - 21-member ensemble spread</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-base-range-GDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-base-range-GDPS.render.png" width="390"></a><br><sub>GDPS - single deterministic member</sub></td>
+</tr>
+</table>
+
+**Resolution.** All four zoomed to the exact same 200km window - the
+same real patch of sky over Toronto - at each model's own native
+resolution. The same real weather looks progressively sharper-grained
+as resolution increases, from GEPS's coarse ~25km ensemble mean down to
+HRDPS's ~2.5km detail.
+
+<table>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-GEPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-GEPS.render.png" width="390"></a><br><sub>GEPS - global ensemble, ~25km</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-GDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-GDPS.render.png" width="390"></a><br><sub>GDPS - global deterministic, ~15km</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-RDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-RDPS.render.png" width="390"></a><br><sub>RDPS - regional, ~10km</sub></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-HRDPS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/postprocess-local-range-HRDPS.render.png" width="390"></a><br><sub>HRDPS - high-resolution regional, ~2.5km</sub></td>
 </tr>
 </table>
 
