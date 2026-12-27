@@ -57,8 +57,8 @@ function countGribMessages(bytes) {
   var firstParameter = null;
 
   while (offset + 16 <= bytes.length &&
-         bytes[offset] === 0x47 && bytes[offset + 1] === 0x52 &&
-         bytes[offset + 2] === 0x49 && bytes[offset + 3] === 0x42) {
+       bytes[offset] === 0x47 && bytes[offset + 1] === 0x52 &&
+       bytes[offset + 2] === 0x49 && bytes[offset + 3] === 0x42) {
     var parameter = readParameter(offset);
     if (parameter === null) break;
 
