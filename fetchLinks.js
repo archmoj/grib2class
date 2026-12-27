@@ -265,9 +265,46 @@ function buildGrib2Request (domainName, field, when) {
 var SUPPORTED_DOMAINS = ["GEPS", "REPS", "GDPS", "RDPS", "HRDPS", "GFS", "HRRR", "RRFS"];
 var SUPPORTED_FIELDS = ["drybulb", "windU", "windV"];
 
+// Some domains simply don't publish this far out, regardless of which
+// decoder/hostname is asked - a request past the domain's own native
+// forecast range is not a transient failure the way a timeout or a
+// changed naming convention is. Lives here, not in buildDomainLayers.js
+// (the only caller today), so a second caller - e.g.
+// reconcile_domain_layers.js's own "is this forecast hour's output
+// actually expected to be complete" check - reads the exact same
+// ceilings rather than a second, hand-copied table that could silently
+// drift out of sync with this one (the same one-authoritative-source
+// reasoning solarchvision_bim's own xml_export_matrix.json comment
+// gives for not inlining its matrix in more than one place).
+//
+// Ceilings (ECCC's own HRDPS readme at
+// https://eccc-msc.github.io/open-data/msc-data/nwp_hrdps/readme_hrdps-datamart_en,
+// NOAA/NCEP's HRRR page at
+// https://emc.ncep.noaa.gov/emc/pages/numerical_forecast_systems/hrrr.php,
+// and NOAA's RRFS implementation notice at
+// https://www.weather.gov/media/notification/pdf_2026/scn26-048_Updated_RRFS_and_REFS_Implementation_aad.pdf):
+//   - HRDPS: 48h at every run hour (00/06/12/18Z all cap at 48h).
+//   - HRRR: 48h at the 4 "extended" cycles (00/06/12/18Z), 18h at every
+//     other hourly cycle.
+//   - RRFS (the deterministic 2dfld product buildRrfsRequest() above
+//     reads): 84h at the same 4 extended cycles, 18h otherwise - in
+//     practice this never binds within build-domain-layers.yml's own
+//     3-72h range at runHour 0, but is included for correctness if
+//     GRIB2_RUN_HOUR is ever overridden for a manual/debug run.
+// Every other domain here (GEPS, REPS, GDPS, RDPS, GFS) natively
+// publishes well past 72h at every run hour, so none needs an entry.
+function maxForecastHourFor (domain, runHour) {
+    var isExtendedCycle = runHour % 6 === 0;
+    if (domain === "HRDPS") return 48;
+    if (domain === "HRRR") return isExtendedCycle ? 48 : 18;
+    if (domain === "RRFS") return isExtendedCycle ? 84 : 18;
+    return Infinity;
+}
+
 module.exports = {
     buildGrib2Request: buildGrib2Request,
     parseRrfsIndexRange: parseRrfsIndexRange,
+    maxForecastHourFor: maxForecastHourFor,
     SUPPORTED_DOMAINS: SUPPORTED_DOMAINS,
     SUPPORTED_FIELDS: SUPPORTED_FIELDS
 };

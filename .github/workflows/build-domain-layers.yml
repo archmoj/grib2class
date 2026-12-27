@@ -5,11 +5,27 @@ name: Build Domain Layers
 # for its own 00Z-run export, for the same reason (giving every one of
 # the 8 domains below time to actually publish their 00Z run before this
 # workflow goes looking for it). One run now builds every 3-hourly
-# forecast hour from 3 to 72 (see the build job's own matrix below), not
-# just forecast hour 24, so this delay is sized for the earliest
+# forecast hour from 3 to 72 (see generate-matrix below), not just
+# forecast hour 24, so this delay is sized for the earliest
 # (forecast-hour-3) files each domain publishes, not the last - later
 # forecast hours simply tend to land well before their own matrix job
 # gets scheduled a few minutes into the run.
+#
+# Adopts solarchvision_bim's own xml-export.yml detect-then-repair shape
+# (see that workflow's own header comment and reconcile_domain_layers.js's
+# own module comment here): a single flaky fetch taking down one matrix
+# instance out of 24 is the common case here, not a rare one
+# (buildDomainLayers.js's own comment on FETCH_RETRY_DELAYS_MS), so
+# losing that whole forecast hour's output for the day over one bad
+# connection attempt is worth automatically detecting and retrying
+# rather than just accepting. Three layers, cheapest first: (1) each
+# individual HTTP fetch already retries in-process
+# (buildDomainLayers.js's own withRetries()); (2) the whole "build" step
+# retries via nick-fields/retry if a hour's run still fails outright;
+# (3) reconcile/repair below catch what both of those missed - a hole in
+# one domain's output within an otherwise-"successful" job, or a job
+# that failed even its own step-level retry - and re-run exactly those
+# forecast hours, nothing more, on fresh runners.
 on:
   schedule:
     - cron: '0 9 * * *'
@@ -19,8 +35,30 @@ permissions:
   contents: read
 
 jobs:
+  # Turns .github/scripts/forecast_hours.json (the one authoritative
+  # list of every forecast hour this workflow covers - see that file's
+  # own role in reconcile_domain_layers.js's module comment) into
+  # build's own dynamic strategy.matrix, the same way solarchvision_bim's
+  # own generate-matrix job reads its sibling xml_export_matrix.json.
+  # reconcile (below) doesn't need this job at all - it already checks
+  # out the repo for its own node invocation and reads the exact same
+  # file straight off disk.
+  generate-matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.load.outputs.matrix }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Load The Forecast-Hour Matrix
+        id: load
+        run: echo "matrix=$(jq -c . .github/scripts/forecast_hours.json)" >> "$GITHUB_OUTPUT"
+
   build:
     runs-on: ubuntu-latest
+    needs:
+      - generate-matrix
     strategy:
       # One job per forecast hour, run in parallel rather than one job
       # looping over 24 hours sequentially - each hour is independent
@@ -32,8 +70,7 @@ jobs:
       # other hour - buildDomainLayers.js's own per-domain
       # keep-going-on-failure is this same reasoning one level down.
       fail-fast: false
-      matrix:
-        forecast_hour: [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60, 63, 66, 69, 72]
+      matrix: ${{ fromJson(needs.generate-matrix.outputs.matrix) }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v6
@@ -61,22 +98,39 @@ jobs:
       # buildDomainLayers.js's own header comment), but the step - and
       # so this job - still fails if any domain did, so a silently
       # broken domain doesn't go unnoticed. HRDPS and HRRR's own native
-      # forecast ranges end at 48h (00Z) - buildDomainLayers.js's own
+      # forecast ranges end at 48h (00Z) - fetchLinks.js's own
       # maxForecastHourFor() skips those two domains outright once this
       # job's forecast hour passes 48, cleanly and without counting as a
       # failure, rather than requesting a file neither host will ever
       # publish.
+      #
+      # Wrapped in nick-fields/retry (same action solarchvision_bim's own
+      # xml-export.yml uses for its own per-leg export/repair steps): a
+      # whole-job connectivity blip (not just a single fetch - see this
+      # workflow's own header comment on the three retry layers) gets one
+      # extra full attempt here, re-running every domain for this hour
+      # from scratch. That's safe to repeat - buildDomainLayers.js's own
+      # output filenames are deterministic per (day, forecast hour,
+      # domain, field, view), so a retry just overwrites the same files
+      # rather than accumulating stale ones.
       - name: Fetch, decode, post-process and render domain layers
+        uses: nick-fields/retry@v4
         env:
           GRIB2_FORECAST_HOUR: ${{ matrix.forecast_hour }}
-        run: node scripts/buildDomainLayers.js build-output
+        with:
+          max_attempts: 2
+          timeout_minutes: 10
+          command: node scripts/buildDomainLayers.js build-output
 
       # One artifact per forecast hour (upload-artifact@v4 doesn't allow
       # multiple concurrent jobs to share one artifact name), uploaded
       # even if the step above failed, so a run where only some domains
       # succeeded at this hour still leaves whatever did succeed
       # inspectable, same "partial results over no results" choice
-      # grib2_solarchvision's own collect-all-models job makes.
+      # grib2_solarchvision's own collect-all-models job makes. reconcile
+      # below is what actually decides whether this hour's own artifact
+      # is complete enough, so a partial one still being uploaded here
+      # is deliberate, not a gap in this step.
       - name: Upload domain layer images
         if: always()
         uses: actions/upload-artifact@v4
@@ -85,3 +139,129 @@ jobs:
           path: build-output
           if-no-files-found: warn
           retention-days: 2
+
+  # build is a single matrix job covering all 24 forecast hours, with
+  # fail-fast: false - so one bad hour (say a connection that fails both
+  # of its nick-fields/retry attempts) doesn't just cost that one hour
+  # the way it would with 24 separate jobs: it fails the *entire* build
+  # job, because GitHub marks a matrix job failed if any of its instances
+  # fail, even when 23/24 succeeded. Left alone, needs: build would then
+  # skip reconcile entirely and no repair would ever run. reconcile sets
+  # if: ${{ !cancelled() }} below to restore the intended behavior: it
+  # still runs after build fails (partially or completely), and only an
+  # actual cancellation skips it.
+  #
+  # reconcile downloads every forecast hour's own artifact, checks each
+  # one against forecast_hours.json + fetchLinks.js's own
+  # maxForecastHourFor() (reconcile_domain_layers.js's own module comment
+  # has the exact completeness definition), and hands repair (below) a
+  # dynamic matrix of exactly the hours worth retrying - its own parallel
+  # runners, not a sequential loop.
+  reconcile:
+    runs-on: ubuntu-latest
+    needs:
+      - build
+    if: ${{ !cancelled() }}
+    outputs:
+      needs_repair: ${{ steps.reconcile.outputs.needs_repair }}
+      repair_candidates: ${{ steps.reconcile.outputs.repair_candidates }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+
+      - name: Download All Forecast-Hour Artifacts
+        uses: actions/download-artifact@v7
+        with:
+          # Every build matrix instance uploads its own
+          # "domain-layers-fh<N>" artifact, so this glob catches all 24
+          # of them regardless of which hour. A total build failure
+          # (zero artifacts uploaded at all) still doesn't fail this
+          # step under v7's own default handling of a pattern match with
+          # nothing found - reconcile_domain_layers.js itself is what
+          # turns "nothing downloaded" into real repair candidates
+          # (every configured hour, since none of their folders exist).
+          pattern: 'domain-layers-fh*'
+          path: all-domain-layers
+
+      # Always runs, whether or not anything is missing - this is this
+      # pipeline's own standing QA report (see
+      # reconcile_domain_layers.js's own module comment), not just a
+      # repair trigger, so a clean day still gets a "24/24 complete"
+      # line in that day's job log.
+      - name: Reconcile Against The Matrix (QA)
+        id: reconcile
+        run: node .github/scripts/reconcile_domain_layers.js all-domain-layers
+
+  # A genuine parallel matrix job, not a sequential loop inside one box -
+  # same reasoning solarchvision_bim's own repair-domains job gives for
+  # why (fresh runner per instance avoids several Node processes
+  # fighting over the same build-output/ directory the way a same-box
+  # loop would).
+  #
+  # Uploads under the exact same "domain-layers-fh<N>" naming convention
+  # build itself uses, with overwrite: true: unlike
+  # solarchvision_bim's own repair-domains (which only ever targets
+  # entries that were never uploaded at all, so there's no collision to
+  # begin with), build's own "Upload domain layer images" step runs with
+  # if: always(), so a partial artifact already exists under this exact
+  # name for every hour reconcile flagged. overwrite: true replaces that
+  # partial artifact outright with whatever this repair attempt produces,
+  # rather than failing on the name collision or leaving two artifacts
+  # (one partial, one repaired) for a consumer to have to choose between.
+  repair:
+    runs-on: ubuntu-latest
+    needs:
+      - reconcile
+    # !cancelled() here for the same reason reconcile sets it above: a
+    # plain `needs: reconcile` would implicitly AND in success() across
+    # this job's *full* ancestry (including build), which is false on
+    # almost every run that actually needed a repair - the exact
+    # "!cancelled() gotcha" solarchvision_bim's own xml-export.yml ran
+    # into for real (see that workflow's own CORRECTION comment on
+    # render-sample-building) and fixed the same way.
+    if: ${{ !cancelled() && needs.reconcile.outputs.needs_repair == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.reconcile.outputs.repair_candidates) }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Repair domain layers (forecast hour ${{ matrix.forecast_hour }})
+        uses: nick-fields/retry@v4
+        env:
+          GRIB2_FORECAST_HOUR: ${{ matrix.forecast_hour }}
+        with:
+          max_attempts: 2
+          # 15 minutes, more forgiving than build's own 10 - a chunk
+          # that reaches this point already failed build's cheaper
+          # attempt once, so its one dedicated repair gets a fuller
+          # budget rather than the same tighter one that may have been
+          # part of why it failed (same reasoning solarchvision_bim's
+          # own repair-domains gives for its own, more generous
+          # timeout_minutes).
+          timeout_minutes: 15
+          command: node scripts/buildDomainLayers.js build-output
+
+      - name: Upload repaired domain layer images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: domain-layers-fh${{ matrix.forecast_hour }}
+          path: build-output
+          if-no-files-found: warn
+          retention-days: 2
+          overwrite: true
