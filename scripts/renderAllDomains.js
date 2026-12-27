@@ -192,6 +192,39 @@ function decodeGrib2 (buffer) {
     return grid;
 }
 
+// Some domains simply don't publish this far out, regardless of which
+// decoder/hostname is asked - a request past the domain's own native
+// forecast range is not a transient failure the way a timeout or a
+// changed naming convention is, so it shouldn't be retried, logged as a
+// FAILED domain, or counted toward the job's exit code the way those
+// are (render-domain-layers.yml's own matrix runs every 3-hourly hour
+// from 3 to 72, so this is reached routinely once an hour passes a
+// domain's own ceiling, not just in a manual edge-case run).
+//
+// Ceilings (ECCC's own HRDPS readme at
+// https://eccc-msc.github.io/open-data/msc-data/nwp_hrdps/readme_hrdps-datamart_en,
+// NOAA/NCEP's HRRR page at
+// https://emc.ncep.noaa.gov/emc/pages/numerical_forecast_systems/hrrr.php,
+// and NOAA's RRFS implementation notice at
+// https://www.weather.gov/media/notification/pdf_2026/scn26-048_Updated_RRFS_and_REFS_Implementation_aad.pdf):
+//   - HRDPS: 48h at every run hour (00/06/12/18Z all cap at 48h).
+//   - HRRR: 48h at the 4 "extended" cycles (00/06/12/18Z), 18h at every
+//     other hourly cycle.
+//   - RRFS (the deterministic 2dfld product fetchLinks.js's own
+//     buildRrfsRequest() reads): 84h at the same 4 extended cycles, 18h
+//     otherwise - in practice this never binds within this workflow's
+//     own 3-72h range at runHour 0, but is included for correctness if
+//     GRIB2_RUN_HOUR is ever overridden for a manual/debug run.
+// Every other domain here (GEPS, REPS, GDPS, RDPS, GFS) natively
+// publishes well past 72h at every run hour, so none needs an entry.
+function maxForecastHourFor (domain, runHour) {
+    var isExtendedCycle = runHour % 6 === 0;
+    if (domain === "HRDPS") return 48;
+    if (domain === "HRRR") return isExtendedCycle ? 48 : 18;
+    if (domain === "RRFS") return isExtendedCycle ? 84 : 18;
+    return Infinity;
+}
+
 // filename: <validTime>_<fieldLabel>-<viewLabel>_<DOMAIN>_<runHour>Z.png
 function outputFilename (validTime, fieldLabel, viewLabel, domain, runHourStr) {
     return validTime + "_" + fieldLabel + "-" + viewLabel + "_" + domain + "_" + runHourStr + "Z.png";
@@ -234,6 +267,12 @@ async function main () {
     var failedDomains = [];
     for (var i = 0; i < fetchLinks.SUPPORTED_DOMAINS.length; i++) {
         var domain = fetchLinks.SUPPORTED_DOMAINS[i];
+        var maxHour = maxForecastHourFor(domain, RUN_HOUR);
+        if (when.forecastHour > maxHour) {
+            console.log("[" + domain + "] skipped: forecast hour " + when.forecastHour +
+            " is past this domain's own " + maxHour + "h native range at " + runHourStr + "Z.");
+            continue;
+        }
         try {
             console.log("[" + domain + "] rendering...");
             await renderDomain(domain, when, validTime, runHourStr);

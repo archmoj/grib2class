@@ -59,11 +59,11 @@ jobs:
       # domain failing doesn't stop the others (see renderAllDomains.js's
       # own header comment), but the step - and so this job - still
       # fails if any domain did, so a silently broken domain doesn't go
-      # unnoticed. Note some domains don't publish this far out (e.g.
-      # HRDPS/HRRR/RRFS's own native forecast range ends well before
-      # 72h), so later-hour jobs are expected to report some domains as
-      # failed (a 404, not a bug) while still rendering every domain that
-      # does publish that far.
+      # unnoticed. HRDPS and HRRR's own native forecast ranges end at 48h
+      # (00Z) - renderAllDomains.js's own maxForecastHourFor() skips
+      # those two domains outright once this job's forecast hour passes
+      # 48, cleanly and without counting as a failure, rather than
+      # requesting a file neither host will ever publish.
       - name: Download and render domain layers
         env:
           GRIB2_FORECAST_HOUR: ${{ matrix.forecast_hour }}
