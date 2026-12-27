@@ -217,3 +217,58 @@ test(".parse(): PNG packing (Template 5.41) - real round trip through an actual 
         assert.equal(decoded[i], expected, "mismatch at grid point " + i);
     }
 });
+
+test(".parse(): CCSDS recommended lossless compression (Template 5.42) decodes a real ECMWF IFS GRIB2 message correctly", function () {
+    // test/grib2_samples/IFS.grib2 is a real, single-message ECMWF IFS
+    // GRIB2 file (copied unchanged from grib2_solarchvision's own
+    // test/grib2_samples/IFS.grib2 fixture) - 1440x721 points on ECMWF's
+    // standard 0.25-degree global regular lat-lon grid, packed with Data
+    // Representation Template 5.42 (CCSDS recommended lossless
+    // compression), bitsPerValue=9, binaryScaleFactor=-2,
+    // decimalScaleFactor=0. Unlike the synthetic PNG fixtures above, this
+    // is not derived/hand-edited from another fixture - it's a genuine
+    // IFS message, so this is a real round trip through
+    // ccsdsDecoder.js's bit-level CCSDS/AEC decode, not just the Section
+    // 5/7 wiring in isolation (see ccsdsDecoder.test.js for that, against
+    // the official CCSDS 121B2 reference vectors).
+    var g = new grib2class({ numMembers: 1, log: false, ccsdsDecoder: grib2class.ccsdsDecoder });
+    g.parse(loadFixture(path.join("..", "grib2_samples", "IFS.grib2")));
+
+    assert.equal(g.DataRepresentationTemplateNumber, 42);
+    assert.equal(g.Nx, 1440);
+    assert.equal(g.Ny, 721);
+    assert.equal(g.NumberOfDataPoints, 1038240);
+    assert.equal(g.DataValues[0].length, 1038240);
+
+    // A single mis-decoded bit near the start of the bitstream desyncs
+    // everything after it (see ccsdsDecoder.js's own development history -
+    // the reference-sample/sub-id ordering bug this exact fixture caught
+    // produced wild out-of-range raw samples, e.g. -45056/80959, instead
+    // of this), so a full-grid bounds + sanity check (not just a handful
+    // of points) is the meaningful assertion here.
+    var decoded = g.DataValues[0];
+    var min = Infinity;
+    var max = -Infinity;
+    var sum = 0;
+    for (var i = 0; i < decoded.length; i++) {
+        var v = decoded[i];
+        assert.ok(isFinite(v), "value at " + i + " must be finite");
+        if (v < min) {
+            min = v;
+        }
+        if (v > max) {
+            max = v;
+        }
+        sum += v;
+    }
+    // Raw 9-bit samples (0-511) mapped through
+    // (raw * 2^-2 + 218.46531677246094) / 10^0 - verified during
+    // development to land at exactly min=0/max=402 for this fixture's
+    // real payload; checked here with slack since the point is to catch
+    // gross bitstream desync (producing wildly wrong/negative/huge
+    // values), not to pin the exact reference decode to the last bit.
+    assert.ok(min >= 218 && min < 230, "min value " + min + " should be a plausible near-surface temperature in Kelvin, not a desync artifact");
+    assert.ok(max > 280 && max < 340, "max value " + max + " should be a plausible near-surface temperature in Kelvin, not a desync artifact");
+    var mean = sum / decoded.length;
+    assert.ok(mean > 250 && mean < 300, "mean value " + mean + " should be physically plausible");
+});

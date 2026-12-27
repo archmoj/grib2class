@@ -235,6 +235,7 @@ The object passed to `new grib2class(options)`:
 | `log` | `false` | When `true`, prints every decoded GRIB2 section and field to the console as it's parsed - useful for inspecting an unfamiliar file, noisy for production use. |
 | `jpeg2000decoder` | *(none)* | Needed whenever the GRIB2 file uses JPEG2000 compression (Data Representation Template 5.40) - which, in practice, is most of CMC/MSC's own published grids (confirmed directly: every sample file in `opengrib2`'s own `grib2/` folder needs it; `.parse()` throws without it on those). A function taking the raw JPEG2000 image bytes and returning decoded pixel data. This package bundles a ready-to-use one (see "Bundled third-party code" below) built on [OHIF's image-JPEG2000](https://github.com/OHIF/image-JPEG2000), because that decoder is not itself published to npm. |
 | `pngdecoder` | *(none)* | Needed whenever the GRIB2 file uses PNG packing (Data Representation Template 5.41) - e.g. CMC's HRDPA/RDPA precipitation-analysis products. A function taking the raw PNG image bytes (Section 7's payload) and returning the decoded pixel data as a flat byte array, 3 bytes (R, G, B) per grid point, same layout as a decoded `BufferedImage`'s raster in `grib2_solarchvision`'s own Java port this was ported from. Unlike `jpeg2000decoder` above, this is deliberately *not* bundled, including in [`dist/grib2class.browser.js`](#browser-usage) - `jpeg2000decoder` exists as a bundled convenience because no browser decodes JPEG2000 natively and [OHIF's image-JPEG2000](https://github.com/OHIF/image-JPEG2000) isn't on npm, so without vendoring it, JPEG2000-packed files would be hard to decode anywhere. PNG has neither problem: every browser already decodes PNG natively (`<canvas>`/`ImageData`), and in Node any PNG decoder that returns bytes in the layout above works, e.g. [`pngjs`](https://www.npmjs.com/package/pngjs) (a normal npm install, and what this project's own tests use). `pngjs` specifically wouldn't even bundle cleanly for a browser target - it requires Node's own `zlib`/`stream`/`util` directly, unlike `jpeg2000decoder`'s vendored decoder, which needs nothing Node-specific once bundled. |
+| `ccsdsDecoder` | *(none)* | Needed whenever the GRIB2 file uses CCSDS recommended lossless compression (Data Representation Template 5.42) - e.g. ECMWF's IFS open-data GRIB2 messages. A function taking the raw CCSDS/AEC payload bytes (Section 7's payload) *and* a second `params` object (`{numberOfDataPoints, bitsPerSample, blockSize, rsi, flags}`, all read by `grib2class.js` itself from Section 5) and returning a flat array of decoded raw integer samples, one per grid point - unlike `jpeg2000decoder`/`pngdecoder` above, a bare CCSDS/AEC bitstream doesn't self-describe its own sample count/bit depth/block size the way a JPEG2000 codestream or PNG `IHDR` chunk does, hence the extra argument. This package bundles a ready-to-use one (`ccsdsDecoder.js`, exported the same lazy-`require` way as `jpeg2000decoder`): a from-scratch pure-JS/ES5 port of the CCSDS 121.0-B-3 algorithm (no WebAssembly, no native binding) - see "Supported GRIB2 formats" below for how it's verified. |
 
 ### Coordinate lookups (`getLonLat`/`getIxIy`)
 
@@ -828,15 +829,21 @@ Verified directly against `grib2class.js`'s own section-decoding code
 | Supported | Not supported |
 | --- | --- |
 | Grid: Lat/Lon (Template 3.0), Rotated Lat/Lon (3.1), Mercator (3.10), Polar Stereographic (3.20), Lambert Conformal (3.30) | Grid: Gaussian / rotated / stretched Gaussian (3.40-3.42), and any other grid template |
-| Packing: Simple (5.0), Complex (5.2), Complex + spatial differencing (5.3), JPEG2000 (5.40, via `jpeg2000decoder`), PNG (5.41, via `pngdecoder`) | Packing: CCSDS recommended lossless compression (5.42), and any other packing template |
+| Packing: Simple (5.0), Complex (5.2), Complex + spatial differencing (5.3), JPEG2000 (5.40, via `jpeg2000decoder`), PNG (5.41, via `pngdecoder`), CCSDS recommended lossless compression (5.42, via `ccsdsDecoder`) | Packing: any other packing template |
 
-`grib2_solarchvision`'s own Java `GRIB2CLASS` additionally has a working
-CCSDS (5.42) decode path (via `LibAec`/`AecStream`, a native JNA binding);
-that one hasn't been ported here. Whether any specific real-world
-producer's files (e.g. ECMWF's IFS) actually need that path to decode is
-not confirmed in this repo - no IFS sample file or live-data fetch was
-available to check against when this table was written, only the source
-code's own supported/unsupported list above.
+`grib2_solarchvision`'s own Java `GRIB2CLASS` has a working CCSDS (5.42)
+decode path too (via `LibAec`/`AecStream`, a native JNA binding), but that
+one wraps the real C `libaec`; this package's own `ccsdsDecoder.js` is an
+independent, from-scratch, pure-JS/ES5 port of the CCSDS 121.0-B-3
+(adaptive entropy/Rice coding) algorithm `libaec` itself implements - no
+WebAssembly, no native binding, nothing to compile - consistent with this
+project having zero npm dependencies even for its other codecs (see
+`jpeg2000decoder`/`pngdecoder` above). Verified bit-exact against all 56
+official CCSDS 121B2 reference test vectors (a representative subset is
+bundled in `test/ccsds_vectors/` - see `test/ccsdsDecoder.test.js`) and
+end-to-end against a real ECMWF IFS GRIB2 message
+(`test/grib2_samples/IFS.grib2`, Template 5.42, 1,038,240 grid points) -
+see `test/parseIntegration.test.js`.
 
 Mercator (3.10) support is checked three ways. `test/grib2Projection.test.js`'s
 `REAL_CORNERS` table includes REFS-HI (321x225) and REFS-PR (544x310),

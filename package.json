@@ -13,6 +13,7 @@
     "ACKNOWLEDGEMENTS.md",
     "jpeg2000decoder.js",
     "vendor/jpeg2000/jpx.js",
+    "ccsdsDecoder.js",
     "ringSamples.js",
     "postprocess.js",
     "describe.js",

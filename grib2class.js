@@ -449,6 +449,10 @@ module.exports = function /* class */ GRIB2CLASS (options) {
         var /* int */ BitmapBeginPointer = 0;
         var /* int */ BitmapEndPointer = 0;
 
+        var /* int */ ccsdsCompressionOptionsMask = 0;
+        var /* int */ ccsdsBlockSize = 0;
+        var /* int */ ccsdsReferenceSampleInterval = 0;
+
         var /* int */ jpeg2000TypeOfOriginalFieldValues = 0;
         var /* int */ jpeg2000TypeOfCompression = 0;
         var /* int */ jpeg2000TargetCompressionRatio = 0;
@@ -1086,6 +1090,24 @@ module.exports = function /* class */ GRIB2CLASS (options) {
                     println(jpeg2000TargetCompressionRatio);
                     //The compression ratio M:1 (e.g. 20:1) specifies that the encoded stream should be less than ((1/M) x depth x number of data points) bits,
                     //where depth is specified in octet 20 and number of data points is specified in octets 6-9 of the Data Representation Section.
+                } else if (this.DataRepresentationTemplateNumber === 42) { // Grid point data - CCSDS recommended lossless compression
+                    // Same octet layout convention as JPEG-2000/complex
+                    // packing's own "parameters over 21" above - see
+                    // ccsdsDecoder.js's own header comment for what each
+                    // of these three fields means and where they come
+                    // from (GRIB2 Template 5.42, NCEP's own
+                    // grib2_temp5-42.shtml).
+                    printst("CCSDS/Compression options mask:\t");
+                    ccsdsCompressionOptionsMask = SectionNumbers[22];
+                    println(ccsdsCompressionOptionsMask);
+
+                    printst("CCSDS/Block size:\t");
+                    ccsdsBlockSize = SectionNumbers[23];
+                    println(ccsdsBlockSize);
+
+                    printst("CCSDS/Reference sample interval:\t");
+                    ccsdsReferenceSampleInterval = uNumX2(SectionNumbers[24], SectionNumbers[25]);
+                    println(ccsdsReferenceSampleInterval);
                 } else if ((this.DataRepresentationTemplateNumber === 2) || // Grid point data - complex packing
                     (this.DataRepresentationTemplateNumber === 3)) { // Grid point data - complex packing and spatial differencing
                     printst("ComplexPacking/Type of Compression:\t");
@@ -1433,6 +1455,42 @@ module.exports = function /* class */ GRIB2CLASS (options) {
                         }
 
                         lThis.data = options.pngdecoder(imageBytes); // decoded RGB pixel bytes, 3 per data point
+                    })(this);
+                } else {
+                    if (numMembers > 1) {
+                        this.DataTitles[memberID] += nf0(memberID, 2);
+                    }
+                }
+            } else if (this.DataRepresentationTemplateNumber === 42) { // Grid point data - CCSDS recommended lossless compression
+                BitmapBeginPointer = nPointer + 6;
+
+                SectionNumbers = this.getGrib2Section(7); // Section 7: Data Section
+
+                if (SectionNumbers.length > 100) { // ???????? to handle the case of no bitmap
+                    BitmapEndPointer = nPointer;
+
+                    (function (lThis) {
+                        var /* byte[] */ imageBytes = new Uint8Array(1 + BitmapEndPointer - BitmapBeginPointer);
+                        for (var i = 0; i < imageBytes.length; i++) {
+                            imageBytes[i] = lThis.fileBytes[i + BitmapBeginPointer];
+                        }
+                        if (numMembers > 1) {
+                            lThis.DataTitles[memberID] += nf0(memberID, 2);
+                        }
+
+                        // Unlike jpeg2000decoder/pngdecoder above, this
+                        // needs a second argument - see ccsdsDecoder.js's
+                        // own header comment on why a bare CCSDS/AEC
+                        // bitstream can't self-describe its own
+                        // bits-per-sample/block-size/RSI the way a
+                        // JPEG2000 codestream or PNG IHDR chunk can.
+                        lThis.data = options.ccsdsDecoder(imageBytes, {
+                            numberOfDataPoints: lThis.NumberOfDataPoints,
+                            bitsPerSample: lThis.NumberOfBitsUsedForEachPackedValue,
+                            blockSize: ccsdsBlockSize,
+                            rsi: ccsdsReferenceSampleInterval,
+                            flags: ccsdsCompressionOptionsMask
+                        });
                     })(this);
                 } else {
                     if (numMembers > 1) {
@@ -1810,6 +1868,40 @@ module.exports = function /* class */ GRIB2CLASS (options) {
                         pos = q * 3; // RGB
                         val = png24BitValue(lThis.data, pos);
                         lThis.DataValues[memberID][q] = ((val * BB41) + RR41) / DD41;
+                    }
+                })(this);
+            }
+
+            if (this.DataRepresentationTemplateNumber === 42) { // Grid point data - CCSDS recommended lossless compression
+                // Same reconstruction as Template 40 (JPEG 2000) just
+                // above - lThis.data[i] is already a raw decoded integer
+                // sample either way, options.ccsdsDecoder's own one
+                // genuine difference from options.jpeg2000decoder (the
+                // extra params argument) is fully behind it by this
+                // point.
+                var /* float */ BB42 = Math.pow(2, this.BinaryScaleFactor);
+                var /* float */ DD42 = Math.pow(10, this.DecimalScaleFactor);
+                var /* float */ RR42 = this.ReferenceValue;
+
+                (function (lThis) {
+                    var i, q;
+                    if (lThis.Bitmap_Indicator === 0) { // A bit map applies to this product
+                        i = -1;
+                        for (q = 0; q < lThis.Nx * lThis.Ny; q++) {
+                            if (lThis.NullBitmapFlags[q] === 0) {
+                                lThis.DataValues[memberID][q] = undefined;
+                            } else {
+                                i += 1;
+
+                                lThis.DataValues[memberID][q] = ((lThis.data[i] * BB42) + RR42) / DD42;
+                            }
+                        }
+                    } else {
+                        for (q = 0; q < lThis.Nx * lThis.Ny; q++) {
+                            i = q;
+
+                            lThis.DataValues[memberID][q] = ((lThis.data[i] * BB42) + RR42) / DD42;
+                        }
                     }
                 })(this);
             }
@@ -2516,6 +2608,13 @@ Object.defineProperty(module.exports, "jpeg2000decoder", {
     enumerable: true,
     get: function () {
         return require("./jpeg2000decoder.js");
+    }
+});
+
+Object.defineProperty(module.exports, "ccsdsDecoder", {
+    enumerable: true,
+    get: function () {
+        return require("./ccsdsDecoder.js");
     }
 });
 

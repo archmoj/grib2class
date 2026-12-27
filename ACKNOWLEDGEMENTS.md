@@ -45,6 +45,17 @@ including, among that team, former Plotly.js engineers
 - **[`pngjs`](https://www.npmjs.com/package/pngjs)**, the pure-JavaScript
   PNG library this project's own test suite uses to exercise the
   PNG-packed (Template 5.41) decode path for real.
+- **[libaec](https://github.com/MathisRosenhauer/libaec)** (Mathis
+  Rosenhauer, Moritz Hanke, Joerg Behrens, Luis Kornblueh), the reference
+  C implementation of the CCSDS 121.0-B-3 (adaptive entropy/Rice coding)
+  algorithm this project's own `ccsdsDecoder.js` is an independent,
+  from-scratch JavaScript port of - studied in detail to get the
+  algorithm right, though no code was copied. `test/ccsds_vectors/`
+  bundles a small subset of libaec's own official CCSDS 121B2 reference
+  test data (`data/121B2TestData/`), used in `test/ccsdsDecoder.test.js`
+  to verify `ccsdsDecoder.js` decodes bit-exact against the published
+  reference vectors; libaec, test data included, is BSD-2-Clause
+  licensed - see its own `LICENSE.txt`.
 - **[Node.js](https://nodejs.org/)** and its built-in
   **[`node:test`](https://nodejs.org/api/test.html)** runner, and
   **[ESLint](https://eslint.org/)**, for the runtime and tooling this
