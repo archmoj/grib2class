@@ -71,17 +71,13 @@ function decodeFixture (name) {
 // 1. Synthetic-grid cases
 // ---------------------------------------------------------------------
 
-test("bearingBetween(): due north/east/south/west steps", function () {
-  // A small step due north should bear ~0; due east ~90; due south ~180;
-  // due west ~270. Using a point away from the poles/dateline keeps the
-  // geometry simple to hand-check.
-    var lon = -79.0; var lat = 43.0;
-    var eps = 0.001;
-    assert.ok(Math.abs(windDerive.bearingBetween(lon, lat, lon, lat + eps) - 0) < 0.5, "due north ~0");
-    assert.ok(Math.abs(windDerive.bearingBetween(lon, lat, lon + eps, lat) - 90) < 0.5, "due east ~90");
-    assert.ok(Math.abs(windDerive.bearingBetween(lon, lat, lon, lat - eps) - 180) < 0.5, "due south ~180");
-    assert.ok(Math.abs(windDerive.bearingBetween(lon, lat, lon - eps, lat) - 270) < 0.5, "due west ~270");
-});
+// bearingBetween() itself isn't windDerive's own function (it's
+// ringSamples.js's, reused here rather than duplicated - see
+// windDerive.js's own header comment on this) and already has its own
+// direct coverage in ringSamples.test.js ("bearingBetween(): inverse of
+// destinationPoint..."), so it isn't re-tested here on its own. The two
+// gridRelativeToEarthRelativeWind() tests just below exercise it
+// end-to-end as windDerive.js actually calls it.
 
 test("windVectorsAreGridRelative(): reads Flag_BitNumbers bit 4", function () {
     assert.equal(windDerive.windVectorsAreGridRelative({ Flag_BitNumbers: "00000000" }), false);

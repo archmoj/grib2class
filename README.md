@@ -743,24 +743,22 @@ its `WIND_SPEED`/`WIND_DIR` formulas:
   anything in compass terms) or already relative to true east/north.
   Read per message, never assumed from the domain name - the same
   message can publish either convention depending on the producer.
-- `gridRelativeToEarthRelativeWind(grid, ix, iy, uGrid, vGrid)` -
-  rotates one grid-relative `(u, v)` sample at grid point `(ix, iy)`
-  into earth-relative `(u, v)` (east, north). Works for any projection
+- `gridRelativeToEarthRelativeWind(grid, ix, iy, u, v)` - rotates one
+  grid-relative `(u, v)` sample at grid point `(ix, iy)` into
+  earth-relative `(u, v)` (east, north). Works for any projection
   `grid.getLonLat()` supports, with no per-projection special-casing: it
   measures the true compass bearing of a tiny step in the grid's own
   local "+y" direction, which is exactly the angle to rotate by at that
-  point.
-- `bearingBetween(lon1, lat1, lon2, lat2)` - the compass bearing (0-360,
-  0 = north) from one lon/lat point to another; the small geodesy helper
-  the rotation above is built on, exposed on its own since it's
-  independently useful.
-- `deriveWindSpeedDirection(grid, ix, iy, uGrid, vGrid)` - the one
-  function most callers want: rotates only when
-  `windVectorsAreGridRelative` says to, then returns
-  `{ speed, direction }` - `speed` in the same units as `uGrid`/`vGrid`
-  (m/s for CMC/NOAA's own `UGRD`/`VGRD`), `direction` in degrees (0-360,
-  meteorological convention - the direction the wind is blowing FROM,
-  clockwise from true north).
+  point - using the same `bearingBetween` helper
+  ["Station sampling"](#station-sampling-ringsamples) above already
+  publishes as `ringSamples.bearingBetween`, reused here rather than
+  duplicated.
+- `deriveWindSpeedDirection(grid, ix, iy, u, v)` - the one function most
+  callers want: rotates only when `windVectorsAreGridRelative` says to,
+  then returns `{ speed, direction }` - `speed` in the same units as
+  `u`/`v` (m/s for CMC/NOAA's own `UGRD`/`VGRD`), `direction` in degrees
+  (0-360, meteorological convention - the direction the wind is blowing
+  FROM, clockwise from true north).
 
 Verified against real data, not just self-consistency: CMC's HRDPS
 domain turns out to also publish real `WIND`/`WDIR` fields of its own
