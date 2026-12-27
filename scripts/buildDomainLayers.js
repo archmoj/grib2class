@@ -1,7 +1,7 @@
 "use strict";
 
 // CI entry point for the full per-domain pipeline - not rendering alone:
-// for each of the 8 domains fetchLinks.js supports, (1) downloads the
+// for each of the 9 domains fetchLinks.js supports, (1) downloads the
 // current 00Z run's drybulb and windU/windV grib2 files at a fixed
 // forecast hour, (2) decodes them with grib2class, (3) post-processes
 // the decoded windU/windV into derived windspd/winddir (windDerive.js
@@ -64,7 +64,7 @@ function pad (n, width) {
     return s;
 }
 
-// The valid time (run time + forecast hour) all 8 domains share for one
+// The valid time (run time + forecast hour) all 9 domains share for one
 // run of this script, as a filename-safe "YYYYMMDDTHHz" prefix -
 // computed directly from `when` (run date/hour + forecast hour) rather
 // than from each decoded grid's own describe.formatValidTime(grid) (it
@@ -175,17 +175,30 @@ async function fetchText (url, opts) {
     });
 }
 
+// RRFS's own ".idx" (NOAA colon-delimited text, record offsets only - an
+// end has to be inferred from the next record's own start) and IFS's own
+// ".index" (ECMWF JSON-Lines, each record already carrying both an
+// offset and a length) need different parsers over the same two-step
+// fetch-index-then-range-GET shape - request.indexFormat (set by
+// fetchLinks.js's own buildRrfsRequest()/buildIfsRequest()) picks which.
+var INDEX_PARSERS = {
+    noaa: fetchLinks.parseRrfsIndexRange,
+    ecmwf: fetchLinks.parseEcmwfIndexRange
+};
+
 async function fetchGrib2Buffer (request) {
     if (request.kind === "direct") {
         return fetchBuffer(request.url);
     }
 
-  // RRFS's own two-step byte-range fetch: the .idx file's text tells us
-  // where the one message we want starts and ends within the full file.
+  // The matching domain's own two-step byte-range fetch: the index file's
+  // text tells us where the one message we want starts and ends within
+  // the full file.
     var idxText = await fetchText(request.indexUrl);
-    var range = fetchLinks.parseRrfsIndexRange(idxText, request.match);
+    var parseIndexRange = INDEX_PARSERS[request.indexFormat];
+    var range = parseIndexRange(idxText, request.match);
     if (!range) {
-        throw new Error("no matching record (" + request.match.var + "/" + request.match.level + ") in " + request.indexUrl);
+        throw new Error("no matching record (" + JSON.stringify(request.match) + ") in " + request.indexUrl);
     }
 
     return fetchBuffer(request.url, { headers: { Range: "bytes=" + range.start + "-" + range.end } });
@@ -195,10 +208,17 @@ function decodeGrib2 (buffer) {
     var numMembers = countGribMessages(buffer);
   // jpeg2000decoder is needed for every CMC domain here (GEPS/REPS/GDPS/
   // RDPS/HRDPS all publish JPEG2000-packed grids, Data Representation
-  // Template 5.40 - see README.md's own option table); harmless to pass
-  // unconditionally for the NOAA domains too, since .parse() only ever
-  // calls it for a message that's actually JPEG2000-packed.
-    var grid = new grib2class({ numMembers: numMembers, log: false, jpeg2000decoder: grib2class.jpeg2000decoder });
+  // Template 5.40 - see README.md's own option table); ccsdsDecoder is
+  // needed for IFS (Data Representation Template 5.42, CCSDS/AEC
+  // packing). Harmless to pass both unconditionally for every domain,
+  // since .parse() only ever calls the one matching a given message's
+  // own template.
+    var grid = new grib2class({
+        numMembers: numMembers,
+        log: false,
+        jpeg2000decoder: grib2class.jpeg2000decoder,
+        ccsdsDecoder: grib2class.ccsdsDecoder
+    });
     grid.parse(buffer);
     return grid;
 }

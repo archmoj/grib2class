@@ -4,16 +4,20 @@
 // windV) of one domain's current-run grib2 file, the same way
 // grib2_solarchvision's own App.java builds them (getGrib2Link() /
 // getGrib2Filename(), plus rrfsMatchLayerInIndex() for RRFS's byte-range
-// path) - see that project for the much larger general case (every
-// domain/layer/level grib2_solarchvision itself supports). This file
-// only covers the 8 domains grib2class can decode (IFS is not supported
-// here and is skipped) and the 2 fields a caller actually needs to fetch
-// - drybulb (temperature) and windU/windV, from which windspd/winddir
-// are derived after decode (grib2_solarchvision never fetches windspd/
+// path, and its own ECMWF branch of the same fetch loop for IFS's) - see
+// that project for the much larger general case (every domain/layer/level
+// grib2_solarchvision itself supports). This file covers the 9 domains
+// grib2class can decode (CMC's 5, NOAA's 3, and ECMWF's IFS, added here
+// 2026-12-27 - grib2class.js has been able to decode IFS's own Data
+// Representation Template 5.42, CCSDS/AEC packing, via its own
+// ccsdsDecoder.js since v2.3.0; this file is just what was missing to
+// actually fetch it) and the 2 fields a caller actually needs to fetch -
+// drybulb (temperature) and windU/windV, from which windspd/winddir are
+// derived after decode (grib2_solarchvision never fetches windspd/
 // winddir as their own file either - see its own LAYER_windspd comment).
 //
-// This module is pure: it only builds URLs and (for RRFS) works out a
-// byte range from an already-fetched .idx file's text. It does no
+// This module is pure: it only builds URLs and (for RRFS/IFS) works out a
+// byte range from an already-fetched index file's text. It does no
 // network I/O itself - a caller fetches whatever it returns.
 //
 // Every domain's quirk below is a deliberate, narrow copy of
@@ -192,6 +196,7 @@ function buildRrfsRequest (field, when) {
 
     return {
         kind: "range",
+        indexFormat: "noaa",
         url: url,
         indexUrl: url + ".idx",
         match: RRFS_FIELD_MATCH[field],
@@ -235,20 +240,88 @@ function parseRrfsIndexRange (indexText, match) {
     return null;
 }
 
+// ECMWF's IFS open-data "oper" stream: no grib-filter CGI either (like
+// RRFS above), but a field is found via a real byte-range index too -
+// mirrors App.java's own ECMWF branch of the same fetch loop RRFS's
+// comment above points to, parsing ECMWF's own JSON-Lines ".index"
+// format (one JSON object per line, already carrying both `_offset` AND
+// `_length` directly - simpler than RRFS's NOAA-style .idx, which only
+// gives a start offset and leaves the caller to infer each record's end
+// from the next record's own start) instead of NOAA's colon-delimited
+// text.
+var IFS_BASE = "https://data.ecmwf.int/forecasts/";
+
+// drybulb/windU/windV only (this module's own SUPPORTED_FIELDS) - App.java's
+// own much larger ECMWF param table (soil/radiation/CAPE/pressure-level
+// fields/etc.) is out of scope here, same as every other domain above.
+// All 3 are plain surface ("sfc") fields with no `levelist` - confirmed
+// live against a real index, 2026-12-27 (see fetchLinks.test.js).
+var IFS_FIELD_MATCH = {
+    drybulb: { param: "2t", levtype: "sfc" },
+    windU: { param: "10u", levtype: "sfc" },
+    windV: { param: "10v", levtype: "sfc" }
+};
+
+function buildIfsRequest (field, when) {
+    var date = ymd(when.year, when.month, when.day);
+    var run = pad(when.runHour, 2);
+    var fhour = String(when.forecastHour); // ECMWF's own filename uses an unpadded step, e.g. "...-6h-...", not "...-006h-..."
+    var filename = date + "000000-" + fhour + "h-oper-fc.grib2";
+    var url = IFS_BASE + date + "/" + run + "z/ifs/0p25/oper/" + filename;
+
+    return {
+        kind: "range",
+        indexFormat: "ecmwf",
+        url: url,
+        indexUrl: url.replace(".grib2", ".index"),
+        match: IFS_FIELD_MATCH[field],
+        filename: filename
+    };
+}
+
+// Parses an already-fetched ECMWF ".index" file's text (one JSON object
+// per line - NOT a JSON array; the file as a whole is not valid JSON,
+// only each line is) and returns the byte range of the one record
+// matching `match` ({param, levtype}), or null if no record matches.
+// Mirrors App.java's own ECMWF index-parsing loop's param/levtype match
+// (this module's own 3 fields never need App.java's `levelist` check -
+// see IFS_FIELD_MATCH's own comment), but reads `_offset`/`_length`
+// directly off the matching line instead of inferring an end offset from
+// a following line, since ECMWF's own index already gives both.
+function parseEcmwfIndexRange (indexText, match) {
+    var lines = indexText.split("\n").filter(function (l) {
+        return l.trim().length > 0;
+    });
+
+    for (var i = 0; i < lines.length; i++) {
+        var record;
+        try {
+            record = JSON.parse(lines[i]);
+        } catch (e) {
+            continue; // a stray blank/malformed line shouldn't abort the whole scan
+        }
+        if (record.param === match.param && record.levtype === match.levtype) {
+            return { start: record._offset, end: record._offset + record._length };
+        }
+    }
+    return null;
+}
+
 // Builds the download request for one field ("drybulb" | "windU" |
-// "windV") of one of the 8 supported domains ("GEPS" | "REPS" | "GDPS" |
-// "RDPS" | "HRDPS" | "GFS" | "HRRR" | "RRFS"), for a given run/forecast
-// time `when` = { year, month, day, runHour, forecastHour }, all in UTC,
-// matching grib2_solarchvision's own YYYYMMDD/run/forecast-hour
-// semantics.
+// "windV") of one of the 9 supported domains ("GEPS" | "REPS" | "GDPS" |
+// "RDPS" | "HRDPS" | "GFS" | "HRRR" | "RRFS" | "IFS"), for a given
+// run/forecast time `when` = { year, month, day, runHour, forecastHour },
+// all in UTC, matching grib2_solarchvision's own YYYYMMDD/run/forecast-
+// hour semantics.
 //
 // Returns either:
 //   { kind: "direct", url, filename } - fetch `url`, the response bytes
 //     are the complete, already-field-selected grib2 message(s); or
-//   { kind: "range", url, indexUrl, match, filename } - fetch `indexUrl`
-//     (text), pass its text and `match` to parseRrfsIndexRange() to get
-//     a byte range, then fetch `url` with an HTTP Range header for that
-//     range.
+//   { kind: "range", indexFormat, url, indexUrl, match, filename } -
+//     fetch `indexUrl` (text), pass its text and `match` to
+//     parseRrfsIndexRange() (indexFormat "noaa") or parseEcmwfIndexRange()
+//     (indexFormat "ecmwf") to get a byte range, then fetch `url` with an
+//     HTTP Range header for that range.
 function buildGrib2Request (domainName, field, when) {
     if (CMC_DOMAINS[domainName]) {
         return buildCmcRequest(domainName, field, when);
@@ -259,10 +332,13 @@ function buildGrib2Request (domainName, field, when) {
     if (domainName === "RRFS") {
         return buildRrfsRequest(field, when);
     }
+    if (domainName === "IFS") {
+        return buildIfsRequest(field, when);
+    }
     throw new Error("fetchLinks: unsupported domain '" + domainName + "'");
 }
 
-var SUPPORTED_DOMAINS = ["GEPS", "REPS", "GDPS", "RDPS", "HRDPS", "GFS", "HRRR", "RRFS"];
+var SUPPORTED_DOMAINS = ["GEPS", "REPS", "GDPS", "RDPS", "HRDPS", "GFS", "HRRR", "RRFS", "IFS"];
 var SUPPORTED_FIELDS = ["drybulb", "windU", "windV"];
 
 // Some domains simply don't publish this far out, regardless of which
@@ -291,8 +367,10 @@ var SUPPORTED_FIELDS = ["drybulb", "windU", "windV"];
 //     practice this never binds within build-domain-layers.yml's own
 //     3-72h range at runHour 0, but is included for correctness if
 //     GRIB2_RUN_HOUR is ever overridden for a manual/debug run.
-// Every other domain here (GEPS, REPS, GDPS, RDPS, GFS) natively
-// publishes well past 72h at every run hour, so none needs an entry.
+// Every other domain here (GEPS, REPS, GDPS, RDPS, GFS, IFS - ECMWF's
+// own "oper" stream publishes 3-hourly to 144h and 6-hourly to 360h, per
+// grib2_solarchvision's own IFS domain-table row) natively publishes well
+// past 72h at every run hour, so none needs an entry.
 function maxForecastHourFor (domain, runHour) {
     var isExtendedCycle = runHour % 6 === 0;
     if (domain === "HRDPS") return 48;
@@ -304,6 +382,7 @@ function maxForecastHourFor (domain, runHour) {
 module.exports = {
     buildGrib2Request: buildGrib2Request,
     parseRrfsIndexRange: parseRrfsIndexRange,
+    parseEcmwfIndexRange: parseEcmwfIndexRange,
     maxForecastHourFor: maxForecastHourFor,
     SUPPORTED_DOMAINS: SUPPORTED_DOMAINS,
     SUPPORTED_FIELDS: SUPPORTED_FIELDS
