@@ -697,6 +697,7 @@
                     <option value="GFS.grib2">GFS</option>
                     <option value="HRDPS.grib2">HRDPS</option>
                     <option value="HRRR.grib2">HRRR</option>
+                    <option value="IFS.grib2">IFS</option>
                     <option value="Lake-Erie.grib2">Lake Erie</option>
                     <option value="Lake-Huron-Michigan.grib2">Lake Huron-Michigan</option>
                     <option value="Lake-Ontario.grib2">Lake Ontario</option>
@@ -887,12 +888,16 @@
     <p>
         These are the
         same fixtures grib2class's
-        own test suite decodes, served as-is - a couple (REPS, HRDPS) are
-        several megabytes, so give those a moment to fetch and decode. Two
-        domains aren't offered here: HRDPA and RDPA are packed with PNG
-        (Template 5.41) rather than simple or JPEG2000 packing, and this
+        own test suite decodes, served as-is - a couple (REPS, HRDPS, IFS)
+        are several megabytes, so give those a moment to fetch and decode.
+        IFS is ECMWF's global model, packed with CCSDS recommended lossless
+        compression (Template 5.42) rather than simple or JPEG2000 packing -
+        decoded here by grib2class's own bundled pure-JavaScript
+        <code>ccsdsDecoder</code>, the same way JPEG2000-packed domains use
+        its bundled <code>jpeg2000decoder</code>. Two domains aren't offered
+        here: HRDPA and RDPA are packed with PNG (Template 5.41), and this
         page doesn't wire up a PNG decoder - see grib2class's own README for
-        why that one, unlike JPEG2000, isn't bundled.
+        why that one, unlike JPEG2000 and CCSDS, isn't bundled.
     </p>
 
     <p>

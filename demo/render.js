@@ -1371,9 +1371,12 @@ function countGribMessages (bytes) {
         try {
             var data = new Uint8Array(bytes);
 
-            // jpeg2000decoder is bundled with grib2class itself and only
-            // actually used if the file's Section 5 needs it (see
-            // README.md's "Options" table) - harmless to always pass.
+            // jpeg2000decoder/ccsdsDecoder are both bundled with
+            // grib2class itself and only actually used if the file's
+            // Section 5 needs them (see README.md's "Options" table) -
+            // harmless to always pass both regardless of which domain is
+            // loaded (pngdecoder is the one option deliberately left
+            // unwired here - see the catch block below).
             // numMembers is however many GRIB2 messages are actually in
             // this file (see countGribMessages's own comment) - 1 for a
             // deterministic model, 21 for GEPS/REPS - rather than always
@@ -1382,7 +1385,8 @@ function countGribMessages (bytes) {
             // computeRatios already does.
             var grid = new grib2class({
                 numMembers: countGribMessages(data),
-                jpeg2000decoder: grib2class.jpeg2000decoder
+                jpeg2000decoder: grib2class.jpeg2000decoder,
+                ccsdsDecoder: grib2class.ccsdsDecoder
             });
             grid.parse(data);
 

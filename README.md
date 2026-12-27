@@ -7,7 +7,8 @@ own `GRIB2CLASS` GRIB2 decoder (Processing/Java) to plain JavaScript - see
 
 **[Live demo](https://archmoj.github.io/grib2class/)** - decodes and
 renders a real GRIB2 file entirely client-side, no server or build step;
-pick from 20 bundled model domains or upload your own `.grib2` file. On
+pick from 21 bundled model domains (including ECMWF's IFS, CCSDS-packed)
+or upload your own `.grib2` file. On
 an ensemble domain (GEPS, REPS), hovering a point shows 9 representative
 values alongside every raw member value - a port
 (`computeNormals`, in [`postprocess.js`](postprocess.js)) of

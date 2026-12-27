@@ -21,14 +21,14 @@ name: Deploy demo to GitHub Pages
 # copying them into demo/ at build time instead of also committing them
 # under demo/samples/ keeps every domain available to the demo without
 # doubling the repo's binary weight. The list below is every real model
-# domain that decodes with just the bundled jpeg2000decoder (see
-# demo/index.html's own note): HRDPA.grib2 and RDPA.grib2 are PNG-packed
-# (Template 5.41) and left out for that reason; synthetic_mercator.grib2
-# decodes fine too, but its data is all zero (it exists only to test
-# Mercator projection math, not real values), which would render as an
-# all-transparent blank canvas - left out as not a real domain to demo.
-# GLWU.grib2 decodes and renders fine too; left out by choice, not a
-# technical limitation.
+# domain that decodes with just the bundled jpeg2000decoder/ccsdsDecoder
+# (see demo/index.html's own note): HRDPA.grib2 and RDPA.grib2 are
+# PNG-packed (Template 5.41) and left out for that reason;
+# synthetic_mercator.grib2 decodes fine too, but its data is all zero (it
+# exists only to test Mercator projection math, not real values), which
+# would render as an all-transparent blank canvas - left out as not a
+# real domain to demo. GLWU.grib2 decodes and renders fine too; left out
+# by choice, not a technical limitation.
 #
 # One-time manual step this workflow can't do for you: in this repo's
 # Settings -> Pages, set "Source" to "GitHub Actions" (the default is
@@ -84,6 +84,7 @@ jobs:
             GFS.grib2 \
             HRDPS.grib2 \
             HRRR.grib2 \
+            IFS.grib2 \
             Lake-Erie.grib2 \
             Lake-Huron-Michigan.grib2 \
             Lake-Ontario.grib2 \

@@ -29,6 +29,7 @@ var esbuild = require("esbuild");
 
 var grib2class = require("../grib2class.js");
 var jpeg2000decoder = require("../jpeg2000decoder.js");
+var ccsdsDecoder = require("../ccsdsDecoder.js");
 
 function loadSample (name) {
     return fs.readFileSync(path.join(__dirname, "grib2_samples", name + ".grib2"));
@@ -100,11 +101,43 @@ function newBrowserLikeSandbox () {
         assert.equal(typeof sandbox.grib2class, "function");
         assert.equal(typeof sandbox.grib2class.ringSamples, "function");
         assert.equal(typeof sandbox.grib2class.jpeg2000decoder, "function");
+        assert.equal(typeof sandbox.grib2class.ccsdsDecoder, "function");
         // ringSamples.js attaches its own helpers the same "function
         // plus properties" way grib2class.js now attaches ringSamples/
         // jpeg2000decoder - confirms that nested shape survives the
         // bundle too, not just the top level.
         assert.equal(typeof sandbox.grib2class.ringSamples.distanceKm, "function");
+    });
+
+    test("browser bundle (" + label + "): decodes a real CCSDS-packed file (IFS) identically to the unbundled source - the exact path demo/render.js's own decodeAndRender() takes", function () {
+        // ccsdsDecoder.js uses typed arrays and plain bit-shifting only
+        // (no Node-specific APIs the way an earlier jpeg2000decoder.js
+        // bug once dereferenced an undeclared `global` - see this file's
+        // own header comment), so this is mostly confirming esbuild's
+        // bundling of a second lazy-`require`'d module (mirroring
+        // jpeg2000decoder's own getter in grib2class.js) doesn't somehow
+        // drop or shadow it - the same risk the plain typeof check above
+        // already covers for the un-exercised case, now exercised with a
+        // real decode end to end, same as the GDPS/JPEG2000 test below.
+        var sandbox = newBrowserLikeSandbox();
+        vm.runInContext(bundleText, sandbox);
+
+        var bytes = loadSample("IFS");
+
+        var bundleGrid = new sandbox.grib2class({ numMembers: 1, ccsdsDecoder: sandbox.grib2class.ccsdsDecoder });
+        bundleGrid.parse(bytes);
+
+        var sourceGrid = new grib2class({ numMembers: 1, ccsdsDecoder: ccsdsDecoder });
+        sourceGrid.parse(bytes);
+
+        assert.equal(bundleGrid.DataRepresentationTemplateNumber, 42);
+        assert.equal(bundleGrid.Nx, sourceGrid.Nx);
+        assert.equal(bundleGrid.Ny, sourceGrid.Ny);
+        assert.deepEqual(realmFree(bundleGrid.getLonLat(0, 0)), realmFree(sourceGrid.getLonLat(0, 0)));
+        // Full-array check (1,038,240 points), same discipline as the
+        // JPEG2000 test below - a bitstream desync a handful of indices
+        // in wouldn't necessarily show up in a spot check.
+        assert.deepStrictEqual(Array.from(bundleGrid.DataValues[0]), Array.from(sourceGrid.DataValues[0]));
     });
 
     test("browser bundle (" + label + "): decodes a real JPEG2000 file (GDPS) identically to the unbundled source", function () {
@@ -155,7 +188,7 @@ function newBrowserLikeSandbox () {
     });
 });
 
-test("Node's own require(\"grib2class\").ringSamples/.jpeg2000decoder are the exact same functions as the existing subpath requires", function () {
+test("Node's own require(\"grib2class\").ringSamples/.jpeg2000decoder/.ccsdsDecoder are the exact same functions as the existing subpath requires", function () {
     // Purely additive, not a replacement - see "Browser usage" in
     // README.md. Checked by reference equality, not just typeof/shape:
     // Node's own require() cache is what makes the unified getters free
@@ -163,4 +196,5 @@ test("Node's own require(\"grib2class\").ringSamples/.jpeg2000decoder are the ex
     // separately-instantiated copy of either module floating around.
     assert.equal(grib2class.ringSamples, require("../ringSamples.js"));
     assert.equal(grib2class.jpeg2000decoder, require("../jpeg2000decoder.js"));
+    assert.equal(grib2class.ccsdsDecoder, require("../ccsdsDecoder.js"));
 });
