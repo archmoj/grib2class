@@ -291,3 +291,51 @@ jobs:
           if-no-files-found: warn
           retention-days: 2
           overwrite: true
+
+  # The per-hour "domain-layers-fh<N>" artifacts above exist mainly so
+  # build/repair's own matrix instances don't collide with each other
+  # (upload-artifact@v4 can't share one name across concurrent jobs) and
+  # so reconcile can inspect one hour at a time - they aren't meant to
+  # be the thing a person downloads. This job merges all 24 of them
+  # (whatever repair left final, overwrite: true means there's exactly
+  # one per hour by this point, not a partial-then-repaired pair) into a
+  # single "all-domain-layers" artifact for anyone who just wants that
+  # day's complete output in one place, kept for 4 days - longer than
+  # each per-hour artifact's own 2, since this is the one meant for
+  # people to actually come back and get, not just scratch space for
+  # reconcile/repair.
+  #
+  # needs: [reconcile, repair], not needs: [repair] alone: repair itself
+  # is conditional (if: needs.reconcile.outputs.needs_repair == 'true')
+  # and skips outright on a clean day, and a plain `needs: repair` would
+  # then skip this job too under the same "!cancelled() gotcha" this
+  # workflow's other jobs already guard against (see reconcile's and
+  # repair's own comments on it) - !cancelled() here means a clean day
+  # with no repair still collects build's own results.
+  collect-all-results:
+    runs-on: ubuntu-latest
+    needs:
+      - reconcile
+      - repair
+    if: ${{ !cancelled() }}
+    steps:
+      - name: Download All Forecast-Hour Artifacts
+        uses: actions/download-artifact@v7
+        with:
+          # merge-multiple flattens every hour's files into one shared
+          # directory rather than one subfolder per artifact - safe here
+          # because outputFilename() bakes each file's own valid time
+          # into its name, and a forecast hour's valid time never
+          # repeats across the 24 hours this workflow covers, so there's
+          # nothing for two hours' files to collide on.
+          pattern: 'domain-layers-fh*'
+          path: all-domain-layers
+          merge-multiple: true
+
+      - name: Upload combined domain layer images
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-domain-layers
+          path: all-domain-layers
+          if-no-files-found: warn
+          retention-days: 4
