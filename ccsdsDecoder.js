@@ -39,20 +39,23 @@
 // bit 5 = pad each reference-sample-interval to a byte boundary. Only
 // bits 0, 3, 4 and 5 affect anything decoded here - see FLAG_* below.
 var FLAG_SIGNED = 1; // AEC_DATA_SIGNED
-// Bits 1 (AEC_DATA_3BYTE) and 2 (AEC_DATA_MSB) are deliberately not
-// given constants or tested anywhere below. Both are libaec flags that
-// only control how *decoded* samples get serialized back into a packed
-// byte buffer for the C API's own output (3-byte vs 4-byte container
-// width; MSB-first vs LSB-first byte order within that container) -
-// they say nothing about how the *bitstream itself* is read
-// (direct_get() in libaec's decode.c always reads bits MSB-first
-// regardless of this flag; that's a property of the coding standard,
-// not a configurable option). This decoder returns plain JS numbers,
-// one per sample, exactly like jpeg2000decoder.js's own
-// `jpeg2000.tiles[0].items` - there is no byte-serialization step for
-// either flag to govern, so both are simply left untested in the
+// Bits 1 (AEC_DATA_3BYTE) and 2 (AEC_DATA_MSB) get constants now (they
+// didn't originally - see module.exports.SUPPORTED_FLAGS below for why
+// that changed), but are still never tested anywhere in the decode loop
+// further down. Both are libaec flags that only control how *decoded*
+// samples get serialized back into a packed byte buffer for the C API's
+// own output (3-byte vs 4-byte container width; MSB-first vs LSB-first
+// byte order within that container) - they say nothing about how the
+// *bitstream itself* is read (direct_get() in libaec's decode.c always
+// reads bits MSB-first regardless of this flag; that's a property of
+// the coding standard, not a configurable option). This decoder returns
+// plain JS numbers, one per sample, exactly like jpeg2000decoder.js's
+// own `jpeg2000.tiles[0].items` - there is no byte-serialization step
+// for either flag to govern, so both are simply left untested in the
 // `flags` octet passed through from GRIB2 Section 5, same conclusion
 // shyrmapp/aec's own doc comments reach for the identical reason.
+var FLAG_3BYTE = 2; // AEC_DATA_3BYTE
+var FLAG_MSB = 4; // AEC_DATA_MSB
 var FLAG_PREPROCESS = 8; // AEC_DATA_PREPROCESS
 var FLAG_RESTRICTED = 16; // AEC_RESTRICTED
 var FLAG_PAD_RSI = 32; // AEC_PAD_RSI
@@ -434,4 +437,40 @@ module.exports = function ccsdsDecoder (payloadBytes, params) {
     }
 
     return output;
+};
+
+// What this decoder actually covers, discoverable at runtime rather than
+// only in this file's own header comment above - the same
+// "SCREAMING_SNAKE_CASE constant attached to the export" idiom
+// fetchLinks.js's own SUPPORTED_DOMAINS/SUPPORTED_FIELDS already use for
+// the same purpose. This is a decoder for GRIB2 Data Representation
+// Template 5.42 specifically, not a general-purpose, standalone
+// implementation of the full CCSDS 121.0-B-3/AEC standard: no encode
+// path (it only ever runs in the direction a GRIB2 reader needs), and no
+// streaming API (the whole payload goes in and the whole decoded sample
+// array comes out in one call, unlike libaec's own chunked C stream
+// interface) - that scope is exactly what GRIB2's own use of the format
+// needs, and this constant exists so a caller can see that without
+// reading the implementation.
+module.exports.SCOPE = "GRIB2 Data Representation Template 5.42 (CCSDS recommended lossless " +
+    "compression) decode only - not a general-purpose CCSDS 121.0-B-3/AEC " +
+    "implementation. No encode path. No streaming API: the whole payload " +
+    "and the whole decoded output array are held in memory at once, " +
+    "unlike libaec's own chunked C API.";
+
+// One entry per bit of GRIB2 Section 5 octet 22 ("CCSDS compression
+// options mask" - see this file's own header comment for the full
+// bit-to-AEC-flag mapping this mirrors). `supported: false` means the
+// bit is still read from the `flags` parameter (so nothing throws or
+// silently misbehaves if a real file sets it - AEC_DATA_3BYTE and
+// AEC_DATA_MSB are both on by default per GRIB2's own template.5.42.def,
+// so every real file sets them), it just never changes what comes out
+// of this decoder, for the reason given in each entry's own `note`.
+module.exports.SUPPORTED_FLAGS = {
+    signed: { bit: FLAG_SIGNED, supported: true, note: "AEC_DATA_SIGNED - whether decoded samples can be negative." },
+    threeByte: { bit: FLAG_3BYTE, supported: false, note: "AEC_DATA_3BYTE - governs only libaec's own C-API output byte-serialization width; has no effect on a decoder that returns plain JS numbers rather than packed bytes." },
+    msbFirst: { bit: FLAG_MSB, supported: false, note: "AEC_DATA_MSB - governs only libaec's own C-API output byte order; the bitstream itself is always read MSB-first regardless of this flag, so there's nothing for it to change here." },
+    preprocess: { bit: FLAG_PREPROCESS, supported: true, note: "AEC_DATA_PREPROCESS - the predictive (reference-sample) preprocessor." },
+    restricted: { bit: FLAG_RESTRICTED, supported: true, note: "AEC_RESTRICTED - the restricted code-option set; the standard itself only defines this for bitsPerSample <= 4, enforced above (throws otherwise)." },
+    padRsi: { bit: FLAG_PAD_RSI, supported: true, note: "AEC_PAD_RSI - byte-aligns the bitstream at the end of every reference sample interval." }
 };

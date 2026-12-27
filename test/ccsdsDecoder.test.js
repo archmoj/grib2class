@@ -134,3 +134,33 @@ test("ccsdsDecoder(): throws rather than silently zero-padding on a truncated/co
         ccsdsDecoder(truncated, { numberOfDataPoints: 256, bitsPerSample: 9, blockSize: 16, rsi: 16, flags: FLAG_PREPROCESS });
     }, /unexpected end of CCSDS\/AEC input/);
 });
+
+test("ccsdsDecoder.SCOPE documents this as a GRIB2 Template 5.42 decoder, not a general-purpose CCSDS/AEC implementation", function () {
+    assert.equal(typeof ccsdsDecoder.SCOPE, "string");
+    assert.match(ccsdsDecoder.SCOPE, /Template 5\.42/);
+    assert.match(ccsdsDecoder.SCOPE, /not a general-purpose/i);
+});
+
+test("ccsdsDecoder.SUPPORTED_FLAGS documents exactly which of GRIB2 octet 22's 6 bits this decoder actually reads", function () {
+    var flags = ccsdsDecoder.SUPPORTED_FLAGS;
+    var expectedBits = { signed: 1, threeByte: 2, msbFirst: 4, preprocess: 8, restricted: 16, padRsi: 32 };
+    var expectedSupported = { signed: true, threeByte: false, msbFirst: false, preprocess: true, restricted: true, padRsi: true };
+
+    Object.keys(expectedBits).forEach(function (name) {
+        assert.ok(flags[name], "SUPPORTED_FLAGS must have an entry for " + name);
+        assert.equal(flags[name].bit, expectedBits[name], name + ": wrong bit value");
+        assert.equal(flags[name].supported, expectedSupported[name], name + ": wrong supported flag");
+        assert.equal(typeof flags[name].note, "string", name + ": must document why");
+    });
+
+    // Every bit GRIB2's own 1-byte compression-options-mask octet can
+    // carry (0-5) is accounted for exactly once - this would catch a
+    // typo'd bit value (e.g. two entries both claiming bit 8) just as
+    // much as a missing one.
+    var seenBits = Object.keys(flags).map(function (name) {
+        return flags[name].bit;
+    }).sort(function (a, b) {
+        return a - b;
+    });
+    assert.deepEqual(seenBits, [1, 2, 4, 8, 16, 32]);
+});
