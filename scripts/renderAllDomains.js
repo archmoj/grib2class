@@ -24,10 +24,11 @@
 // directory together.
 //
 // Run: node scripts/renderAllDomains.js [outDir]
-// Env: GRIB2_RUN_HOUR (default 0), GRIB2_FORECAST_HOUR (default 24) -
-// override only for manual/debug runs; the workflow itself always uses
-// the defaults (run=00Z, forecast hour 24, per the plan agreed for this
-// pipeline).
+// Env: GRIB2_RUN_HOUR (default 0, the workflow never overrides this),
+// GRIB2_FORECAST_HOUR (default 24, used only for a manual/debug run with
+// no override) - render-domain-layers.yml's own render job runs this
+// script once per matrix entry, each with its own GRIB2_FORECAST_HOUR
+// (3, 6, 9, ... 72), in parallel, rather than once with the default.
 
 var fs = require("fs");
 var path = require("path");

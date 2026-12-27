@@ -3,8 +3,13 @@ name: Render Domain Layers
 # Fires once daily at 09:00 UTC, 9h after the 00Z cycle - the same
 # post-cycle delay policy grib2_solarchvision's own xml-export.yml uses
 # for its own 00Z-run export, for the same reason (giving every one of
-# the 8 domains below time to actually publish their 00Z/forecast-hour-24
-# file before this workflow goes looking for it).
+# the 8 domains below time to actually publish their 00Z run before this
+# workflow goes looking for it). One run now renders every 3-hourly
+# forecast hour from 3 to 72 (see the render job's own matrix below), not
+# just forecast hour 24, so this delay is sized for the earliest
+# (forecast-hour-3) files each domain publishes, not the last - later
+# forecast hours simply tend to land well before their own matrix job
+# gets scheduled a few minutes into the run.
 on:
   schedule:
     - cron: '0 9 * * *'
@@ -16,6 +21,19 @@ permissions:
 jobs:
   render:
     runs-on: ubuntu-latest
+    strategy:
+      # One job per forecast hour, run in parallel rather than one job
+      # looping over 24 hours sequentially - each hour is independent
+      # (its own set of fetches, its own set of renders) and matrix jobs
+      # already give each one its own runner/IP, so this is also kinder
+      # to dd.weather.gc.ca/nomads.ncep.noaa.gov than 24x the requests
+      # from one sequential job would be. fail-fast is off because a
+      # fetch failure for one hour (see below) says nothing about any
+      # other hour - renderAllDomains.js's own per-domain
+      # keep-going-on-failure is this same reasoning one level down.
+      fail-fast: false
+      matrix:
+        forecast_hour: [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60, 63, 66, 69, 72]
     steps:
       - name: Checkout Code
         uses: actions/checkout@v6
@@ -35,22 +53,33 @@ jobs:
       # domains (GEPS, REPS, GDPS, RDPS, HRDPS, GFS, HRRR, RRFS - IFS is
       # not supported by fetchLinks.js and is skipped), derives windspd,
       # and renders flat + 3 fixed local views (Toronto/Montreal/
-      # Vancouver, 100km) for both fields. One domain failing doesn't
-      # stop the others (see renderAllDomains.js's own header comment),
-      # but the step - and so this job - still fails if any domain did,
-      # so a silently broken domain doesn't go unnoticed.
+      # Vancouver, 100km) for both fields, at this job's own forecast
+      # hour (GRIB2_FORECAST_HOUR - renderAllDomains.js's own existing
+      # override, previously only used for manual/debug runs). One
+      # domain failing doesn't stop the others (see renderAllDomains.js's
+      # own header comment), but the step - and so this job - still
+      # fails if any domain did, so a silently broken domain doesn't go
+      # unnoticed. Note some domains don't publish this far out (e.g.
+      # HRDPS/HRRR/RRFS's own native forecast range ends well before
+      # 72h), so later-hour jobs are expected to report some domains as
+      # failed (a 404, not a bug) while still rendering every domain that
+      # does publish that far.
       - name: Download and render domain layers
+        env:
+          GRIB2_FORECAST_HOUR: ${{ matrix.forecast_hour }}
         run: node scripts/renderAllDomains.js render-output
 
-      # Uploaded even if the step above failed, so a run where only some
-      # domains succeeded still leaves whatever did succeed inspectable,
-      # same "partial results over no results" choice
+      # One artifact per forecast hour (upload-artifact@v4 doesn't allow
+      # multiple concurrent jobs to share one artifact name), uploaded
+      # even if the step above failed, so a run where only some domains
+      # succeeded at this hour still leaves whatever did succeed
+      # inspectable, same "partial results over no results" choice
       # grib2_solarchvision's own collect-all-models job makes.
       - name: Upload rendered images
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: domain-layer-renders
+          name: domain-layer-renders-fh${{ matrix.forecast_hour }}
           path: render-output
           if-no-files-found: warn
           retention-days: 2
