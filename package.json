@@ -15,6 +15,7 @@
     "ringSamples.js",
     "postprocess.js",
     "describe.js",
+    "windDerive.js",
     "stationDocument.js",
     "stationDocumentFile.js",
     "dist/grib2class.browser.js",

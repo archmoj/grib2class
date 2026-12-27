@@ -56,6 +56,7 @@ thanks.
     -   [Why `distRing=0`/`1`/`2` instead of a plain nearest point](#why-distring012-instead-of-a-plain-nearest-point)
 -   [Post-processing and visualization (`postprocess`)](#post-processing-and-visualization-postprocess)
 -   [Describing a decoded grid (`describe`)](#describing-a-decoded-grid-describe)
+-   [Deriving wind speed/direction (`windDerive`)](#deriving-wind-speeddirection-windderive)
 -   [Bundled third-party code](#bundled-third-party-code)
 -   [Supported GRIB2 formats](#supported-grib2-formats)
 -   [From source (for development)](#from-source-for-development)
@@ -104,9 +105,9 @@ myGrid.parse(fs.readFileSync("./some-file.grib2"));
 ```
 
 (This applies to every `require(...)` example in this README, `grib2class/ringSamples`/
-`grib2class/jpeg2000decoder`/`grib2class/postprocess`/`grib2class/describe`
-included - swap `require("x")` for `import x from "x"`, or
-`import { y, z } from "x"` for the named exports those four subpaths
+`grib2class/jpeg2000decoder`/`grib2class/postprocess`/`grib2class/describe`/
+`grib2class/windDerive` included - swap `require("x")` for `import x from "x"`, or
+`import { y, z } from "x"` for the named exports those five subpaths
 publish, e.g. `import { computeRatios } from "grib2class/postprocess"`.)
 
 `.parse(bytes)` accepts a `Buffer` (Node.js) or anything else `fileBytes`
@@ -142,16 +143,18 @@ dependencies, just one file and one global:
 Pin a specific version, e.g. `grib2class@2.0.0`, for anything other
 than local experimentation - `@2` always resolves to the newest 2.x.)
 
-`ringSamples`/`jpeg2000decoder`/`postprocess`/`describe` - published as
-their own `require("grib2class/ringSamples")`/
+`ringSamples`/`jpeg2000decoder`/`postprocess`/`describe`/`windDerive` -
+published as their own `require("grib2class/ringSamples")`/
 `require("grib2class/jpeg2000decoder")`/`require("grib2class/postprocess")`/
-`require("grib2class/describe")` subpaths for Node, see "Options",
-["Why `distRing=0`/`1`/`2`..."](#why-distring012-instead-of-a-plain-nearest-point)
-and ["Post-processing and visualization"](#post-processing-and-visualization-postprocess)
+`require("grib2class/describe")`/`require("grib2class/windDerive")`
+subpaths for Node, see "Options",
+["Why `distRing=0`/`1`/`2`..."](#why-distring012-instead-of-a-plain-nearest-point),
+["Post-processing and visualization"](#post-processing-and-visualization-postprocess)
+and ["Deriving wind speed/direction"](#deriving-wind-speeddirection-windderive)
 below - have no subpath to reach from a single `<script>`-tag global, so
 they're attached directly to the constructor instead, the same way in
 both environments: `grib2class.ringSamples`/`grib2class.jpeg2000decoder`/
-`grib2class.postprocess`/`grib2class.describe`.
+`grib2class.postprocess`/`grib2class.describe`/`grib2class.windDerive`.
 (Node gets this too, purely additively - `require("grib2class").ringSamples`
 works there as well, alongside the existing subpath require, not instead
 of it.)
@@ -713,6 +716,78 @@ myGrid.parse(fs.readFileSync("./HRRR.grib2"));
 
 console.log(describe.describeVariable(myGrid)); // e.g. "Temperature (K)"
 console.log(describe.formatValidTime(myGrid)); // e.g. "2026-03-23 12Z"
+```
+
+## Deriving wind speed/direction (`windDerive`)
+
+A decoded wind field only ever gives you U/V components (`windU`/`windV`)
+- eastward/northward, or grid-relative, depending on the message's own
+`ResolutionAndComponentFlags`/`Flag_BitNumbers` (see "Options" above) -
+never speed/direction directly, matching how CMC/NOAA actually publish
+wind: as two component fields grib2class decodes like any other field,
+not as a third "windspd"/"winddir" message
+([`grib2_solarchvision`](https://github.com/archmoj/grib2_solarchvision)'s
+own `App.java` never fetches those as their own GRIB2 message either,
+always deriving them the same way below - some domains do also publish
+real `WIND`/`WDIR` fields of their own, but deriving stays the one
+approach that works the same way across every domain). `windDerive`,
+published the same way as `postprocess`/`describe` above
+(`require("grib2class/windDerive")`/`grib2class.windDerive`), is that
+derivation - ported 1:1 from `App.java`'s own
+`windVectorsAreGridRelative()`/`gridRelativeToEarthRelativeWind()` and
+its `WIND_SPEED`/`WIND_DIR` formulas:
+
+- `windVectorsAreGridRelative(grid)` - reads a decoded grid's own
+  `Flag_BitNumbers` to say whether its U/V components are resolved
+  relative to the grid's own x/y axes (need rotating before they mean
+  anything in compass terms) or already relative to true east/north.
+  Read per message, never assumed from the domain name - the same
+  message can publish either convention depending on the producer.
+- `gridRelativeToEarthRelativeWind(grid, ix, iy, uGrid, vGrid)` -
+  rotates one grid-relative `(u, v)` sample at grid point `(ix, iy)`
+  into earth-relative `(u, v)` (east, north). Works for any projection
+  `grid.getLonLat()` supports, with no per-projection special-casing: it
+  measures the true compass bearing of a tiny step in the grid's own
+  local "+y" direction, which is exactly the angle to rotate by at that
+  point.
+- `bearingBetween(lon1, lat1, lon2, lat2)` - the compass bearing (0-360,
+  0 = north) from one lon/lat point to another; the small geodesy helper
+  the rotation above is built on, exposed on its own since it's
+  independently useful.
+- `deriveWindSpeedDirection(grid, ix, iy, uGrid, vGrid)` - the one
+  function most callers want: rotates only when
+  `windVectorsAreGridRelative` says to, then returns
+  `{ speed, direction }` - `speed` in the same units as `uGrid`/`vGrid`
+  (m/s for CMC/NOAA's own `UGRD`/`VGRD`), `direction` in degrees (0-360,
+  meteorological convention - the direction the wind is blowing FROM,
+  clockwise from true north).
+
+Verified against real data, not just self-consistency: CMC's HRDPS
+domain turns out to also publish real `WIND`/`WDIR` fields of its own
+(alongside `UGRD`/`VGRD`) - decoding those and comparing them
+point-for-point against what `deriveWindSpeedDirection` computes from
+that same run's `UGRD`/`VGRD` alone, across the full 2540x1290 grid, matches
+CMC's own published numbers to within GRIB2 packing precision (see
+[`test/windDerive.test.js`](test/windDerive.test.js) and its own real
+fixtures in `test/grib2_samples/HRDPS-wind-verify-*.grib2`).
+
+```js
+var grib2class = require("grib2class");
+var windDerive = require("grib2class/windDerive");
+var fs = require("fs");
+
+var windUGrid = new grib2class({ numMembers: 1 });
+windUGrid.parse(fs.readFileSync("./HRDPS-UGRD.grib2"));
+var windVGrid = new grib2class({ numMembers: 1 });
+windVGrid.parse(fs.readFileSync("./HRDPS-VGRD.grib2"));
+
+var ix = 1000, iy = 500;
+var result = windDerive.deriveWindSpeedDirection(
+    windUGrid, ix, iy,
+    windUGrid.DataValues[0][iy * windUGrid.Nx + ix],
+    windVGrid.DataValues[0][iy * windUGrid.Nx + ix]
+);
+console.log(result); // e.g. { speed: 4.2, direction: 231.5 }
 ```
 
 ## Bundled third-party code
