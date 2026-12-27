@@ -4,10 +4,10 @@ name: Build Domain Layers
 # post-cycle delay policy grib2_solarchvision's own xml-export.yml uses
 # for its own 00Z-run export, for the same reason (giving every one of
 # the 8 domains below time to actually publish their 00Z run before this
-# workflow goes looking for it). One run now builds every 3-hourly
-# forecast hour from 3 to 72 (see generate-matrix below), not just
+# workflow goes looking for it). One run now builds every 6-hourly
+# forecast hour from 6 to 72 (see generate-matrix below), not just
 # forecast hour 24, so this delay is sized for the earliest
-# (forecast-hour-3) files each domain publishes, not the last - later
+# (forecast-hour-6) files each domain publishes, not the last - later
 # forecast hours simply tend to land well before their own matrix job
 # gets scheduled a few minutes into the run.
 #
