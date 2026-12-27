@@ -272,3 +272,83 @@ test(".parse(): CCSDS recommended lossless compression (Template 5.42) decodes a
     var mean = sum / decoded.length;
     assert.ok(mean > 250 && mean < 300, "mean value " + mean + " should be physically plausible");
 });
+
+// ECMWF cloud-cover percent fix (2026-12-27): ECMWF (IdentificationOfCentre
+// 98) reports Total/Low/Medium/High Cloud Cover (ParameterCategory 6,
+// ParameterNumber 1/3/4/5 - info.js's own table says "(%)" for all 4) as a
+// 0-1 fraction instead of a true percent, a real-world encoder quirk
+// mirroring grib2_solarchvision's own, already-shipped
+// SCALE_PERCENT_LAYERS_ECMWF() in App.java - see grib2class.js's own
+// comment just above its equivalent fix for the full rationale. These
+// tests patch simple-packing-ramp-496pts.grib2 (the same real fixture the
+// very first test above uses) rather than building bytes from scratch:
+// that fixture's own Section 1 already has IdentificationOfCentre === 98
+// (confirmed byte-for-byte below), so only Section 4's ParameterCategory/
+// ParameterNumber octets (10/11, at byte offsets 118/119 - Section 4
+// starts at byte 109: length(4) + number(1) + NV(2) + PDT-number(2) = 9
+// bytes of header before ParameterCategory) need patching to land on a
+// cloud-cover parameter; nothing else about the message changes.
+function loadPatchedSimplePackingFixture (parameterCategory, parameterNumber) {
+    var bytes = Buffer.from(loadFixture("simple-packing-ramp-496pts.grib2"));
+    assert.equal(bytes.readUInt16BE(21), 98, "fixture's own IdentificationOfCentre must already be ECMWF (98) for this helper to mean what its name says");
+    bytes[118] = parameterCategory;
+    bytes[119] = parameterNumber;
+    return bytes;
+}
+
+test(".parse(): ECMWF Total Cloud Cover (ParameterCategory 6, ParameterNumber 1) is scaled from a 0-1 fraction to a true percent", function () {
+    var g = new grib2class({ numMembers: 1, log: false });
+    g.parse(loadPatchedSimplePackingFixture(6, 1));
+
+    assert.equal(g.IdentificationOfCentre, 98);
+    assert.equal(g.CategoryOfParametersByProductDiscipline, 6);
+    assert.equal(g.ParameterNumberByProductDisciplineAndParameterCategory, 1);
+
+    var decoded = g.DataValues[0];
+    for (var i = 0; i < decoded.length; i++) {
+        assert.equal(decoded[i], (i % 50) * 100, "mismatch at grid point " + i);
+    }
+});
+
+test(".parse(): ECMWF Low/Medium/High Cloud Cover (ParameterNumber 3/4/5) are scaled the same way as Total Cloud Cover", function () {
+    [3, 4, 5].forEach(function (parameterNumber) {
+        var g = new grib2class({ numMembers: 1, log: false });
+        g.parse(loadPatchedSimplePackingFixture(6, parameterNumber));
+
+        var decoded = g.DataValues[0];
+        assert.equal(decoded[0], 0);
+        assert.equal(decoded[1], 100);
+        assert.equal(decoded[49], 4900);
+        assert.equal(decoded[50], 0); // wraps, same as the unscaled fixture's own 0 % 50
+    });
+});
+
+test(".parse(): a non-cloud ECMWF parameter (ParameterCategory 0, Temperature) is left unscaled", function () {
+    var g = new grib2class({ numMembers: 1, log: false });
+    // ParameterCategory/Number 0/0 is exactly what the unpatched fixture
+    // already has (Temperature) - patching to the same values here keeps
+    // this test's intent explicit rather than relying on the fixture's
+    // own untouched defaults.
+    g.parse(loadPatchedSimplePackingFixture(0, 0));
+
+    assert.equal(g.IdentificationOfCentre, 98);
+    var decoded = g.DataValues[0];
+    for (var i = 0; i < decoded.length; i++) {
+        assert.equal(decoded[i], i % 50, "a non-cloud ECMWF parameter must not be scaled");
+    }
+});
+
+test(".parse(): a Cloud-category parameter from a non-ECMWF centre is left unscaled", function () {
+    var bytes = loadPatchedSimplePackingFixture(6, 1); // Total Cloud Cover
+    bytes.writeUInt16BE(7, 21); // IdentificationOfCentre 7 = NCEP, not ECMWF
+
+    var g = new grib2class({ numMembers: 1, log: false });
+    g.parse(bytes);
+
+    assert.equal(g.IdentificationOfCentre, 7);
+    assert.equal(g.CategoryOfParametersByProductDiscipline, 6);
+    var decoded = g.DataValues[0];
+    for (var i = 0; i < decoded.length; i++) {
+        assert.equal(decoded[i], i % 50, "a non-ECMWF centre's Cloud Cover must not be scaled, even with the same parameter numbers ECMWF uses");
+    }
+});

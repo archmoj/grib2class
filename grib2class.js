@@ -1906,6 +1906,47 @@ module.exports = function /* class */ GRIB2CLASS (options) {
                 })(this);
             }
         }
+
+        // ECMWF (IdentificationOfCentre === 98) reports several Cloud
+        // (ParameterCategory 6) fields whose own GRIB2 table entry
+        // (info.js's ParameterNumberByProductDisciplineAndParameterCategory_0_6)
+        // says "(%)" - Total/Low/Medium/High Cloud Cover, parameter
+        // numbers 1/3/4/5 - as a 0-1 fraction instead, a real-world
+        // encoder quirk the table itself says nothing about. This
+        // mirrors grib2_solarchvision's own, already-shipped
+        // SCALE_PERCENT_LAYERS_ECMWF() in App.java (same 4 parameter
+        // numbers, same ECMWF-only scope, same *100 fix, done as its own
+        // explicit post-processing pass there too, deliberately not
+        // folded into the BB/DD/RR reconstruction above) - see that
+        // method's own comment for why it's scoped to exactly these 4
+        // rather than every "(%)" parameter table entry. Scaling after
+        // every Data Representation Template's own decode above (rather
+        // than inside each one) means this applies identically
+        // regardless of which template (simple/complex packing, JPEG
+        // 2000, PNG, or CCSDS/AEC) the message happens to use.
+        if (
+            (this.IdentificationOfCentre === 98) &&
+            (this.DisciplineOfProcessedData === 0) && // Meteorological products
+            (this.CategoryOfParametersByProductDiscipline === 6) && // Cloud
+            (
+                (this.ParameterNumberByProductDisciplineAndParameterCategory === 1) || // Total Cloud Cover
+                (this.ParameterNumberByProductDisciplineAndParameterCategory === 3) || // Low Cloud Cover
+                (this.ParameterNumberByProductDisciplineAndParameterCategory === 4) || // Medium Cloud Cover
+                (this.ParameterNumberByProductDisciplineAndParameterCategory === 5)    // High Cloud Cover
+            )
+        ) {
+            (function (lThis) {
+                for (var m = 0; m < lThis.DataValues.length; m += 1) {
+                    var values = lThis.DataValues[m];
+                    if (!values) continue;
+                    for (var q = 0; q < values.length; q += 1) {
+                        if (values[q] !== undefined) {
+                            values[q] *= 100;
+                        }
+                    }
+                }
+            })(this);
+        }
     };
 
     this.parse = function (bytes) {
