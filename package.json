@@ -45,7 +45,15 @@
     "solarchvision",
     "post-processing",
     "javascript",
-    "node.js"
+    "node.js",
+    "jpeg2000",
+    "ccsds",
+    "decoder",
+    "weather",
+    "forecast",
+    "meteo",
+    "ensemble",
+    "deterministic"
   ],
   "author": "Mojtaba Samimi",
   "license": "MIT",
