@@ -106,6 +106,11 @@
 // one bit - it is a require() of ordinary, already-headless code, not a
 // reach for a global.
 var ringSamples = require("./ringSamples.js");
+var trigDeg = require("./trigDeg.js");
+var sinDeg = trigDeg.sinDeg;
+var cosDeg = trigDeg.cosDeg;
+var asinDeg = trigDeg.asinDeg;
+var atan2Deg = trigDeg.atan2Deg;
 
 // Browser port of test-support/basicPlotRender.js's rendering algorithm
 // (see that file's own header comment for the full derivation - this
@@ -640,7 +645,7 @@ function unprojectFromScreen (screenX, screenY, lon0, sinLat0, cosLat0, cosRoll,
     sinLat = Math.max(-1, Math.min(1, sinLat));
     var X = cosLat0 * vz - sinLat0 * vy;
 
-    var lat = Math.asin(sinLat);
+    var latDeg = asinDeg(sinLat);
     // vx = cosLat*sin(dLon), X = cosLat*cos(dLon) - atan2 only needs
     // their ratio, so the shared cosLat factor (always >= 0 here, since
     // lat is always in [-90, 90]) cancels out without ever needing to
@@ -648,7 +653,7 @@ function unprojectFromScreen (screenX, screenY, lon0, sinLat0, cosLat0, cosRoll,
     var dLon = Math.atan2(vx, X);
     var lon = lon0 + dLon;
 
-    return [lon * 180 / Math.PI, lat * 180 / Math.PI];
+    return [lon * 180 / Math.PI, latDeg];
 }
 
 // Angle (degrees) of screen vector (dx, dy) - pixels, Y growing
@@ -656,7 +661,7 @@ function unprojectFromScreen (screenX, screenY, lon0, sinLat0, cosLat0, cosRoll,
 // clockwise positive". A caller drawing a rotated glyph that points up
 // at rotate(0deg) can feed this straight into that rotation.
 function screenAngleDeg (dx, dy) {
-    return (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360;
+    return (atan2Deg(dx, -dy) + 360) % 360;
 }
 
 // What true compass bearing "screen up" actually represents at this
@@ -845,9 +850,8 @@ function renderGridToGlobeCanvas (canvas, grid, ratios, orientation, createCanva
     // treated as "center" - mathematically exactly a polar-axis
     // rotation, with no extra math needed anywhere else.
     var lon0 = midLonLat[0] * Math.PI / 180 + orientation.yaw;
-    var lat0 = midLonLat[1] * Math.PI / 180;
-    var sinLat0 = Math.sin(lat0);
-    var cosLat0 = Math.cos(lat0);
+    var sinLat0 = sinDeg(midLonLat[1]);
+    var cosLat0 = cosDeg(midLonLat[1]);
     var cosRoll = Math.cos(orientation.roll);
     var sinRoll = Math.sin(orientation.roll);
     var cosPitch = Math.cos(orientation.pitch);
@@ -953,7 +957,12 @@ function renderGridToGlobeCanvas (canvas, grid, ratios, orientation, createCanva
     var probeLon = midLonLat[0];
     var probeLat = midLonLat[1];
     var lon0Deg = ((lon0 * 180 / Math.PI) % 360 + 360) % 360;
-    var lat0Deg = lat0 * 180 / Math.PI;
+    // lat0 (radians) no longer exists as its own local - sinLat0/cosLat0
+    // above come straight from sinDeg(midLonLat[1])/cosDeg(midLonLat[1])
+    // now, and midLonLat[1] IS lat0 in degrees already (the exact value
+    // lat0 was built from), so this skips a needless degrees->radians->
+    // degrees round trip rather than redoing it.
+    var lat0Deg = midLonLat[1];
     var viewIxIy = grid.getIxIy(lon0Deg, lat0Deg);
     var viewIx = Math.round(viewIxIy[0]);
     var viewIy = Math.round(viewIxIy[1]);
@@ -1297,7 +1306,7 @@ function drawGlobeGraticule (ctx, basis, size) {
 // no longer flattened onto a local tangent plane.
 function drawLocalWindowOnGlobe (ctx, basis, where) {
     var KM_PER_DEG_LAT = 111.32;
-    var cosLat = Math.cos(where.lat * Math.PI / 180);
+    var cosLat = cosDeg(where.lat);
     var kmPerDegLon = KM_PER_DEG_LAT * Math.max(0.01, cosLat);
     var halfLatDeg = where.radiusKm / KM_PER_DEG_LAT;
     var halfLonDeg = where.radiusKm / kmPerDegLon;
@@ -1453,7 +1462,7 @@ function makeLocalProjector (centerLat, centerLon, radiusKm, size) {
     var cy = size / 2;
     var scale = size / (2 * radiusKm); // canvas pixels per kilometer
     var KM_PER_DEG_LAT = 111.32;
-    var cosLat = Math.cos(centerLat * Math.PI / 180);
+    var cosLat = cosDeg(centerLat);
     // A degenerate cosLat (a window centered within a hair of either
     // pole) would make a degree of longitude span ~0km, i.e. an
     // effectively infinite east/west stretch - not a real scenario for
@@ -1502,7 +1511,7 @@ function makeLocalProjector (centerLat, centerLon, radiusKm, size) {
 // overlap at all.
 function computeLocalIndexWindow (grid, centerLat, centerLon, radiusKm) {
     var KM_PER_DEG_LAT = 111.32;
-    var cosLat = Math.cos(centerLat * Math.PI / 180);
+    var cosLat = cosDeg(centerLat);
     var kmPerDegLon = KM_PER_DEG_LAT * Math.max(0.01, cosLat);
     var dLatDeg = radiusKm / KM_PER_DEG_LAT;
     var dLonDeg = radiusKm / kmPerDegLon;
@@ -2153,9 +2162,8 @@ function makeGlobeProjector (grid, orientation, size) {
     var ny = grid.Ny;
     var midLonLat = grid.getLonLat(Math.floor((nx - 1) / 2), Math.floor((ny - 1) / 2));
     var lon0 = midLonLat[0] * Math.PI / 180 + orientation.yaw;
-    var lat0 = midLonLat[1] * Math.PI / 180;
-    var sinLat0 = Math.sin(lat0);
-    var cosLat0 = Math.cos(lat0);
+    var sinLat0 = sinDeg(midLonLat[1]);
+    var cosLat0 = cosDeg(midLonLat[1]);
     var cosRoll = Math.cos(orientation.roll);
     var sinRoll = Math.sin(orientation.roll);
     var cosPitch = Math.cos(orientation.pitch);
