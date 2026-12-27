@@ -21,11 +21,16 @@ name: Build Domain Layers
 # rather than just accepting. Three layers, cheapest first: (1) each
 # individual HTTP fetch already retries in-process
 # (buildDomainLayers.js's own withRetries()); (2) the whole "build" step
-# retries via nick-fields/retry if a hour's run still fails outright;
+# retries via nick-fields/retry if an hour's run still fails outright;
 # (3) reconcile/repair below catch what both of those missed - a hole in
 # one domain's output within an otherwise-"successful" job, or a job
 # that failed even its own step-level retry - and re-run exactly those
-# forecast hours, nothing more, on fresh runners.
+# forecast hours, nothing more, on fresh runners. Layers (2) and (3) are
+# themselves domain-aware, not just hour-aware: a retry or repair only
+# re-fetches/re-renders the domains that actually failed, not every
+# domain for that hour all over again - see
+# buildDomainLayers.js's own domainOutputAlreadyComplete() and repair's
+# own "Download this hour's existing partial artifact" step.
 on:
   schedule:
     - cron: '0 9 * * *'
@@ -108,11 +113,12 @@ jobs:
       # xml-export.yml uses for its own per-leg export/repair steps): a
       # whole-job connectivity blip (not just a single fetch - see this
       # workflow's own header comment on the three retry layers) gets one
-      # extra full attempt here, re-running every domain for this hour
-      # from scratch. That's safe to repeat - buildDomainLayers.js's own
-      # output filenames are deterministic per (day, forecast hour,
-      # domain, field, view), so a retry just overwrites the same files
-      # rather than accumulating stale ones.
+      # extra attempt here. build-output/ is the same directory, on the
+      # same runner, across both attempts, so the second attempt doesn't
+      # redo every domain from scratch - buildDomainLayers.js's own
+      # domainOutputAlreadyComplete() skips any domain whose full set of
+      # files the first attempt already wrote, and only chases the ones
+      # that actually failed.
       - name: Fetch, decode, post-process and render domain layers
         uses: nick-fields/retry@v4
         env:
@@ -239,6 +245,26 @@ jobs:
 
       - name: Install dependencies
         run: npm install
+
+      # Seeds build-output/ with whatever this forecast hour's own
+      # artifact from `build` already contains (a partial one, by
+      # construction - reconcile only flags an hour missing a domain or
+      # two, not necessarily all of them), so the repair attempt below
+      # can skip any domain that already succeeded there and only chase
+      # the ones reconcile actually flagged - see buildDomainLayers.js's
+      # own domainOutputAlreadyComplete() for the skip check this relies
+      # on. continue-on-error: true because an hour whose own build job
+      # never reached its upload step at all (a total failure, not a
+      # partial one - e.g. even build's own nick-fields/retry couldn't
+      # get through) has no artifact to download yet, which is an
+      # expected case here, not a real error; the repair step below
+      # still builds every domain from scratch when that happens.
+      - name: Download this hour's existing partial artifact (if any)
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: domain-layers-fh${{ matrix.forecast_hour }}
+          path: build-output
 
       - name: Repair domain layers (forecast hour ${{ matrix.forecast_hour }})
         uses: nick-fields/retry@v4

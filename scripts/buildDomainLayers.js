@@ -18,7 +18,13 @@
 // CI visibly flags it. A domain whose own native forecast range doesn't
 // reach the requested hour (see fetchLinks.js's own
 // maxForecastHourFor()) is skipped outright, before any of the 4 steps
-// above, rather than attempted and failed.
+// above, rather than attempted and failed. A domain that already has
+// every one of its 12 expected files sitting in OUT_DIR from an earlier
+// attempt (see domainOutputAlreadyComplete() below) is skipped the same
+// way - this is what lets build-domain-layers.yml's own nick-fields/
+// retry and repair-job re-invocations resume (only the domains that
+// actually failed get redone) rather than rebuilding every domain from
+// scratch on every attempt.
 //
 // Every filename is <validTime>_<field>-<view>_<DOMAIN>_<runHour>Z.png -
 // e.g. "20261227T00Z_windspd-local-Toronto_HRDPS_00Z.png" - the valid
@@ -202,6 +208,47 @@ function outputFilename (validTime, fieldLabel, viewLabel, domain, runHourStr) {
     return validTime + "_" + fieldLabel + "-" + viewLabel + "_" + domain + "_" + runHourStr + "Z.png";
 }
 
+// The 12 filenames (3 fields x [flat + one per renderDomainLayer.js's
+// own STATIONS]) one successful domain always produces - reusing
+// STATIONS here rather than a second, hand-copied view-label list keeps
+// this in lockstep with writeViews()/renderFieldViews()'s own actual
+// output shape, the same one-authoritative-source reasoning
+// fetchLinks.js's own maxForecastHourFor() comment gives.
+var FIELD_LABELS = ["drybulb", "windspd", "winddir"];
+function expectedOutputFilenames (validTime, domain, runHourStr) {
+    var viewLabels = ["flat"].concat(renderDomainLayer.STATIONS.map(function (station) {
+        return "local-" + station.name;
+    }));
+    var filenames = [];
+    FIELD_LABELS.forEach(function (fieldLabel) {
+        viewLabels.forEach(function (viewLabel) {
+            filenames.push(outputFilename(validTime, fieldLabel, viewLabel, domain, runHourStr));
+        });
+    });
+    return filenames;
+}
+
+// Lets a retried/repaired attempt resume rather than redo: both
+// build-domain-layers.yml's own nick-fields/retry (same job, same
+// runner, so OUT_DIR already has whatever the first attempt wrote) and
+// its repair job (a fresh runner, but seeded first from this hour's own
+// existing partial artifact - see that job's own "Download this hour's
+// existing partial artifact" step) call this script again with the same
+// OUT_DIR contents already in place. Without this check, either one
+// would re-fetch and re-render every domain from scratch, including the
+// ones that already succeeded, on every attempt - wasteful, and exactly
+// the "do we only attempt the domains that failed?" gap worth closing
+// rather than accepting. A domain only counts as already complete when
+// every one of its 12 expected files is present; any single missing
+// file (a partially-written domain from an attempt that died mid-way)
+// still gets retried in full, since buildDomain() below has no
+// per-field/per-view resumption of its own.
+function domainOutputAlreadyComplete (validTime, domain, runHourStr) {
+    return expectedOutputFilenames(validTime, domain, runHourStr).every(function (filename) {
+        return fs.existsSync(path.join(OUT_DIR, filename));
+    });
+}
+
 function writeViews (validTime, domain, runHourStr, fieldLabel, views) {
     fs.writeFileSync(path.join(OUT_DIR, outputFilename(validTime, fieldLabel, "flat", domain, runHourStr)), views.flat.png);
     Object.keys(views.local).forEach(function (station) {
@@ -243,6 +290,10 @@ async function main () {
         if (when.forecastHour > maxHour) {
             console.log("[" + domain + "] skipped: forecast hour " + when.forecastHour +
             " is past this domain's own " + maxHour + "h native range at " + runHourStr + "Z.");
+            continue;
+        }
+        if (domainOutputAlreadyComplete(validTime, domain, runHourStr)) {
+            console.log("[" + domain + "] already complete, skipping (resumed from a previous attempt).");
             continue;
         }
         try {
