@@ -15,7 +15,7 @@
        in isolation). Ordinary prose (h1, p, labels, options) stays at
        the browser default (1rem) and isn't part of this scale. */
     :root {
-        --font-size-heading: 0.95rem; /* column headings: "Flat", "Globe", "Decoded info" */
+        --font-size-heading: 0.95rem; /* column headings: "Flat", "Globe", the attribution line */
         --font-size-meta: 0.85rem;    /* secondary text: notes, drop zone, info panel, hover tooltip */
     }
     body {
@@ -358,18 +358,15 @@
        keep their original full size, nothing here shrinks them - and
        puts it where it's actually visible without scrolling, since
        top-row is the first thing on the page. flex-grow:0 keeps it from
-       stretching wide and turning into a hard-to-scan wall of monospace
-       text; it just sits at its own compact width in whatever space
-       intro-col's max-width leaves beside it. */
+       stretching wider still and taking over the row, but the 320px it
+       started at wrapped several of #info's own longer lines (the
+       "run: ... forecast: ... valid: ..." line especially) onto a
+       second line even on an ordinary desktop window - widened to fit
+       those on one line instead, still well short of crowding out
+       intro-col's own 40rem on anything but a narrow window. */
     .info-col {
-        flex: 0 1 320px;
-        min-width: 260px;
-    }
-    .info-col h2 {
-        font-size: var(--font-size-heading);
-        font-weight: 600;
-        margin: 0 0 0.35rem;
-        color: #444;
+        flex: 0 1 460px;
+        min-width: 340px;
     }
     #info {
         white-space: pre-wrap;
@@ -384,19 +381,21 @@
         min-height: 2rem;
     }
     /* Data-source credit, set per sample/upload by render.js's own
-       attributionFor() - the same "Based on data of the <agency>" idea
-       grib2_solarchvision's own App.java draws as a line above its
-       render (right-aligned there too; its own top-right is this
-       column's own top here, since .info-col already sits at the
-       page's top-right - see .info-col's own comment above). Right-
-       aligned and visually quieter (italic, muted) than the "Decoded
-       info" heading above it, since it's a credit line, not part of the
-       decoded data itself - sits in front of (above) #info rather than
-       inside it so it stays legible even before anything is decoded. */
+       describeAttribution() call - the same "Based on data of the
+       <agency>" idea grib2_solarchvision's own App.java draws as a line
+       above its render (right-aligned there too; its own top-right is
+       this column's own top here, since .info-col sits at the page's
+       top-right). Doubles as this panel's own heading now that there's
+       no separate "Decoded info" <h2> above it - bold, same weight as
+       the "Flat"/"Globe" headings elsewhere on the page, rather than
+       the quieter italic/muted treatment a plain credit line would get
+       if the heading were still there. Still right-aligned and still
+       sits in front of (above) #info rather than inside it, so it stays
+       legible even before anything is decoded. */
     .attribution {
-        font-size: var(--font-size-meta);
-        font-style: italic;
-        color: #666;
+        font-size: var(--font-size-heading);
+        font-weight: 600;
+        color: #444;
         text-align: right;
         margin: 0 0 0.35rem;
     }
@@ -763,7 +762,6 @@
         </details>
     </div>
     <div class="info-col">
-        <h2>Decoded info</h2>
         <div id="attribution" class="attribution"></div>
         <pre id="info"></pre>
     </div>
