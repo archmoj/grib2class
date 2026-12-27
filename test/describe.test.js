@@ -63,6 +63,29 @@ test("describeLevel()/describeType(): null when grid.meta itself is missing", fu
     assert.equal(describe.describeType(fakeGrid), null);
 });
 
+// ---- describeAttribution ----
+
+test("describeAttribution(): a real grid's own originating centre (ECMWF, code 98) gets the short agency name", function () {
+    var g = parseSmallFixture();
+    assert.equal(g.IdentificationOfCentre, 98);
+    assert.equal(describe.describeAttribution(g), "Based on data of the European Centre for Medium-Range Weather Forecasts (ECMWF)");
+});
+
+test("describeAttribution(): CMC (code 54) and NOAA/NCEP (code 7) also get their own short agency names", function () {
+    assert.equal(describe.describeAttribution({ IdentificationOfCentre: 54 }), "Based on data of the Canadian Meteorological Centre (CMC)");
+    assert.equal(describe.describeAttribution({ IdentificationOfCentre: 7 }), "Based on data of the National Centers for Environmental Prediction (NCEP/NOAA)");
+});
+
+test("describeAttribution(): any other centre falls back to grid.meta's own resolved (long, official) name", function () {
+    var fakeGrid = { IdentificationOfCentre: 34, meta: { IdentificationOfCentre: "Tokyo (RSMC), Japan Meteorological Agency" } };
+    assert.equal(describe.describeAttribution(fakeGrid), "Based on data of the Tokyo (RSMC), Japan Meteorological Agency");
+});
+
+test("describeAttribution(): null when the centre is unrecognized and grid.meta has nothing to fall back to", function () {
+    assert.equal(describe.describeAttribution({ IdentificationOfCentre: 34, meta: null }), null);
+    assert.equal(describe.describeAttribution({ IdentificationOfCentre: 34 }), null);
+});
+
 // ---- formatRunTime/formatForecastTime/formatValidTime ----
 
 test("formatRunTime(): zero-pads a real grid's own Section 1 reference time", function () {

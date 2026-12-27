@@ -96,6 +96,29 @@ function describeType (grid) {
     return (grid.meta && grid.meta.TypeOfData) || null;
 }
 
+// grid.IdentificationOfCentre (Section 1's raw originating/generating-
+// centre code - e.g. 54 = Montreal/CMC, 7 = NCEP/NOAA, 98 = ECMWF) gets
+// a short, commonly-recognized agency name for these three specifically
+// - the same special-casing grib2_solarchvision's own App.java uses for
+// the "Based on data of the <agency>" credit line it draws above its own
+// render (CMC/NOAA/ECMWF get a friendly name there too; everything else
+// falls back to the raw decoded centre name). Any other centre here
+// falls back to grid.meta.IdentificationOfCentre, the long official name
+// grib2class.js's own info.js lookup table already resolves (e.g. "Tokyo
+// (RSMC), Japan Meteorological Agency") - every centre gets a credit
+// line this way, not just these three, matching App.java's own fallback.
+var CENTRE_SHORT_NAMES = {
+    54: "Canadian Meteorological Centre (CMC)",
+    7: "National Centers for Environmental Prediction (NCEP/NOAA)",
+    98: "European Centre for Medium-Range Weather Forecasts (ECMWF)"
+};
+
+function describeAttribution (grid) {
+    var centre = CENTRE_SHORT_NAMES[grid.IdentificationOfCentre] || (grid.meta && grid.meta.IdentificationOfCentre);
+    if (!centre) return null;
+    return "Based on data of the " + centre;
+}
+
 // run time (Section 1's own reference time) plus the forecast lead time
 // is the "valid" time - the actual moment this field describes (for an
 // analysis, ForecastTimeInDefinedUnits is normally 0, so valid time
@@ -148,6 +171,7 @@ module.exports = {
     describeVariable: describeVariable,
     describeLevel: describeLevel,
     describeType: describeType,
+    describeAttribution: describeAttribution,
     formatRunTime: formatRunTime,
     formatForecastTime: formatForecastTime,
     formatValidTime: formatValidTime,

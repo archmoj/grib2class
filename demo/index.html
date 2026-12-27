@@ -383,6 +383,23 @@
         background: #fafafa;
         min-height: 2rem;
     }
+    /* Data-source credit, set per sample/upload by render.js's own
+       attributionFor() - the same "Based on data of the <agency>" idea
+       grib2_solarchvision's own App.java draws as a line above its
+       render (right-aligned there too; its own top-right is this
+       column's own top here, since .info-col already sits at the
+       page's top-right - see .info-col's own comment above). Right-
+       aligned and visually quieter (italic, muted) than the "Decoded
+       info" heading above it, since it's a credit line, not part of the
+       decoded data itself - sits in front of (above) #info rather than
+       inside it so it stays legible even before anything is decoded. */
+    .attribution {
+        font-size: var(--font-size-meta);
+        font-style: italic;
+        color: #666;
+        text-align: right;
+        margin: 0 0 0.35rem;
+    }
     /* Both views sit in an identically-sized square "frame": width:100%
        of the (equally-sized) .plot-col, aspect-ratio:1 for the height,
        so #plot and #globe always end up the same size as each other
@@ -747,6 +764,7 @@
     </div>
     <div class="info-col">
         <h2>Decoded info</h2>
+        <div id="attribution" class="attribution"></div>
         <pre id="info"></pre>
     </div>
 </div>

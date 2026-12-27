@@ -59,6 +59,7 @@ var describe = window.grib2class.describe;
 var describeVariable = describe.describeVariable;
 var describeLevel = describe.describeLevel;
 var describeType = describe.describeType;
+var describeAttribution = describe.describeAttribution;
 var formatRunTime = describe.formatRunTime;
 var formatForecastTime = describe.formatForecastTime;
 var formatValidTime = describe.formatValidTime;
@@ -195,6 +196,7 @@ function countGribMessages (bytes) {
     var localLonInput = document.getElementById("localLon");
     var localRadiusInput = document.getElementById("localRadiusKm");
     var info = document.getElementById("info");
+    var attribution = document.getElementById("attribution");
     var errorBox = document.getElementById("error");
     var sampleSelect = document.getElementById("sampleSelect");
     var fileInput = document.getElementById("fileInput");
@@ -1460,6 +1462,10 @@ function countGribMessages (bytes) {
 
             var corner0 = grid.getLonLat(0, 0);
             var cornerN = grid.getLonLat(grid.Nx - 1, grid.Ny - 1);
+            // Set alongside info.textContent (not as its own first line
+            // inside it) so it stays visually distinct from the decoded
+            // fields below it - see its own CSS comment in index.html.
+            attribution.textContent = describeAttribution(grid) || "";
             info.textContent =
                 label + "\n" +
                 (variable ? variable + "\n" : "") +
@@ -1478,6 +1484,7 @@ function countGribMessages (bytes) {
             // throw rather than silently rendering nothing.
             showError("Could not decode " + label + ": " + e.message);
             info.textContent = "";
+            attribution.textContent = "";
         }
     }
 
