@@ -303,7 +303,7 @@ one also doubles as a pixel-perfect regression baseline - see
 </tr>
 <tr>
 <td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/GFS.render.png" width="390"></a><br><sub>GFS</sub></td>
-<td></td>
+<td align="center"><a href="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/IFS.render.png"><img src="https://raw.githubusercontent.com/archmoj/grib2class/refs/heads/master/test/image/baseline/IFS.render.png" width="390"></a><br><sub>IFS</sub></td>
 </tr>
 </table>
 
@@ -838,12 +838,15 @@ independent, from-scratch, pure-JS/ES5 port of the CCSDS 121.0-B-3
 (adaptive entropy/Rice coding) algorithm `libaec` itself implements - no
 WebAssembly, no native binding, nothing to compile - consistent with this
 project having zero npm dependencies even for its other codecs (see
-`jpeg2000decoder`/`pngdecoder` above). Verified bit-exact against all 56
+`jpeg2000decoder`/`pngdecoder` above). Verified bit-exact against all 66
 official CCSDS 121B2 reference test vectors (a representative subset is
 bundled in `test/ccsds_vectors/` - see `test/ccsdsDecoder.test.js`) and
 end-to-end against a real ECMWF IFS GRIB2 message
 (`test/grib2_samples/IFS.grib2`, Template 5.42, 1,038,240 grid points) -
-see `test/parseIntegration.test.js`.
+see `test/parseIntegration.test.js` for the numeric round trip and
+`test/imageRenderSamples.test.js` (IFS's own render is in "Example
+renders" > "Global models" above) for the same real/pixel-level check
+every other supported domain gets.
 
 Mercator (3.10) support is checked three ways. `test/grib2Projection.test.js`'s
 `REAL_CORNERS` table includes REFS-HI (321x225) and REFS-PR (544x310),

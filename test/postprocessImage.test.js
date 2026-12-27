@@ -7,7 +7,7 @@
 // baseline/, ignored actual/+diff/+new-baseline/, UPDATE_BASELINE=1 to
 // regenerate on purpose, exact pixel-for-pixel comparison via
 // pixelmatch) - just keyed by "which domain" among the five below, each
-// composited at a fixed 600x600, rather than by all 21 real sample
+// composited at a fixed 600x600, rather than by all 22 real sample
 // domains at native resolution.
 //
 // The first group below composites renderGridToCanvas's own flat, row/

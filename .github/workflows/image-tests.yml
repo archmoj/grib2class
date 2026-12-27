@@ -35,7 +35,7 @@ jobs:
 
       # test/image/baseline/ (see test/image/README.md) is already
       # committed, so this isn't generating anything new - it just
-      # surfaces the 21 real-sample renders as a downloadable artifact
+      # surfaces the 22 real-sample renders as a downloadable artifact
       # on the run's own Summary page without needing to clone the repo,
       # same convention as solarchvision_bim's own image-tests.yml.
       - name: Upload baseline sample images

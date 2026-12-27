@@ -1,7 +1,7 @@
 # Image regression tests
 
 `test/imageRenderSamples.test.js` (run as part of `npm test`) renders
-all 21 real sample domains in `test/grib2_samples/` and pixel-compares
+all 22 real sample domains in `test/grib2_samples/` and pixel-compares
 each one against its committed baseline here, to catch an unintended
 regression in the decoder or the renderer (a scan-direction flip like
 the one `test-support/basicPlotRender.js` was fixed for, a projection

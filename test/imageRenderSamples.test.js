@@ -1,10 +1,14 @@
 "use strict";
 
-// Image-render tests against the 21 real sample files in
+// Image-render tests against the 22 real sample files in
 // test/grib2_samples/ (see test/grib2Projection.test.js's own header
-// comment for which domains and why - IFS, REFS-HI and REFS-PR are
-// skipped, genuinely unsupported: CCSDS packing and Mercator grids,
-// neither implemented here). Same purpose as imageRender.test.js's own
+// comment for which domains and why - REFS-HI and REFS-PR are skipped
+// there, genuinely unsupported: Mercator grids, not implemented here;
+// that file's own IFS exclusion predates ccsdsDecoder.js and is now
+// stale, since CCSDS packing - Template 5.42 - is supported here too,
+// but IFS's lat/lon corners aren't independently verified against
+// eccodes there the way the other 21 domains' are, so it stays out of
+// that particular check for now). Same purpose as imageRender.test.js's own
 // synthetic-fixture tests (a decode bug that preserves array length and
 // dtype but scrambles the spatial layout would still pass a purely
 // numeric check, but would visibly show up here), just run against real
@@ -15,12 +19,15 @@
 // eccodes cross-check that confirmed it decodes correctly).
 //
 // Each domain's own real packing template decides which decoder option
-// it needs - this project implements 3 packing kinds total (see
+// it needs - this project implements 4 packing kinds total (see
 // README.md's "Supported GRIB2 formats" table), confirmed against each
 // domain's own real file: "none" (Templates 5.0/5.2/5.3 - this project's
 // own bit-unpacking handles these directly) for GEFS/GFS/GLWU/HRRR/
 // REFS-CONUS/RRFS, "jpeg2000" (5.40) for the other 13, "png" (5.41) for
-// HRDPA/RDPA.
+// HRDPA/RDPA, and "ccsds" (5.42) for IFS - the newest of the four, see
+// ccsdsDecoder.js's own header comment and test/ccsdsDecoder.test.js for
+// how that one's verified at the bitstream level, independent of this
+// file's own image-level check.
 //
 // Two separate checks per domain:
 //
@@ -46,6 +53,7 @@ var grib2class = require("../grib2class.js");
 var basicPlotRender = require("../test-support/basicPlotRender.js");
 var jpeg2000Decoder = require("../jpeg2000decoder.js");
 var pngjsDecoder = require("../test-support/pngjsDecoder.js");
+var ccsdsDecoder = require("../ccsdsDecoder.js");
 var countGribMessages = require("../test-support/countGribMessages.js");
 
 var noopCall = { before: function () {}, after: function () {} };
@@ -68,6 +76,7 @@ var DOMAINS = [
     { domain: "HRDPA", decoder: "png" },
     { domain: "HRDPS", decoder: "jpeg2000" },
     { domain: "HRRR", decoder: "none" },
+    { domain: "IFS", decoder: "ccsds" },
     { domain: "Lake-Erie", decoder: "jpeg2000" },
     { domain: "Lake-Huron-Michigan", decoder: "jpeg2000" },
     { domain: "Lake-Ontario", decoder: "jpeg2000" },
@@ -98,6 +107,7 @@ function parseSample (row) {
     var options = { numMembers: countGribMessages(bytes), log: false };
     if (row.decoder === "jpeg2000") options.jpeg2000decoder = jpeg2000Decoder;
     if (row.decoder === "png") options.pngdecoder = pngjsDecoder;
+    if (row.decoder === "ccsds") options.ccsdsDecoder = ccsdsDecoder;
 
     var g = new grib2class(options);
     g.parse(bytes);
