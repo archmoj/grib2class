@@ -15,15 +15,16 @@
 // from the left) App.java reads, confirmed by grib2class.js's own use of
 // Flag_BitNumbers.substring(4, 5) alongside ResolutionAndComponentFlags.
 
-function sinAng (a) {
-    return Math.sin(a * Math.PI / 180);
-}
-function cosAng (a) {
-    return Math.cos(a * Math.PI / 180);
-}
-function atan2Ang (a, b) {
-    return Math.atan2(a, b) * 180 / Math.PI;
-}
+// sinAng/cosAng/atan2Ang are just sinDeg/cosDeg/atan2Deg under the
+// names Grib2Geodesy.java itself uses - kept as local aliases (rather
+// than renaming every call site below to the trigDeg.js names) so this
+// file still reads next to the Java source it was ported from; the
+// implementations themselves now live in trigDeg.js, shared with
+// grib2class.js and ringSamples.js rather than redefined here.
+var trigDeg = require("./trigDeg.js");
+var sinAng = trigDeg.sinDeg;
+var cosAng = trigDeg.cosDeg;
+var atan2Ang = trigDeg.atan2Deg;
 
 // The compass bearing (0-360, 0 = north) from (lon1, lat1) toward
 // (lon2, lat2). Mirrors Grib2Geodesy.bearingBetween exactly.

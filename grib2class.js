@@ -5,6 +5,20 @@
 var nf0 = require("./nf0");
 var info = require("./info");
 var logger = require("./logger");
+var trigDeg = require("./trigDeg.js");
+
+// sinDeg/cosDeg/tanDeg/asinDeg/atanDeg/atan2Deg live in trigDeg.js,
+// shared with ringSamples.js and windDerive.js - kept as local names
+// here (rather than a sprinkling of trigDeg.sinDeg(...) call sites)
+// since this file already calls them dozens of times below. Bound up
+// here, ahead of first use, rather than down by the projection code
+// they used to be defined next to.
+var asinDeg = trigDeg.asinDeg;
+var atanDeg = trigDeg.atanDeg;
+var atan2Deg = trigDeg.atan2Deg;
+var sinDeg = trigDeg.sinDeg;
+var cosDeg = trigDeg.cosDeg;
+var tanDeg = trigDeg.tanDeg;
 
 var println = logger.println;
 var printst = logger.printst;
@@ -2441,30 +2455,6 @@ module.exports = function /* class */ GRIB2CLASS (options) {
             v11 * fracX * fracY;
     };
 };
-
-function asinDeg (a) {
-    return ((Math.asin(a)) * 180 / Math.PI);
-}
-
-function atanDeg (a) {
-    return ((Math.atan(a)) * 180 / Math.PI);
-}
-
-function atan2Deg (a, b) {
-    return ((Math.atan2(a, b)) * 180 / Math.PI);
-}
-
-function sinDeg (a) {
-    return Math.sin(a * Math.PI / 180);
-}
-
-function cosDeg (a) {
-    return Math.cos(a * Math.PI / 180);
-}
-
-function tanDeg (a) {
-    return Math.tan(a * Math.PI / 180);
-}
 
 function float (i) { // not needed in JS; but added for clarity and make the code portable to other languages.
     return i * 1.0;

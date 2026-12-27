@@ -65,21 +65,13 @@ var GRID_SNAP_EPSILON_KM = 0.001;
 // Bearings for ring2's 8 circle points (degrees clockwise from north).
 var CIRCLE_BEARINGS = [0, 45, 90, 135, 180, 225, 270, 315];
 
-function sinDeg (a) {
-    return Math.sin(a * Math.PI / 180);
-}
-
-function cosDeg (a) {
-    return Math.cos(a * Math.PI / 180);
-}
-
-function asinDeg (a) {
-    return Math.asin(a) * 180 / Math.PI;
-}
-
-function atan2Deg (a, b) {
-    return Math.atan2(a, b) * 180 / Math.PI;
-}
+// sinDeg/cosDeg/asinDeg/atan2Deg live in trigDeg.js, shared with
+// grib2class.js and windDerive.js rather than redefined here.
+var trigDeg = require("./trigDeg.js");
+var sinDeg = trigDeg.sinDeg;
+var cosDeg = trigDeg.cosDeg;
+var asinDeg = trigDeg.asinDeg;
+var atan2Deg = trigDeg.atan2Deg;
 
 // Great-circle distance in km between two lon/lat points (haversine).
 function distanceKm (lon1, lat1, lon2, lat2) {

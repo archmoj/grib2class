@@ -8,6 +8,7 @@
     "nf0.js",
     "info.js",
     "logger.js",
+    "trigDeg.js",
     "license.md",
     "ACKNOWLEDGEMENTS.md",
     "jpeg2000decoder.js",
