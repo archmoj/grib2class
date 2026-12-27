@@ -1,19 +1,24 @@
 "use strict";
 
-// CI entry point: for each of the 8 domains fetchLinks.js supports,
-// downloads the current 00Z run's drybulb and windU/windV grib2 files
-// at a fixed forecast hour, decodes them with grib2class, derives
-// windspd/winddir (windDerive.js via renderDomainLayer.js), and renders
-// drybulb + windspd + winddir to a flat view + 3 fixed local views
-// (renderDomainLayer.js, colorscale included), writing every PNG into
-// OUT_DIR directly (no per-domain subfolder - every domain's files for
-// one run share the same valid time, so they belong together). One
-// domain failing (a 404, a changed naming convention, a network hiccup)
-// does not stop the others - this mirrors grib2_solarchvision's own
-// xml-export.yml "collect whatever did succeed rather than losing
-// everything over one bad range" philosophy (see that workflow's own
-// comment on collect-all-models) - but the process still exits non-zero
-// overall so CI visibly flags it.
+// CI entry point for the full per-domain pipeline - not rendering alone:
+// for each of the 8 domains fetchLinks.js supports, (1) downloads the
+// current 00Z run's drybulb and windU/windV grib2 files at a fixed
+// forecast hour, (2) decodes them with grib2class, (3) post-processes
+// the decoded windU/windV into derived windspd/winddir (windDerive.js
+// via renderDomainLayer.js), then (4) renders drybulb + windspd +
+// winddir to a flat view + 3 fixed local views (renderDomainLayer.js,
+// colorscale included), writing every PNG into OUT_DIR directly (no
+// per-domain subfolder - every domain's files for one run share the
+// same valid time, so they belong together). One domain failing (a 404,
+// a changed naming convention, a network hiccup) does not stop the
+// others - this mirrors grib2_solarchvision's own xml-export.yml
+// "collect whatever did succeed rather than losing everything over one
+// bad range" philosophy (see that workflow's own comment on
+// collect-all-models) - but the process still exits non-zero overall so
+// CI visibly flags it. A domain whose own native forecast range doesn't
+// reach the requested hour (see maxForecastHourFor() below) is skipped
+// outright, before any of the 4 steps above, rather than attempted and
+// failed.
 //
 // Every filename is <validTime>_<field>-<view>_<DOMAIN>_<runHour>Z.png -
 // e.g. "20261227T00Z_windspd-local-Toronto_HRDPS_00Z.png" - the valid
@@ -23,10 +28,10 @@
 // domains/runs never collide once everything lives in one flat
 // directory together.
 //
-// Run: node scripts/renderAllDomains.js [outDir]
+// Run: node scripts/buildDomainLayers.js [outDir]
 // Env: GRIB2_RUN_HOUR (default 0, the workflow never overrides this),
 // GRIB2_FORECAST_HOUR (default 24, used only for a manual/debug run with
-// no override) - render-domain-layers.yml's own render job runs this
+// no override) - build-domain-layers.yml's own build job runs this
 // script once per matrix entry, each with its own GRIB2_FORECAST_HOUR
 // (3, 6, 9, ... 72), in parallel, rather than once with the default.
 
@@ -38,7 +43,7 @@ var fetchLinks = require("../fetchLinks.js");
 var renderDomainLayer = require("../renderDomainLayer.js");
 var countGribMessages = require("../countGribMessages.js");
 
-var OUT_DIR = process.argv[2] || process.env.OUT_DIR || "render-output";
+var OUT_DIR = process.argv[2] || process.env.OUT_DIR || "build-output";
 var RUN_HOUR = process.env.GRIB2_RUN_HOUR !== undefined ? parseInt(process.env.GRIB2_RUN_HOUR, 10) : 0;
 var FORECAST_HOUR = process.env.GRIB2_FORECAST_HOUR !== undefined ? parseInt(process.env.GRIB2_FORECAST_HOUR, 10) : 24;
 
@@ -74,7 +79,7 @@ var FETCH_TIMEOUT_MS = 30000;
 // nomads.ncep.noaa.gov, which tolerates an unset one) has been observed
 // to reject or hang on requests with no User-Agent at all - undici's
 // fetch (Node's built-in) sends none by default, unlike a browser.
-var USER_AGENT = "grib2class-render-domain-layers (+https://github.com/archmoj/grib2class)";
+var USER_AGENT = "grib2class-build-domain-layers (+https://github.com/archmoj/grib2class)";
 
 // Wraps fetch() with a timeout (so a hang reads as "timed out" rather
 // than hanging the whole job) and rethrows with the original failure's
@@ -197,7 +202,7 @@ function decodeGrib2 (buffer) {
 // forecast range is not a transient failure the way a timeout or a
 // changed naming convention is, so it shouldn't be retried, logged as a
 // FAILED domain, or counted toward the job's exit code the way those
-// are (render-domain-layers.yml's own matrix runs every 3-hourly hour
+// are (build-domain-layers.yml's own matrix runs every 3-hourly hour
 // from 3 to 72, so this is reached routinely once an hour passes a
 // domain's own ceiling, not just in a manual edge-case run).
 //
@@ -239,7 +244,7 @@ function writeViews (validTime, domain, runHourStr, fieldLabel, views) {
     });
 }
 
-async function renderDomain (domain, when, validTime, runHourStr) {
+async function buildDomain (domain, when, validTime, runHourStr) {
     var drybulbBuffer = await fetchGrib2Buffer(fetchLinks.buildGrib2Request(domain, "drybulb", when));
     var drybulbGrid = decodeGrib2(drybulbBuffer);
     writeViews(validTime, domain, runHourStr, "drybulb", renderDomainLayer.renderFieldViews(drybulbGrid, createCanvas));
@@ -261,7 +266,7 @@ async function main () {
     var runHourStr = pad(RUN_HOUR, 2);
 
     fs.mkdirSync(OUT_DIR, { recursive: true });
-    console.log("Rendering run=" + when.year + "-" + when.month + "-" + when.day + " " +
+    console.log("Building run=" + when.year + "-" + when.month + "-" + when.day + " " +
     runHourStr + "Z, forecast hour " + when.forecastHour + " (valid " + validTime + "), into " + OUT_DIR);
 
     var failedDomains = [];
@@ -274,8 +279,8 @@ async function main () {
             continue;
         }
         try {
-            console.log("[" + domain + "] rendering...");
-            await renderDomain(domain, when, validTime, runHourStr);
+            console.log("[" + domain + "] fetching, decoding, post-processing, rendering...");
+            await buildDomain(domain, when, validTime, runHourStr);
             console.log("[" + domain + "] done.");
         } catch (err) {
             console.error("[" + domain + "] FAILED: " + err.message);

@@ -116,7 +116,7 @@ function renderOneView (createCanvas, width, height, unit, paintFill, paintConto
 // in buildWindDerivedGrids below, which still describes windU, not the
 // derived field) - callers rendering one of those must pass the derived
 // field's own real unit explicitly ("m s-1" for windspd, "deg" for
-// winddir; see renderAllDomains.js's own call sites). Returns
+// winddir; see buildDomainLayers.js's own call sites). Returns
 // { flat: {png, range}, local: { Toronto: {png, range}, Montreal: ..., Vancouver: ... } },
 // `range` always a physical-unit {min, max} (or null for a local view
 // whose window doesn't overlap the grid at all).

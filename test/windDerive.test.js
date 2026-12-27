@@ -19,7 +19,7 @@
 //    VGRD_AGL-10m, and - confirmed to exist as their own published
 //    fields on this domain, which grib2_solarchvision's own App.java
 //    never actually fetches (see fetchLinks.js's header and
-//    scripts/renderAllDomains.js, which always derive instead) -
+//    scripts/buildDomainLayers.js, which always derive instead) -
 //    WIND_AGL-10m and WDIR_AGL-10m. This is the first test in this
 //    project to check windDerive.js's rotation against real, independently-
 //    produced wind data rather than only against itself: deriving speed/

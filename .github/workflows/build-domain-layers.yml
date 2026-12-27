@@ -1,11 +1,11 @@
-name: Render Domain Layers
+name: Build Domain Layers
 
 # Fires once daily at 09:00 UTC, 9h after the 00Z cycle - the same
 # post-cycle delay policy grib2_solarchvision's own xml-export.yml uses
 # for its own 00Z-run export, for the same reason (giving every one of
 # the 8 domains below time to actually publish their 00Z run before this
-# workflow goes looking for it). One run now renders every 3-hourly
-# forecast hour from 3 to 72 (see the render job's own matrix below), not
+# workflow goes looking for it). One run now builds every 3-hourly
+# forecast hour from 3 to 72 (see the build job's own matrix below), not
 # just forecast hour 24, so this delay is sized for the earliest
 # (forecast-hour-3) files each domain publishes, not the last - later
 # forecast hours simply tend to land well before their own matrix job
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 jobs:
-  render:
+  build:
     runs-on: ubuntu-latest
     strategy:
       # One job per forecast hour, run in parallel rather than one job
@@ -29,7 +29,7 @@ jobs:
       # to dd.weather.gc.ca/nomads.ncep.noaa.gov than 24x the requests
       # from one sequential job would be. fail-fast is off because a
       # fetch failure for one hour (see below) says nothing about any
-      # other hour - renderAllDomains.js's own per-domain
+      # other hour - buildDomainLayers.js's own per-domain
       # keep-going-on-failure is this same reasoning one level down.
       fail-fast: false
       matrix:
@@ -51,23 +51,25 @@ jobs:
 
       # Fetches drybulb + windU/windV for each of the 8 supported
       # domains (GEPS, REPS, GDPS, RDPS, HRDPS, GFS, HRRR, RRFS - IFS is
-      # not supported by fetchLinks.js and is skipped), derives windspd,
-      # and renders flat + 3 fixed local views (Toronto/Montreal/
-      # Vancouver, 100km) for both fields, at this job's own forecast
-      # hour (GRIB2_FORECAST_HOUR - renderAllDomains.js's own existing
+      # not supported by fetchLinks.js and is skipped), decodes them,
+      # post-processes windU/windV into derived windspd, and renders
+      # flat + 3 fixed local views (Toronto/Montreal/Vancouver, 100km)
+      # for both fields, at this job's own forecast hour
+      # (GRIB2_FORECAST_HOUR - buildDomainLayers.js's own existing
       # override, previously only used for manual/debug runs). One
-      # domain failing doesn't stop the others (see renderAllDomains.js's
-      # own header comment), but the step - and so this job - still
-      # fails if any domain did, so a silently broken domain doesn't go
-      # unnoticed. HRDPS and HRRR's own native forecast ranges end at 48h
-      # (00Z) - renderAllDomains.js's own maxForecastHourFor() skips
-      # those two domains outright once this job's forecast hour passes
-      # 48, cleanly and without counting as a failure, rather than
-      # requesting a file neither host will ever publish.
-      - name: Download and render domain layers
+      # domain failing doesn't stop the others (see
+      # buildDomainLayers.js's own header comment), but the step - and
+      # so this job - still fails if any domain did, so a silently
+      # broken domain doesn't go unnoticed. HRDPS and HRRR's own native
+      # forecast ranges end at 48h (00Z) - buildDomainLayers.js's own
+      # maxForecastHourFor() skips those two domains outright once this
+      # job's forecast hour passes 48, cleanly and without counting as a
+      # failure, rather than requesting a file neither host will ever
+      # publish.
+      - name: Fetch, decode, post-process and render domain layers
         env:
           GRIB2_FORECAST_HOUR: ${{ matrix.forecast_hour }}
-        run: node scripts/renderAllDomains.js render-output
+        run: node scripts/buildDomainLayers.js build-output
 
       # One artifact per forecast hour (upload-artifact@v4 doesn't allow
       # multiple concurrent jobs to share one artifact name), uploaded
@@ -75,11 +77,11 @@ jobs:
       # succeeded at this hour still leaves whatever did succeed
       # inspectable, same "partial results over no results" choice
       # grib2_solarchvision's own collect-all-models job makes.
-      - name: Upload rendered images
+      - name: Upload domain layer images
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: domain-layer-renders-fh${{ matrix.forecast_hour }}
-          path: render-output
+          name: domain-layers-fh${{ matrix.forecast_hour }}
+          path: build-output
           if-no-files-found: warn
           retention-days: 2
