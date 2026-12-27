@@ -2578,13 +2578,13 @@ module.exports.testHelpers = {
 
 // Unified access alongside the existing subpath requires
 // (require("grib2class/ringSamples")/require("grib2class/jpeg2000decoder")/
-// require("grib2class/postprocess")/require("grib2class/describe")/
-// require("grib2class/windDerive"), kept unchanged below for backward
-// compatibility):
-// require("grib2class").ringSamples/.jpeg2000decoder/.postprocess/
-// .describe/.windDerive reach the same functions without a second require
-// path to remember - the same shape dist/grib2class.browser.js (see
-// "Browser usage" in README.md) exposes under its one global, since a
+// require("grib2class/ccsdsDecoder")/require("grib2class/postprocess")/
+// require("grib2class/describe")/require("grib2class/windDerive"), kept
+// unchanged below for backward compatibility):
+// require("grib2class").ringSamples/.jpeg2000decoder/.ccsdsDecoder/
+// .postprocess/.describe/.windDerive reach the same functions without a
+// second require path to remember - the same shape dist/grib2class.browser.js
+// (see "Browser usage" in README.md) exposes under its one global, since a
 // <script> tag has no subpath requires to offer in the first place
 // (demo/render.js is exactly such a <script> tag, and reaches
 // postprocess's/describe's functions this way - see its own top-of-file

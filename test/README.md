@@ -104,22 +104,26 @@ as a separate `grib2_samples-diffs` artifact for review.
   `require`/`module`/`Buffer` deliberately do not - two real,
   previously-undetected bugs this test is written to catch depended on
   exactly those being absent), and checks its real decode of a real
-  JPEG2000 file (GDPS) and a real `ringSamples()` call against the same
-  inputs decoded by the plain, unbundled source - not hardcoded expected
-  numbers, so this needs no update if the GDPS fixture is ever
-  refreshed. `vm.createContext()` gives the bundle its own JS realm (its
-  own `Array`/`Float32Array`, distinct from this test file's), so a
-  value the bundle returns is never `assert.deepStrictEqual` to the
+  JPEG2000 file (GDPS), a real CCSDS-packed file (IFS - the exact bundle
+  [`demo/render.js`](../demo/render.js) loads, since `ccsdsDecoder.js` is
+  bundled the same lazy-`require` way `jpeg2000decoder.js` is), and a
+  real `ringSamples()` call against the same inputs decoded by the
+  plain, unbundled source - not hardcoded expected numbers, so this
+  needs no update if the GDPS/IFS fixtures are ever refreshed.
+  `vm.createContext()` gives the bundle its own JS realm (its own
+  `Array`/`Float32Array`, distinct from this test file's), so a value
+  the bundle returns is never `assert.deepStrictEqual` to the
   same-valued one the unbundled source returns - not a data mismatch,
   just prototype-chain identity `deepStrictEqual` also checks; a
   `JSON.stringify`/`parse` round trip (`realmFree()`) strips that away
   for `getLonLat()`/`ringSamples()` output, and a plain `Array.from()`
-  does the same, cheaper, for the 2.88M-element `DataValues` array. One
-  more, separate test checks the Node-side unification itself -
-  `require("grib2class").ringSamples`/`.jpeg2000decoder` are the exact
-  same function objects as the existing
-  `require("grib2class/ringSamples")`/`require("grib2class/jpeg2000decoder")`
-  subpath requires, not a second, separately-instantiated copy.
+  does the same, cheaper, for the 2.88M-/1.04M-element `DataValues`
+  arrays. One more, separate test checks the Node-side unification
+  itself - `require("grib2class").ringSamples`/`.jpeg2000decoder`/
+  `.ccsdsDecoder` are the exact same function objects as the existing
+  `require("grib2class/ringSamples")`/`require("grib2class/jpeg2000decoder")`/
+  `require("grib2class/ccsdsDecoder")` subpath requires, not a second,
+  separately-instantiated copy.
 
 ```sh
 npm run lint
