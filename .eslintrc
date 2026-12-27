@@ -72,12 +72,33 @@
   },
   "overrides": [
     {
-      // Only these files need dynamic import() (to load pixelmatch, an
-      // ESM-only package - see its own header comment) and async
-      // functions; every other file, production code included, stays
-      // ES5-only under the base config above.
+      // These two need dynamic import() (to load pixelmatch, an ESM-only
+      // package - see its own header comment) and async functions; every
+      // other file stays ES5-only under the base config above, except
+      // scripts/renderAllDomains.js below, which needs async/await for
+      // its own, unrelated reason (Node's built-in fetch() is
+      // Promise-based).
       "files": ["test/imageRenderSamples.test.js", "test/postprocessImage.test.js"],
       "parserOptions": { "ecmaVersion": 2020 }
+    },
+    {
+      // scripts/renderAllDomains.js (the CI entry point for the
+      // scheduled domain-layer render workflow) uses async/await for
+      // readability around Node's own built-in fetch() (retry/timeout
+      // logic reads far more clearly this way than as chained .then()s),
+      // hence the same ecmaVersion bump as the override above, for an
+      // unrelated reason. It also needs fetch() and AbortController
+      // (both global since Node 18, used by its own timeout/diagnostics
+      // wrapper) and the timer globals setTimeout/clearTimeout, none of
+      // which the base config's "commonjs" env/globals list declares.
+      "files": ["scripts/renderAllDomains.js"],
+      "parserOptions": { "ecmaVersion": 2020 },
+      "globals": {
+        "fetch": true,
+        "AbortController": true,
+        "setTimeout": true,
+        "clearTimeout": true
+      }
     },
     {
       // demo/*.js runs in a browser tab, loaded by demo/index.html as

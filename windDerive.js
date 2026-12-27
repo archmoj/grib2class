@@ -15,19 +15,25 @@
 // from the left) App.java reads, confirmed by grib2class.js's own use of
 // Flag_BitNumbers.substring(4, 5) alongside ResolutionAndComponentFlags.
 
-function sinAng(a) { return Math.sin(a * Math.PI / 180); }
-function cosAng(a) { return Math.cos(a * Math.PI / 180); }
-function atan2Ang(a, b) { return Math.atan2(a, b) * 180 / Math.PI; }
+function sinAng (a) {
+    return Math.sin(a * Math.PI / 180);
+}
+function cosAng (a) {
+    return Math.cos(a * Math.PI / 180);
+}
+function atan2Ang (a, b) {
+    return Math.atan2(a, b) * 180 / Math.PI;
+}
 
 // The compass bearing (0-360, 0 = north) from (lon1, lat1) toward
 // (lon2, lat2). Mirrors Grib2Geodesy.bearingBetween exactly.
-function bearingBetween(lon1, lat1, lon2, lat2) {
-  var deltaLon = lon2 - lon1;
-  var bearingDeg = atan2Ang(
+function bearingBetween (lon1, lat1, lon2, lat2) {
+    var deltaLon = lon2 - lon1;
+    var bearingDeg = atan2Ang(
     sinAng(deltaLon) * cosAng(lat2),
     cosAng(lat1) * sinAng(lat2) - sinAng(lat1) * cosAng(lat2) * cosAng(deltaLon)
   );
-  return (bearingDeg + 360) % 360;
+    return (bearingDeg + 360) % 360;
 }
 
 // True when this message's own Section 3 "Resolution and component
@@ -37,8 +43,8 @@ function bearingBetween(lon1, lat1, lon2, lat2) {
 // domain name - mirrors App.java's own windVectorsAreGridRelative()
 // comment on why (SpotWX/NAEFS checks showed domain name isn't a
 // reliable predictor of this).
-function windVectorsAreGridRelative(grid) {
-  return grid.Flag_BitNumbers.substring(4, 5) === "1";
+function windVectorsAreGridRelative (grid) {
+    return grid.Flag_BitNumbers.substring(4, 5) === "1";
 }
 
 // Rotates a wind vector from grid-relative (u along the grid's local
@@ -52,17 +58,17 @@ function windVectorsAreGridRelative(grid) {
 // and true north at this point for any projection grid2class supports -
 // so this one generic formula needs no per-projection special-casing,
 // and naturally comes out at ~0 on a plain (unrotated) lat-lon grid.
-function gridRelativeToEarthRelativeWind(grid, ix, iy, uGrid, vGrid) {
-  var step = 0.01;
-  var p0 = grid.getLonLat(ix, iy);
-  var p1 = grid.getLonLat(ix, iy + step);
+function gridRelativeToEarthRelativeWind (grid, ix, iy, uGrid, vGrid) {
+    var step = 0.01;
+    var p0 = grid.getLonLat(ix, iy);
+    var p1 = grid.getLonLat(ix, iy + step);
 
-  var theta = bearingBetween(p0[0], p0[1], p1[0], p1[1]);
+    var theta = bearingBetween(p0[0], p0[1], p1[0], p1[1]);
 
-  return [
-    uGrid * cosAng(theta) + vGrid * sinAng(theta),
-    -uGrid * sinAng(theta) + vGrid * cosAng(theta)
-  ];
+    return [
+        uGrid * cosAng(theta) + vGrid * sinAng(theta),
+        -uGrid * sinAng(theta) + vGrid * cosAng(theta)
+    ];
 }
 
 // Given a grid's own windU/windV grids (for the resolution-and-
@@ -73,25 +79,25 @@ function gridRelativeToEarthRelativeWind(grid, ix, iy, uGrid, vGrid) {
 // Rotates grid-relative components to earth-relative first when needed,
 // exactly mirroring the windVectorsAreGridRelative()-gated rotation in
 // App.java's own wind post-processing step.
-function deriveWindSpeedDirection(grid, ix, iy, uGrid, vGrid) {
-  var u = uGrid;
-  var v = vGrid;
+function deriveWindSpeedDirection (grid, ix, iy, uGrid, vGrid) {
+    var u = uGrid;
+    var v = vGrid;
 
-  if (windVectorsAreGridRelative(grid)) {
-    var earthWind = gridRelativeToEarthRelativeWind(grid, ix, iy, u, v);
-    u = earthWind[0];
-    v = earthWind[1];
-  }
+    if (windVectorsAreGridRelative(grid)) {
+        var earthWind = gridRelativeToEarthRelativeWind(grid, ix, iy, u, v);
+        u = earthWind[0];
+        v = earthWind[1];
+    }
 
-  var speed = Math.sqrt(u * u + v * v);
-  var direction = (atan2Ang(-u, -v) + 360) % 360;
+    var speed = Math.sqrt(u * u + v * v);
+    var direction = (atan2Ang(-u, -v) + 360) % 360;
 
-  return { speed: speed, direction: direction };
+    return { speed: speed, direction: direction };
 }
 
 module.exports = {
-  bearingBetween: bearingBetween,
-  windVectorsAreGridRelative: windVectorsAreGridRelative,
-  gridRelativeToEarthRelativeWind: gridRelativeToEarthRelativeWind,
-  deriveWindSpeedDirection: deriveWindSpeedDirection
+    bearingBetween: bearingBetween,
+    windVectorsAreGridRelative: windVectorsAreGridRelative,
+    gridRelativeToEarthRelativeWind: gridRelativeToEarthRelativeWind,
+    deriveWindSpeedDirection: deriveWindSpeedDirection
 };

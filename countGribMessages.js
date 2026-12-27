@@ -27,58 +27,58 @@
 // with that copy, the same discipline this project's own header
 // comments already describe elsewhere for small ported functions like
 // this.
-function countGribMessages(bytes) {
-  function readUint32(offset) {
-    return (
+function countGribMessages (bytes) {
+    function readUint32 (offset) {
+        return (
       (bytes[offset] * 0x1000000) +
       (bytes[offset + 1] << 16) +
       (bytes[offset + 2] << 8) +
       bytes[offset + 3]
-    );
-  }
+        );
+    }
 
-  function readParameter(messageStart) {
-    var offset = messageStart + 16; // Section 0 is a fixed 16 bytes
+    function readParameter (messageStart) {
+        var offset = messageStart + 16; // Section 0 is a fixed 16 bytes
 
-    if (bytes[offset + 4] !== 1) return null; // Section 1: Identification
-    offset += readUint32(offset);
+        if (bytes[offset + 4] !== 1) return null; // Section 1: Identification
+        offset += readUint32(offset);
 
-    if (bytes[offset + 4] === 2) offset += readUint32(offset); // Section 2: Local Use (optional)
+        if (bytes[offset + 4] === 2) offset += readUint32(offset); // Section 2: Local Use (optional)
 
-    if (bytes[offset + 4] !== 3) return null; // Section 3: Grid Definition
-    offset += readUint32(offset);
+        if (bytes[offset + 4] !== 3) return null; // Section 3: Grid Definition
+        offset += readUint32(offset);
 
-    if (bytes[offset + 4] !== 4) return null; // Section 4: Product Definition
-    return [bytes[offset + 9], bytes[offset + 10]];
-  }
+        if (bytes[offset + 4] !== 4) return null; // Section 4: Product Definition
+        return [bytes[offset + 9], bytes[offset + 10]];
+    }
 
-  var count = 0;
-  var offset = 0;
-  var firstParameter = null;
+    var count = 0;
+    var offset = 0;
+    var firstParameter = null;
 
-  while (offset + 16 <= bytes.length &&
+    while (offset + 16 <= bytes.length &&
        bytes[offset] === 0x47 && bytes[offset + 1] === 0x52 &&
        bytes[offset + 2] === 0x49 && bytes[offset + 3] === 0x42) {
-    var parameter = readParameter(offset);
-    if (parameter === null) break;
+        var parameter = readParameter(offset);
+        if (parameter === null) break;
 
-    if (firstParameter === null) {
-      firstParameter = parameter;
-    } else if (parameter[0] !== firstParameter[0] || parameter[1] !== firstParameter[1]) {
-      break; // a different field entirely, not another member of this one
+        if (firstParameter === null) {
+            firstParameter = parameter;
+        } else if (parameter[0] !== firstParameter[0] || parameter[1] !== firstParameter[1]) {
+            break; // a different field entirely, not another member of this one
+        }
+        count++;
+
+        var length = BigInt(0);
+        for (var i = 0; i < 8; i++) {
+            length = (length << BigInt(8)) | BigInt(bytes[offset + 8 + i]);
+        }
+        length = Number(length);
+        if (!(length > 0)) break; // malformed - stop rather than loop forever
+
+        offset += length;
     }
-    count++;
-
-    var length = BigInt(0);
-    for (var i = 0; i < 8; i++) {
-      length = (length << BigInt(8)) | BigInt(bytes[offset + 8 + i]);
-    }
-    length = Number(length);
-    if (!(length > 0)) break; // malformed - stop rather than loop forever
-
-    offset += length;
-  }
-  return count > 0 ? count : 1;
+    return count > 0 ? count : 1;
 }
 
 module.exports = countGribMessages;

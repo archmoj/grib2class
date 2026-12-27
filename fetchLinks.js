@@ -24,14 +24,14 @@
 // matching entry needs the same fix applied by hand afterward. A fetch
 // that starts 404ing is the signal to go re-check it there.
 
-function pad(n, width) {
-  var s = String(Math.trunc(n));
-  while (s.length < width) s = "0" + s;
-  return s;
+function pad (n, width) {
+    var s = String(Math.trunc(n));
+    while (s.length < width) s = "0" + s;
+    return s;
 }
 
-function ymd(year, month, day) {
-  return String(year) + pad(month, 2) + pad(day, 2);
+function ymd (year, month, day) {
+    return String(year) + pad(month, 2) + pad(day, 2);
 }
 
 // CMC (dd.weather.gc.ca) domains. All 5 share the same link shape:
@@ -42,75 +42,75 @@ function ymd(year, month, day) {
 var CMC_BASE = "https://dd.weather.gc.ca/";
 
 var CMC_DOMAINS = {
-  GEPS: {
-    path: "ensemble/geps/grib2/raw",
-    prefix: "CMC_geps-raw",
-    grid: "latlon0p5x0p5",
-    ext: "_allmbrs.grib2",
-    filenameStyle: "generic",
-    field: { drybulb: "TMP_TGL_2m", windU: "UGRD_TGL_10m", windV: "VGRD_TGL_10m" }
-  },
-  REPS: {
-    path: "ensemble/reps/10km/grib2",
-    prefix: "MSC_REPS",
-    grid: "RLatLon0.09x0.09",
-    ext: ".grib2",
-    filenameStyle: "dated",
-    field: { drybulb: "TMP_AGL-2m", windU: "UGRD_AGL-10m", windV: "VGRD_AGL-10m" }
-  },
+    GEPS: {
+        path: "ensemble/geps/grib2/raw",
+        prefix: "CMC_geps-raw",
+        grid: "latlon0p5x0p5",
+        ext: "_allmbrs.grib2",
+        filenameStyle: "generic",
+        field: { drybulb: "TMP_TGL_2m", windU: "UGRD_TGL_10m", windV: "VGRD_TGL_10m" }
+    },
+    REPS: {
+        path: "ensemble/reps/10km/grib2",
+        prefix: "MSC_REPS",
+        grid: "RLatLon0.09x0.09",
+        ext: ".grib2",
+        filenameStyle: "dated",
+        field: { drybulb: "TMP_AGL-2m", windU: "UGRD_AGL-10m", windV: "VGRD_AGL-10m" }
+    },
   // GDPS/RDPS run through App.java's own friendly-rename .replace() chain
   // (TMP_->AirTemp_, UGRD_->WindU_, VGRD_->WindV_); the resolved strings
   // are inlined directly below rather than re-porting that chain, since
   // only these 3 fields are in scope here.
-  GDPS: {
-    path: "model_gdps/15km",
-    prefix: "MSC_GDPS",
-    grid: "LatLon0.15",
-    ext: ".grib2",
-    filenameStyle: "dated",
-    field: { drybulb: "AirTemp_AGL-2m", windU: "WindU_AGL-10m", windV: "WindV_AGL-10m" }
-  },
-  RDPS: {
-    path: "model_rdps/10km",
-    prefix: "MSC_RDPS",
-    grid: "RLatLon0.09",
-    ext: ".grib2",
-    filenameStyle: "dated",
-    field: { drybulb: "AirTemp_AGL-2m", windU: "WindU_AGL-10m", windV: "WindV_AGL-10m" }
-  },
+    GDPS: {
+        path: "model_gdps/15km",
+        prefix: "MSC_GDPS",
+        grid: "LatLon0.15",
+        ext: ".grib2",
+        filenameStyle: "dated",
+        field: { drybulb: "AirTemp_AGL-2m", windU: "WindU_AGL-10m", windV: "WindV_AGL-10m" }
+    },
+    RDPS: {
+        path: "model_rdps/10km",
+        prefix: "MSC_RDPS",
+        grid: "RLatLon0.09",
+        ext: ".grib2",
+        filenameStyle: "dated",
+        field: { drybulb: "AirTemp_AGL-2m", windU: "WindU_AGL-10m", windV: "WindV_AGL-10m" }
+    },
   // HRDPS goes through the same "REPS/HRDPS" filename branch as REPS
   // (no rename chain applied), so its field tokens stay as the raw
   // GRIB2-style names, unlike GDPS/RDPS above.
-  HRDPS: {
-    path: "model_hrdps/continental/2.5km",
-    prefix: "MSC_HRDPS",
-    grid: "RLatLon0.0225",
-    ext: ".grib2",
-    filenameStyle: "dated",
-    field: { drybulb: "TMP_AGL-2m", windU: "UGRD_AGL-10m", windV: "VGRD_AGL-10m" }
-  }
+    HRDPS: {
+        path: "model_hrdps/continental/2.5km",
+        prefix: "MSC_HRDPS",
+        grid: "RLatLon0.0225",
+        ext: ".grib2",
+        filenameStyle: "dated",
+        field: { drybulb: "TMP_AGL-2m", windU: "UGRD_AGL-10m", windV: "VGRD_AGL-10m" }
+    }
 };
 
-function buildCmcRequest(domainName, field, when) {
-  var cfg = CMC_DOMAINS[domainName];
-  var date = ymd(when.year, when.month, when.day);
-  var run = pad(when.runHour, 2);
-  var fhour = pad(when.forecastHour, 3);
-  var fieldToken = cfg.field[field];
+function buildCmcRequest (domainName, field, when) {
+    var cfg = CMC_DOMAINS[domainName];
+    var date = ymd(when.year, when.month, when.day);
+    var run = pad(when.runHour, 2);
+    var fhour = pad(when.forecastHour, 3);
+    var fieldToken = cfg.field[field];
 
-  var filename;
-  if (cfg.filenameStyle === "generic") {
-    filename = cfg.prefix + "_" + fieldToken + "_" + cfg.grid + "_" +
+    var filename;
+    if (cfg.filenameStyle === "generic") {
+        filename = cfg.prefix + "_" + fieldToken + "_" + cfg.grid + "_" +
       date + run + "_P" + fhour + cfg.ext;
-  } else {
-    filename = date + "T" + run + "Z_" + cfg.prefix + "_" + fieldToken +
+    } else {
+        filename = date + "T" + run + "Z_" + cfg.prefix + "_" + fieldToken +
       "_" + cfg.grid + "_PT" + fhour + "H" + cfg.ext;
-  }
+    }
 
-  var url = CMC_BASE + date + "/WXO-DD/" + cfg.path + "/" + run + "/" +
+    var url = CMC_BASE + date + "/WXO-DD/" + cfg.path + "/" + run + "/" +
     fhour + "/" + filename;
 
-  return { kind: "direct", url: url, filename: filename };
+    return { kind: "direct", url: url, filename: filename };
 }
 
 // NOAA grib-filter domains (GFS, HRRR): the "filter" CGI script itself
@@ -118,51 +118,51 @@ function buildCmcRequest(domainName, field, when) {
 // the response it returns IS the whole (already-filtered) file - no
 // local byte-range step needed, unlike RRFS below.
 var NOAA_FILTER_DOMAINS = {
-  GFS: {
-    script: "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl",
-    file: function (when) {
-      return "gfs.t" + pad(when.runHour, 2) + "z.pgrb2.0p25.f" + pad(when.forecastHour, 3);
+    GFS: {
+        script: "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl",
+        file: function (when) {
+            return "gfs.t" + pad(when.runHour, 2) + "z.pgrb2.0p25.f" + pad(when.forecastHour, 3);
+        },
+        dir: function (when) {
+            return "%2Fgfs." + ymd(when.year, when.month, when.day) + "%2F" + pad(when.runHour, 2) + "%2Fatmos";
+        },
+        field: {
+            drybulb: { varToken: "TMP", level: "2_m_above_ground" },
+            windU: { varToken: "UGRD", level: "10_m_above_ground" },
+            windV: { varToken: "VGRD", level: "10_m_above_ground" }
+        }
     },
-    dir: function (when) {
-      return "%2Fgfs." + ymd(when.year, when.month, when.day) + "%2F" + pad(when.runHour, 2) + "%2Fatmos";
-    },
-    field: {
-      drybulb: { varToken: "TMP", level: "2_m_above_ground" },
-      windU: { varToken: "UGRD", level: "10_m_above_ground" },
-      windV: { varToken: "VGRD", level: "10_m_above_ground" }
-    }
-  },
-  HRRR: {
-    script: "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl",
-    file: function (when) {
-      return "hrrr.t" + pad(when.runHour, 2) + "z.wrfsfcf" + pad(when.forecastHour, 2) + ".grib2";
-    },
+    HRRR: {
+        script: "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl",
+        file: function (when) {
+            return "hrrr.t" + pad(when.runHour, 2) + "z.wrfsfcf" + pad(when.forecastHour, 2) + ".grib2";
+        },
     // HRRR's own "dir" param carries no run-hour segment at all - the
     // run hour lives only in the filename itself (see App.java's own
     // HRRR branch, which never appends one here).
-    dir: function (when) {
-      return "%2Fhrrr." + ymd(when.year, when.month, when.day) + "%2Fconus";
-    },
-    field: {
-      drybulb: { varToken: "TMP", level: "2_m_above_ground" },
-      windU: { varToken: "UGRD", level: "10_m_above_ground" },
-      windV: { varToken: "VGRD", level: "10_m_above_ground" }
+        dir: function (when) {
+            return "%2Fhrrr." + ymd(when.year, when.month, when.day) + "%2Fconus";
+        },
+        field: {
+            drybulb: { varToken: "TMP", level: "2_m_above_ground" },
+            windU: { varToken: "UGRD", level: "10_m_above_ground" },
+            windV: { varToken: "VGRD", level: "10_m_above_ground" }
+        }
     }
-  }
 };
 
-function buildNoaaFilterRequest(domainName, field, when) {
-  var cfg = NOAA_FILTER_DOMAINS[domainName];
-  var fieldCfg = cfg.field[field];
-  var file = cfg.file(when);
+function buildNoaaFilterRequest (domainName, field, when) {
+    var cfg = NOAA_FILTER_DOMAINS[domainName];
+    var fieldCfg = cfg.field[field];
+    var file = cfg.file(when);
 
-  var url = cfg.script + "?file=" + file +
+    var url = cfg.script + "?file=" + file +
     "&var_" + fieldCfg.varToken + "=on" +
     "&lev_" + fieldCfg.level + "=on" +
     "&leftlon=0&rightlon=360&toplat=90&bottomlat=-90" +
     "&dir=" + cfg.dir(when);
 
-  return { kind: "direct", url: url, filename: file };
+    return { kind: "direct", url: url, filename: file };
 }
 
 // RRFS: no grib-filter service - the file is fetched directly, with
@@ -178,25 +178,25 @@ var RRFS_BASE = "https://nomads.ncep.noaa.gov/pub/data/nccf/com/rrfs/prod/rrfs."
 var RRFS_LAST_MESSAGE_SENTINEL_LENGTH = 20000000;
 
 var RRFS_FIELD_MATCH = {
-  drybulb: { var: "TMP", level: "2 m above ground" },
-  windU: { var: "UGRD", level: "10 m above ground" },
-  windV: { var: "VGRD", level: "10 m above ground" }
+    drybulb: { var: "TMP", level: "2 m above ground" },
+    windU: { var: "UGRD", level: "10 m above ground" },
+    windV: { var: "VGRD", level: "10 m above ground" }
 };
 
-function buildRrfsRequest(field, when) {
-  var date = ymd(when.year, when.month, when.day);
-  var run = pad(when.runHour, 2);
-  var fhour = pad(when.forecastHour, 3);
-  var filename = "rrfs.t" + run + "z.2dfld.3km.f" + fhour + ".conus.grib2";
-  var url = RRFS_BASE + date + "/" + run + "/" + filename;
+function buildRrfsRequest (field, when) {
+    var date = ymd(when.year, when.month, when.day);
+    var run = pad(when.runHour, 2);
+    var fhour = pad(when.forecastHour, 3);
+    var filename = "rrfs.t" + run + "z.2dfld.3km.f" + fhour + ".conus.grib2";
+    var url = RRFS_BASE + date + "/" + run + "/" + filename;
 
-  return {
-    kind: "range",
-    url: url,
-    indexUrl: url + ".idx",
-    match: RRFS_FIELD_MATCH[field],
-    filename: filename
-  };
+    return {
+        kind: "range",
+        url: url,
+        indexUrl: url + ".idx",
+        match: RRFS_FIELD_MATCH[field],
+        filename: filename
+    };
 }
 
 // Parses an already-fetched RRFS .idx file's text (one colon-delimited
@@ -205,32 +205,34 @@ function buildRrfsRequest(field, when) {
 // if no record matches. Mirrors rrfsMatchLayerInIndex()'s own var/level
 // lookup and its "next record's offset, or a generous sentinel for the
 // last record" range rule.
-function parseRrfsIndexRange(indexText, match) {
-  var lines = indexText.split("\n").filter(function (l) { return l.length > 0; });
+function parseRrfsIndexRange (indexText, match) {
+    var lines = indexText.split("\n").filter(function (l) {
+        return l.length > 0;
+    });
 
-  var matchedOffset = -1;
-  for (var i = 0; i < lines.length; i++) {
-    var fields = lines[i].split(":");
-    if (fields.length < 5) continue;
-    var offset = parseInt(fields[1], 10);
-    if (isNaN(offset)) continue;
-    var v = fields[3];
-    var level = fields[4];
-    if (v === match.var && level === match.level) {
-      matchedOffset = offset;
+    var matchedOffset = -1;
+    for (var i = 0; i < lines.length; i++) {
+        var fields = lines[i].split(":");
+        if (fields.length < 5) continue;
+        var offset = parseInt(fields[1], 10);
+        if (isNaN(offset)) continue;
+        var v = fields[3];
+        var level = fields[4];
+        if (v === match.var && level === match.level) {
+            matchedOffset = offset;
       // Look ahead to the next line (if any) for this record's end.
-      for (var j = i + 1; j < lines.length; j++) {
-        var nextFields = lines[j].split(":");
-        if (nextFields.length < 2) continue;
-        var nextOffset = parseInt(nextFields[1], 10);
-        if (!isNaN(nextOffset)) {
-          return { start: matchedOffset, end: nextOffset - 1 };
+            for (var j = i + 1; j < lines.length; j++) {
+                var nextFields = lines[j].split(":");
+                if (nextFields.length < 2) continue;
+                var nextOffset = parseInt(nextFields[1], 10);
+                if (!isNaN(nextOffset)) {
+                    return { start: matchedOffset, end: nextOffset - 1 };
+                }
+            }
+            return { start: matchedOffset, end: matchedOffset + RRFS_LAST_MESSAGE_SENTINEL_LENGTH };
         }
-      }
-      return { start: matchedOffset, end: matchedOffset + RRFS_LAST_MESSAGE_SENTINEL_LENGTH };
     }
-  }
-  return null;
+    return null;
 }
 
 // Builds the download request for one field ("drybulb" | "windU" |
@@ -247,25 +249,25 @@ function parseRrfsIndexRange(indexText, match) {
 //     (text), pass its text and `match` to parseRrfsIndexRange() to get
 //     a byte range, then fetch `url` with an HTTP Range header for that
 //     range.
-function buildGrib2Request(domainName, field, when) {
-  if (CMC_DOMAINS[domainName]) {
-    return buildCmcRequest(domainName, field, when);
-  }
-  if (NOAA_FILTER_DOMAINS[domainName]) {
-    return buildNoaaFilterRequest(domainName, field, when);
-  }
-  if (domainName === "RRFS") {
-    return buildRrfsRequest(field, when);
-  }
-  throw new Error("fetchLinks: unsupported domain '" + domainName + "'");
+function buildGrib2Request (domainName, field, when) {
+    if (CMC_DOMAINS[domainName]) {
+        return buildCmcRequest(domainName, field, when);
+    }
+    if (NOAA_FILTER_DOMAINS[domainName]) {
+        return buildNoaaFilterRequest(domainName, field, when);
+    }
+    if (domainName === "RRFS") {
+        return buildRrfsRequest(field, when);
+    }
+    throw new Error("fetchLinks: unsupported domain '" + domainName + "'");
 }
 
 var SUPPORTED_DOMAINS = ["GEPS", "REPS", "GDPS", "RDPS", "HRDPS", "GFS", "HRRR", "RRFS"];
 var SUPPORTED_FIELDS = ["drybulb", "windU", "windV"];
 
 module.exports = {
-  buildGrib2Request: buildGrib2Request,
-  parseRrfsIndexRange: parseRrfsIndexRange,
-  SUPPORTED_DOMAINS: SUPPORTED_DOMAINS,
-  SUPPORTED_FIELDS: SUPPORTED_FIELDS
+    buildGrib2Request: buildGrib2Request,
+    parseRrfsIndexRange: parseRrfsIndexRange,
+    SUPPORTED_DOMAINS: SUPPORTED_DOMAINS,
+    SUPPORTED_FIELDS: SUPPORTED_FIELDS
 };
