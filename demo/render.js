@@ -1676,15 +1676,17 @@ function countGribMessages (bytes) {
         loadSample(sampleSelect.value);
     });
 
-    // PageUp/PageDown's browser default on a focused <select> is
-    // inconsistent (jumps several options at once in some browsers,
-    // scrolls the whole page past this dropdown in others) and neither is
-    // useful here - there's nothing gained from skipping several samples
-    // in one step, and losing your place on the page is just surprising.
-    // Left to the up/down arrow keys (one sample at a time) and Home/End,
-    // which this doesn't touch.
+    // PageUp/PageDown/Home/End's browser default on a focused <select> all
+    // jump straight to some other option (first/last, or several away)
+    // instead of stepping one at a time - none of that is useful here,
+    // there's nothing gained from skipping past several samples in one
+    // step, and on some browsers PageUp/PageDown scroll the whole page
+    // past this dropdown instead, which is just surprising. Left to the
+    // up/down arrow keys, which step one sample at a time and aren't
+    // touched here.
     sampleSelect.addEventListener("keydown", function (event) {
-        if (event.key === "PageUp" || event.key === "PageDown") {
+        if (event.key === "PageUp" || event.key === "PageDown" ||
+            event.key === "Home" || event.key === "End") {
             event.preventDefault();
         }
     });
