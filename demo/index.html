@@ -759,23 +759,21 @@
             </p>
             <p class="upload-note">
                 NOAA's NOMADS mirrors publish the other 3 domains this demo
-                decodes (GFS, HRRR, RRFS) the same raw way, but unfiltered
-                files there tend to be much larger (GFS's own 0.25&deg;
-                global files run several hundred MB each - there's no
-                equivalent of CMC's filtered subsets here), e.g.
-                <a href="https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod/">gfs/prod</a>
-                (open the newest <code>gfs.<em>YYYYMMDD</em>/</code> folder,
-                then a run hour, then <code>atmos/</code> - look for a plain
-                <code>gfs.t*z.pgrb2.0p25.f*</code> file, not the much larger
-                <code>.nc</code> ones alongside it),
-                <a href="https://nomads.ncep.noaa.gov/pub/data/nccf/com/hrrr/prod/">hrrr/prod</a>
-                (newest <code>hrrr.<em>YYYYMMDD</em>/</code> folder, then
-                <code>conus/</code>) and
+                decodes (GFS, HRRR, RRFS), and their full files run large too
+                - GFS's own 0.25&deg; global file is several hundred MB on
+                its own. For GFS and HRRR, NOMADS's own grib filter avoids
+                that: pick a date and run, check off just the field(s) and
+                level(s) you want (optionally a lat/lon subregion too), and
+                it hands you a small subset instead of the whole file -
+                <a href="https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl">GFS grib filter</a>
+                and
+                <a href="https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl">HRRR grib filter</a>.
+                RRFS has no such filter yet, so it's still the full raw file:
                 <a href="https://nomads.ncep.noaa.gov/pub/data/nccf/com/rrfs/prod/">rrfs/prod</a>
                 (newest <code>rrfs.<em>YYYYMMDD</em>/</code> folder, then a
                 run hour - look for a <code>rrfs.t*z.2dfld.3km.f*.conus.grib2</code>
-                file). Same deal once you have one: drag it onto the drop
-                zone above (or open it with "Choose file").
+                file). Same deal once you have a file, filtered or not: drag
+                it onto the drop zone above (or open it with "Choose file").
             </p>
         </details>
     </div>
