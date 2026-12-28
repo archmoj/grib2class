@@ -42,7 +42,7 @@
        made sense as free-standing prose but just add dead space when
        several of them are stacked tightly above something people open
        this page to see - tightened here instead of left at the default,
-       with the long CMC/NOAA source list (see the fresher-data-details
+       with the long CMC source list (see the fresher-data-details
        disclosure below) moved out of flow entirely rather than just
        shrunk, since that paragraph alone was taller than everything
        else in .intro-col combined. */
@@ -762,24 +762,6 @@
                 Download a file from any of these listings, then drag it onto the
                 drop zone above (or open it with "Choose file") to render it
                 straight away.
-            </p>
-            <p class="upload-note">
-                NOAA's NOMADS mirrors publish the other 3 domains this demo
-                decodes (GFS, HRRR, RRFS), and their full files run large too
-                - GFS's own 0.25&deg; global file is several hundred MB on
-                its own. For GFS and HRRR, NOMADS's own grib filter avoids
-                that: pick a date and run, check off just the field(s) and
-                level(s) you want (optionally a lat/lon subregion too), and
-                it hands you a small subset instead of the whole file -
-                <a href="https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl">GFS grib filter</a>
-                and
-                <a href="https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl">HRRR grib filter</a>.
-                RRFS has no such filter yet, so it's still the full raw file:
-                <a href="https://nomads.ncep.noaa.gov/pub/data/nccf/com/rrfs/prod/">rrfs/prod</a>
-                (newest <code>rrfs.<em>YYYYMMDD</em>/</code> folder, then a
-                run hour - look for a <code>rrfs.t*z.2dfld.3km.f*.conus.grib2</code>
-                file). Same deal once you have a file, filtered or not: drag
-                it onto the drop zone above (or open it with "Choose file").
             </p>
         </details>
     </div>
