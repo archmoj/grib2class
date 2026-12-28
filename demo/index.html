@@ -319,6 +319,38 @@
         background: rgba(74, 144, 217, 0.08);
         color: #222;
     }
+    /* The list of fields parsed out of an uploaded IFS .index file (see
+       render.js's renderIfsFieldList) - a wrapping row of small chips
+       rather than a dropdown, since there's no natural single-line label
+       for "param + level + levtype" and a person is likely scanning for
+       one specific field by eye (temperature, a specific pressure level,
+       ...) rather than picking from an ordered list. */
+    .ifs-field-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.3rem;
+        margin: 0.4rem 0;
+        max-height: 12rem;
+        overflow-y: auto;
+    }
+    .ifs-field-btn {
+        font: inherit;
+        font-size: var(--font-size-meta);
+        padding: 0.2rem 0.5rem;
+        border: 0.075rem solid #999;
+        border-radius: 0.3rem;
+        background: #fff;
+        color: #222;
+        cursor: pointer;
+    }
+    .ifs-field-btn:hover {
+        border-color: #4a90d9;
+        background: rgba(74, 144, 217, 0.08);
+    }
+    .ifs-field-btn:disabled {
+        cursor: wait;
+        opacity: 0.6;
+    }
     /* Visible cue that a drag-and-drop (render.js's page-wide drop
        handler) will be accepted - a dashed outline inset from the
        viewport edge rather than a full overlay, so the page underneath
@@ -759,6 +791,27 @@
                 drop zone above (or open it with "Choose file") to render it
                 straight away.
             </p>
+        </details>
+        <details class="fresher-data-details">
+            <summary>Want live IFS (ECMWF) data instead?</summary>
+            <p class="upload-note">
+                ECMWF's own open-data portal publishes each IFS run as several
+                large, multi-field <code>.grib2</code> files (one per
+                forecast hour), each with a matching, plain-text
+                <code>.index</code> file listing every field inside it along
+                with its exact byte range - small enough to open directly,
+                unlike the real data file next to it. Browse
+                <a id="ifsDateLink" href="https://data.ecmwf.int/forecasts/" target="_blank" rel="noopener">today's runs</a>
+                (00z/06z/12z/18z, under <code>ifs/0p25/oper/</code>), download
+                any one file's <code>.index</code> (not its <code>.grib2</code>),
+                then open it below to pick a field:
+            </p>
+            <label>
+                <code>.index</code> file:
+                <input type="file" id="ifsIndexInput" accept=".index">
+            </label>
+            <p id="ifsIndexNote" class="upload-note"></p>
+            <div id="ifsFieldList" class="ifs-field-list" hidden></div>
         </details>
     </div>
     <div class="info-col">
