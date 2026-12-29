@@ -60,6 +60,7 @@ thanks.
 -   [Deriving wind speed/direction (`windDerive`)](#deriving-wind-speeddirection-windderive)
 -   [Bundled third-party code](#bundled-third-party-code)
 -   [Supported GRIB2 formats](#supported-grib2-formats)
+-   [grib2_solarchvision: the fuller pipeline this was ported from](#grib2_solarchvision-the-fuller-pipeline-this-was-ported-from)
 -   [From source (for development)](#from-source-for-development)
 -   [Testing](#testing)
 
@@ -869,6 +870,37 @@ which is what every real Mercator GRIB2 product checked while building
 this (regional marine/wave models) actually uses.
 `grib2_solarchvision`'s own Java port implements the same Mercator
 support, validated the same way.
+
+## grib2_solarchvision: the fuller pipeline this was ported from
+
+This package is the decoder half of
+[`grib2_solarchvision`](https://github.com/archmoj/grib2_solarchvision),
+made to run anywhere JavaScript does rather than on a desktop. The
+bigger project is where the two really differ: it's a full,
+continuously-running study tool across 11+ forecast domains (plus
+wave, precipitation-analysis, seasonal, and river models) that overlays
+a whole range of forecast time, ensemble member, and vertical level in
+one image instead of one frame at a time - every 6-hourly step across
+a multi-day forecast and all 21 ensemble members blended together, say,
+rather than flipped through one at a time - and derives its own layers
+no GRIB2 message carries at all: sun position, cloud-modulated solar
+radiation, wind power, computed at every grid point. Fetch, decode,
+derive, render, and export run as one scripted, unattended pipeline on
+a schedule, which is how its daily render videos get made without
+anyone at a keyboard.
+
+None of that multi-axis overlay or derivation belongs in a decoder
+meant to be dropped into someone else's app - `grib2class` stays
+focused on parsing a file correctly and handing back plain data,
+wherever `npm install grib2class` or a `<script>` tag reaches. Its own
+ensemble-hover feature (9 representative values across a small
+neighborhood of points, see [Station sampling](#station-sampling-ringsamples))
+is a taste of the same ensemble thinking in a much lighter package.
+
+Both projects get checked against the same independent decoders -
+eccodes, GDAL, wgrib2, and netCDF-Java - so picking one over the other
+comes down to what you're building: a full study pipeline, or a
+decoder you can embed anywhere.
 
 ## From source (for development)
 
