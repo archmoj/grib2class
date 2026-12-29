@@ -78,43 +78,56 @@ function /* int */ png24BitValue (/* byte[] */ data, /* int */ pos) { // packs 3
     return ((data[pos] & 0xFF) << 16) | ((data[pos + 1] & 0xFF) << 8) | (data[pos + 2] & 0xFF);
 }
 
-function /* int */ uNumXI (/* int[] */ m) { // note: follows reverse rule as this: int m[0], int m[1], int m[2] ...
+function /* long */ uNumXI (/* int[] */ m) { // note: follows reverse rule as this: int m[0], int m[1], int m[2] ...
     // println(m);
 
-    var /* long */ v = 0;
+    // Same 32-bit-shift trap uNumX8's own comment already calls out (<<
+    // masks its shift to 32 bits in JS) - this one takes an arbitrary-
+    // length bit array rather than a fixed 8 bytes, so m.length can in
+    // principle reach or exceed 32 for a wide enough packed field or
+    // group-width/extra-octets setting (none of this repo's own bundled
+    // samples currently do - the widest seen is REFS-CONUS at 22 bits -
+    // but nothing in the GRIB2 format itself caps it there). BigInt
+    // assembly removes the cap entirely; Number(big) is still safe for
+    // the final return since every call site here (Section 5's own
+    // packed-value/group-width/group-length/group-reference fields)
+    // stays well inside float64's exact-integer range in practice.
+    var big = BigInt(0);
 
     var len = m.length;
     for (var i = 0; i < len; i++) {
-        v += m[i] << (len - 1 - i);
+        big |= BigInt(m[i]) << BigInt(len - 1 - i);
     }
 
     // println(v);
 
-    return /* (int) */ v;
+    return Number(big);
 }
 
-function /* int */ sNumXI (/* int[] */ m) { // note: follows reverse rule as this: int m[0], int m[1], int m[2] ...
+function /* long */ sNumXI (/* int[] */ m) { // note: follows reverse rule as this: int m[0], int m[1], int m[2] ...
     // println(m);
 
-    var /* long */ v = 0;
+    // Same BigInt fix as uNumXI just above, for the same reason - this is
+    // its sign-magnitude counterpart (first bit is sign, not a value bit).
+    var big = BigInt(0);
     var vSign = 1;
 
     if (m[0] < 1) {
-        v += m[0] << (m.length - 1);
+        big |= BigInt(m[0]) << BigInt(m.length - 1);
     } else {
-        v += (m[0] - 1) << (m.length - 1);
+        big |= BigInt(m[0] - 1) << BigInt(m.length - 1);
         vSign = -1;
     }
 
     for (var i = 1; i < m.length; i++) {
-        v += m[i] << (m.length - 1 - i);
+        big |= BigInt(m[i]) << BigInt(m.length - 1 - i);
     }
 
-    v *= vSign;
+    var v = Number(big) * vSign;
 
     // println(v);
 
-    return /* (int) */ v;
+    return v;
 }
 
 function /* int */ getNthBit (/* Byte */ valByte, /* int */ posBit) {
