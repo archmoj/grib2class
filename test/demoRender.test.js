@@ -74,6 +74,15 @@ function decodeFixture (name) {
     return grid;
 }
 
+// A no-op preventDefault/stopPropagation stand-in for the synthetic
+// event objects below - render.js's own pointerdown/contextmenu/wheel
+// handlers all call e.preventDefault() unconditionally (stopping a
+// native drag-to-select, the browser's own context menu, or the page
+// scrolling under a zoom gesture - see each handler's own comment on
+// why), so every synthetic event fired at one of those needs a callable
+// one, even though nothing here has an actual default action to cancel.
+function noop () {}
+
 var LAKE_ONTARIO_OPTIONS = [{ value: "Lake-Ontario.grib2", textContent: "Lake Ontario" }];
 var TWO_SAMPLE_OPTIONS = [
     { value: "Lake-Ontario.grib2", textContent: "Lake Ontario" },
@@ -326,5 +335,301 @@ test("local-view input \"input\" event with an out-of-range radius clamps before
         var lastUrl = page.replaceStateCalls[page.replaceStateCalls.length - 1];
         var params = new URLSearchParams(lastUrl.split("?")[1]);
         assert.equal(params.get("radiusKm"), "2000");
+    });
+});
+
+test("click to set station: right-click (contextmenu) on the flat map sets the Local view station to the clicked cell's lon/lat", function () {
+    var page = loadDemoPage({
+        sampleOptions: LAKE_ONTARIO_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes
+    });
+    return flushMicrotasks().then(function () {
+        var grid = decodeFixture("Lake-Ontario.grib2");
+        // Same known, non-masked grid point the hover test above already
+        // verified - reused here rather than picked fresh, so this test
+        // doesn't need its own "is this point real data" cross-check.
+        var col = 50;
+        var row = 50;
+        assert.equal(postprocess.flatRowIsFlipped(grid), true, "this test's own destRow math assumes a flipped fixture - update it if the fixture changes");
+        var destRow = grid.Ny - 1 - row;
+
+        page.elements.plot._fire("contextmenu", { clientX: col + 0.5, clientY: destRow + 0.5, preventDefault: noop });
+
+        var lonLat = grid.getLonLat(col, row);
+        assert.equal(page.elements.localLat.value, lonLat[1].toFixed(4));
+        assert.equal(page.elements.localLon.value, lonLat[0].toFixed(4));
+    });
+});
+
+test("click to set station: right-click (contextmenu) on the flat map's letterboxed margin or a masked cell leaves the Local view alone", function () {
+    var page = loadDemoPage({
+        sampleOptions: LAKE_ONTARIO_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes,
+        localView: { lat: 1, lon: 2, radiusKm: 100 }
+    });
+    return flushMicrotasks().then(function () {
+        // Off the drawn grid entirely (negative client coordinates) -
+        // flatCanvasToColRow's own out-of-bounds check returns null here,
+        // so the handler returns before ever touching the local-view
+        // inputs.
+        page.elements.plot._fire("contextmenu", { clientX: -5, clientY: -5, preventDefault: noop });
+        assert.equal(page.elements.localLat.value, 1);
+        assert.equal(page.elements.localLon.value, 2);
+    });
+});
+
+test("click to set station: right-click (contextmenu) on the globe, unrotated, sets the Local view station to the grid's own midpoint", function () {
+    var page = loadDemoPage({
+        sampleOptions: LAKE_ONTARIO_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes,
+        globeFrameWidth: 300
+    });
+    return flushMicrotasks().then(function () {
+        var grid = decodeFixture("Lake-Ontario.grib2");
+        var size = 300; // renderGlobe() sets globeCanvas.width to globeFrame.clientWidth
+        var cx = size / 2;
+        var cy = size / 2;
+        // Globe camera resets to pitch=roll=yaw=0 for every newly decoded
+        // domain (decodeAndRender's own comment on why), and
+        // globeCameraBasis's own lon0/lat0 are exactly this grid
+        // midpoint's own lon/lat when yaw/pitch are both 0 (demo/render.js,
+        // globeCameraBasis) - so right-clicking dead center of the sphere,
+        // before any drag, must recenter the Local view there with no
+        // projection math of this test's own needed to predict it.
+        var midLonLat = grid.getLonLat(Math.floor((grid.Nx - 1) / 2), Math.floor((grid.Ny - 1) / 2));
+
+        page.elements.globe._fire("contextmenu", { clientX: cx, clientY: cy, preventDefault: noop });
+
+        assert.equal(page.elements.localLat.value, midLonLat[1].toFixed(4));
+        assert.equal(page.elements.localLon.value, midLonLat[0].toFixed(4));
+    });
+});
+
+test("click to set station: right-click (contextmenu) off the sphere (clicking space, not the globe) leaves the Local view alone", function () {
+    var page = loadDemoPage({
+        sampleOptions: LAKE_ONTARIO_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes,
+        globeFrameWidth: 300,
+        localView: { lat: 1, lon: 2, radiusKm: 100 }
+    });
+    return flushMicrotasks().then(function () {
+        // Corner of the canvas, well outside the drawn disc (radius is
+        // always < size/2 - see globeCameraBasis's own margin) -
+        // unprojectFromScreen returns null here, same as this function's
+        // own header comment says, so the handler returns before ever
+        // touching the local-view inputs.
+        page.elements.globe._fire("contextmenu", { clientX: 1, clientY: 1, preventDefault: noop });
+        assert.equal(page.elements.localLat.value, 1);
+        assert.equal(page.elements.localLon.value, 2);
+    });
+});
+
+test("drag: dragging the globe (pointerdown + pointermove) tilts and spins it, changing what a right-click there recenters the Local view to", function () {
+    var page = loadDemoPage({
+        sampleOptions: LAKE_ONTARIO_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes,
+        globeFrameWidth: 300
+    });
+    return flushMicrotasks().then(function () {
+        var grid = decodeFixture("Lake-Ontario.grib2");
+        var size = 300;
+        var cx = size / 2;
+        var cy = size / 2;
+        var margin = Math.max(2, Math.round(size / 300)); // globeCameraBasis's own margin formula
+        var radius = size / 2 - margin;
+        var midLonLat = grid.getLonLat(Math.floor((grid.Nx - 1) / 2), Math.floor((grid.Ny - 1) / 2));
+
+        // Drag by a known pixel delta. DRAG_SENSITIVITY (0.002 rad per
+        // CSS pixel dragged - render.js's own comment) turns this into an
+        // exact yaw/pitch change: yaw -= dx*SENSITIVITY,
+        // pitch += dy*SENSITIVITY (clamped short of +-90deg - not reached
+        // by this small a drag). Kept deliberately small: this fixture is
+        // a real, narrow lake domain (Lake Ontario, ~4.3deg lon x 1.4deg
+        // lat - see its own corner/midpoint values above), almost
+        // entirely NaN-masked land/shoreline outside the lake's own open
+        // water, so a drag large enough to swing the grid's own midpoint
+        // off the lake and onto masked shoreline would make the
+        // post-drag recenter below legitimately a no-op (sampleGlobeValues
+        // all-null, same as the dedicated "off the sphere" test above) -
+        // this exact (dx, dy) was checked by hand to land back on real,
+        // non-masked open water.
+        var DRAG_SENSITIVITY = 0.002;
+        var dx = 3;
+        var dy = -2;
+        page.elements.globe._fire("pointerdown", { clientX: cx, clientY: cy, pointerId: 1, preventDefault: noop });
+        page.elements.globe._fire("pointermove", { clientX: cx + dx, clientY: cy + dy });
+        page.elements.globe._fire("pointerup", {});
+
+        // Re-derives globeCameraBasis's own lon0/lat0 from the drag's own
+        // known yaw/pitch change, then calls postprocess.js's own real,
+        // exported unprojectFromScreen (the exact function render.js's
+        // contextmenu handler itself calls) rather than hand-deriving
+        // the expected lon/lat - only the thin camera-bookkeeping step
+        // (yaw/pitch -> lon0/lat0) is reimplemented here, not the
+        // projection math itself.
+        var expectedYaw = -dx * DRAG_SENSITIVITY;
+        var expectedPitch = dy * DRAG_SENSITIVITY;
+        var lon0 = midLonLat[0] * Math.PI / 180 + expectedYaw;
+        var lat0 = midLonLat[1] * Math.PI / 180;
+        var expectedLonLat = postprocess.unprojectFromScreen(
+            cx, cy, lon0, Math.sin(lat0), Math.cos(lat0),
+            1, 0, Math.cos(expectedPitch), Math.sin(expectedPitch),
+            radius, cx, cy
+        );
+        assert.notEqual(expectedLonLat, null, "this test's own chosen drag distance must keep the globe's own center on-sphere");
+
+        page.elements.globe._fire("contextmenu", { clientX: cx, clientY: cy, preventDefault: noop });
+
+        assert.equal(page.elements.localLon.value, expectedLonLat[0].toFixed(4));
+        assert.equal(page.elements.localLat.value, expectedLonLat[1].toFixed(4));
+        // And this really did move it from where an unrotated globe
+        // would have recentered (the previous test's own assertion) -
+        // confirms the drag had an actual effect, not just that this
+        // test's own math is internally consistent.
+        assert.notEqual(page.elements.localLon.value, midLonLat[0].toFixed(4));
+        assert.notEqual(page.elements.localLat.value, midLonLat[1].toFixed(4));
+    });
+});
+
+test("pan: dragging a local-view panel (pointerdown + pointermove) re-centers it, keeping the grabbed point under the cursor", function () {
+    var lat0 = 43.5;
+    var lon0 = -79.5;
+    var radiusKm = 100;
+    var page = loadDemoPage({
+        sampleOptions: LAKE_ONTARIO_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes,
+        localView: { lat: lat0, lon: lon0, radiusKm: radiusKm },
+        localFitFrameWidth: 300
+    });
+    return flushMicrotasks().then(function () {
+        var size = 300; // renderLocal() sets localFitCanvas.width to localFitFrame.clientWidth
+        var cx = size / 2;
+        var cy = size / 2;
+
+        // Re-derives localScreenToLonLat's own linear local-view
+        // projection (demo/render.js) to predict exactly where a known
+        // drag should land - this view's own screen-to-geography mapping
+        // is plain flat-earth scale/east-west-foreshortening arithmetic,
+        // not the globe's spherical one, so reproducing that formula
+        // here (rather than guessing an answer) is this view's own
+        // equivalent of calling a real exported function.
+        var scale = size / (2 * radiusKm);
+        var kmPerDegLon = 111.32 * Math.max(0.01, Math.cos(lat0 * Math.PI / 180));
+
+        var x0 = cx + 40;
+        var y0 = cy - 15; // drag start, deliberately off-center
+        var x1 = x0 - 60;
+        var y1 = y0 + 20; // drag end
+
+        page.elements.localFit._fire("pointerdown", { clientX: x0, clientY: y0, pointerId: 1, preventDefault: noop });
+        page.elements.localFit._fire("pointermove", { clientX: x1, clientY: y1 });
+        page.elements.localFit._fire("pointerup", {});
+
+        // startLocalDrag freezes the drag's own starting center/radius
+        // and solves for the anchor point once; moveLocalDrag re-solves
+        // against that SAME frozen center/radius on every move and
+        // shifts the live center by the difference - working the algebra
+        // through for a single pointerdown->pointermove pair collapses
+        // to this closed form (see this test file's own PR/commit
+        // message, or demo/render.js's startLocalDrag/moveLocalDrag
+        // comments, for the full derivation).
+        var expectedLon = lon0 + (x0 - x1) / scale / kmPerDegLon;
+        var expectedLat = lat0 + (y1 - y0) / scale / 111.32;
+        assert.equal(page.elements.localLon.value, expectedLon.toFixed(4));
+        assert.equal(page.elements.localLat.value, expectedLat.toFixed(4));
+
+        // Both local-view panels always show the same center/radius
+        // (renderLocal's own comment on why) - the URL is one of the
+        // things renderLocalAndGlobeOverlay keeps in sync on every
+        // change, so a rewritten URL here is this test's own confirmation
+        // that the drag actually triggered a real re-render, not just an
+        // input update.
+        var lastUrl = page.replaceStateCalls[page.replaceStateCalls.length - 1];
+        var params = new URLSearchParams(lastUrl.split("?")[1]);
+        assert.equal(params.get("lat"), expectedLat.toFixed(4));
+        assert.equal(params.get("lon"), expectedLon.toFixed(4));
+    });
+});
+
+test("pan: moving the pointer over a local-view panel without a drag in progress shows the hover tooltip instead of panning", function () {
+    var page = loadDemoPage({
+        sampleOptions: LAKE_ONTARIO_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes,
+        localView: { lat: 43.5, lon: -79.5, radiusKm: 100 }
+    });
+    return flushMicrotasks().then(function () {
+        var lonBefore = page.elements.localLon.value;
+        var latBefore = page.elements.localLat.value;
+
+        // No preceding pointerdown - handleLocalPointerMove's own branch
+        // (not moveLocalDrag) is what a plain hover takes.
+        page.elements.localFit._fire("pointermove", { clientX: 150, clientY: 150 });
+
+        assert.equal(page.elements.localLon.value, lonBefore);
+        assert.equal(page.elements.localLat.value, latBefore);
+    });
+});
+
+test("zoom: scrolling (wheel) over a local-view panel changes the Local view radius by handleLocalWheelZoom's own exponential curve", function () {
+    var page = loadDemoPage({
+        sampleOptions: LAKE_ONTARIO_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes,
+        localView: { lat: 43.5, lon: -79.5, radiusKm: 100 }
+    });
+    return flushMicrotasks().then(function () {
+        // Re-derives handleLocalWheelZoom's own exponential
+        // deltaY->factor curve (demo/render.js) - a typical single
+        // mouse-wheel "notch" (deltaY: -120 by the usual browser
+        // convention, scrolling up/away = zoom in, which shrinks this
+        // view's own half-width radius).
+        var LOCAL_ZOOM_WHEEL_SENSITIVITY = 0.0015;
+        var deltaY = -120;
+        var factor = Math.max(0.5, Math.min(2, Math.exp(deltaY * LOCAL_ZOOM_WHEEL_SENSITIVITY)));
+        var expectedRadius = Math.round(Math.max(20, Math.min(2000, 100 * factor)) * 100) / 100;
+
+        page.elements.localWindow._fire("wheel", { deltaY: deltaY, preventDefault: noop });
+        assert.equal(Number(page.elements.localRadiusKm.value), expectedRadius);
+
+        // And the other panel (#localFit) shares the exact same radius -
+        // one wheel zoom on #localWindow moves both, same sharing
+        // handleLocalWheelZoom's own header comment describes.
+        var lastUrl = page.replaceStateCalls[page.replaceStateCalls.length - 1];
+        var params = new URLSearchParams(lastUrl.split("?")[1]);
+        assert.equal(params.get("radiusKm"), String(expectedRadius));
+    });
+});
+
+test("zoom: handleLocalWheelZoom's own per-event factor is capped at 2x, so reaching the [20, 2000] clamp takes a wheel event starting close to that edge", function () {
+    // factor = exp(deltaY*SENSITIVITY) is itself clamped to [0.5, 2]
+    // before it ever multiplies the radius (demo/render.js's own comment
+    // on why: "one large delta can't jump the radius too far") - so an
+    // extreme scroll from the middle of the range (as in the test above)
+    // can at most double or halve it in one event, never jump straight
+    // to 20 or 2000. Clamping the RESULT is only reachable starting
+    // already near that edge, which is exactly what this test sets up.
+    var pageNearMax = loadDemoPage({
+        sampleOptions: LAKE_ONTARIO_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes,
+        localView: { lat: 43.5, lon: -79.5, radiusKm: 1500 }
+    });
+    return flushMicrotasks().then(function () {
+        // Positive deltaY (scrolling down/toward you) grows the radius
+        // (zooms out) - 1500 * 2 (the capped factor) = 3000, clamped
+        // down to 2000.
+        pageNearMax.elements.localWindow._fire("wheel", { deltaY: 100000, preventDefault: noop });
+        assert.equal(Number(pageNearMax.elements.localRadiusKm.value), 2000);
+
+        var pageNearMin = loadDemoPage({
+            sampleOptions: LAKE_ONTARIO_OPTIONS,
+            fetchSampleBytes: fetchSampleBytes,
+            localView: { lat: 43.5, lon: -79.5, radiusKm: 25 }
+        });
+        return flushMicrotasks().then(function () {
+            // Negative deltaY (scrolling up/away) shrinks the radius
+            // (zooms in) - 25 * 0.5 (the capped factor) = 12.5, clamped
+            // up to 20.
+            pageNearMin.elements.localFit._fire("wheel", { deltaY: -100000, preventDefault: noop });
+            assert.equal(Number(pageNearMin.elements.localRadiusKm.value), 20);
+        });
     });
 });

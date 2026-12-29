@@ -99,6 +99,16 @@ function makeCanvasElement (w, h) {
     };
     c.style = {};
     c.classList = makeClassList();
+    // node-canvas's own Canvas has neither method (confirmed: not on its
+    // prototype) - render.js's own globe/local-view drag handlers
+    // (pointerdown) call setPointerCapture(e.pointerId) unconditionally,
+    // purely so a drag that leaves the canvas's own bounds still keeps
+    // delivering pointermove/pointerup to it; nothing here needs that
+    // guarantee (this shim's own pointermove/pointerup are fired by hand,
+    // not routed by any real capture mechanism), so a no-op is enough to
+    // let that call through without throwing.
+    c.setPointerCapture = function () {};
+    c.releasePointerCapture = function () {};
     makeEventTarget(c);
     return c;
 }
