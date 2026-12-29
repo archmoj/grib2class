@@ -2,26 +2,8 @@
 
 // Post-processing/rendering logic (colorScale, the flat/globe/local
 // canvas renderers, contour tracing, ...) lives in grib2class's own
-// postprocess module now, not here - see postprocess.js's own header
-// comment for why, and for exactly which two call sites below
-// (renderGridToGlobeCanvas's offCanvas, drawLocalContour/
-// drawGlobeContour's devicePixelRatio) are the only ones that ever
-// reached for a browser global on their own. grib2class.browser.min.js
-// already bundles it (window.grib2class.postprocess, the same way
-// window.grib2class.ringSamples/.jpeg2000decoder are already exposed -
-// see grib2class.js's own comment on that), so every name below is
-// still just a plain local alias to the one shared implementation, read
-// exactly the same way by every call site further down in this file as
-// when these were this file's own function declarations.
+// postprocess module; these are just local aliases to it.
 var postprocess = window.grib2class.postprocess;
-// isCircularDirectionVariable used to be hand-duplicated here (see
-// ringSamples.test.js's own comment on why its copy was "kept in
-// sync... not re-derived independently" - the same drift risk a hand-
-// copied constant would have anywhere else) - aliased from the one
-// shared implementation now, the same as every postprocess name below.
-// isCategoricalVariable/bearingBetween used to be aliased here too, but
-// their only call sites (inside sampleGlobeValues/flatScreenUpBearingDeg
-// respectively) have since moved into postprocess.js alongside them.
 var ringSamples = window.grib2class.ringSamples;
 var isCircularDirectionVariable = ringSamples.isCircularDirectionVariable;
 var computeRatios = postprocess.computeRatios;
@@ -46,15 +28,8 @@ var flatScreenUpBearingDeg = postprocess.flatScreenUpBearingDeg;
 var globeTrueNorthScreenAngleDeg = postprocess.globeTrueNorthScreenAngleDeg;
 var directionArrowRotationDeg = postprocess.directionArrowRotationDeg;
 var computeNormals = postprocess.computeNormals;
-// describeVariable/describeLevel/describeType/formatRunTime/
-// formatForecastTime/formatValidTime/describeUnit/roundForDisplay/
-// formatValueWithUnit used to be this file's own function declarations too
-// - moved into grib2class's own describe module (see its header
-// comment) once it became clear the hover tooltip (formatMemberValues/
-// hoverLines, which stay here - see describe.js's own header comment on
-// why) and this file's own static info panel (decodeAndRender below)
-// both needed the exact same describers, aliased the same way as every
-// postprocess/ringSamples name above.
+// Same idea: describe-module aliases, shared by the hover tooltip and
+// the static info panel (decodeAndRender below).
 var describe = window.grib2class.describe;
 var describeVariable = describe.describeVariable;
 var describeLevel = describe.describeLevel;
@@ -67,44 +42,19 @@ var describeUnit = describe.describeUnit;
 var roundForDisplay = describe.roundForDisplay;
 var formatValueWithUnit = describe.formatValueWithUnit;
 
-// GRIB2 messages are simply concatenated back-to-back in a file, with
-// no index or wrapper around them - one message per ensemble member
-// (grib2class's own numMembers option; see README.md's "Options" table:
-// 1 for a deterministic model, the real member count - e.g. 21 for
-// CMC's GEPS/REPS - for an ensemble product, "or only the first member
-// is read"). Each message starts with its own Section 0 (16 bytes:
-// "GRIB" + a 2-byte reserved field + a 1-byte discipline + a 1-byte
-// edition number + its own total length as an 8-byte big-endian integer
-// right after that), so finding where the next one starts is just
-// walking the file by each message's declared length.
+// GRIB2 messages are concatenated back-to-back with no index: one
+// message per ensemble member, each starting with a 16-byte Section 0
+// ("GRIB" + reserved + discipline + edition + an 8-byte total length).
+// A multi-message file isn't necessarily an ensemble, though - it can
+// bundle unrelated parameters as consecutive messages instead - so this
+// only counts further messages as members if their Section 4 parameter
+// category+number match the first message's; it stops at the first
+// mismatch or unrecognized layout rather than guessing. This is how the
+// demo picks numMembers automatically instead of hard-coding it.
 //
-// Not every file with more than one message is actually an ensemble,
-// though - a file can just as well bundle several DIFFERENT parameters
-// as separate consecutive messages instead (confirmed on this project's
-// own real HRDPA/RDPA fixtures, not offered in this demo but used by
-// grib2class's own test suite: message 1 is total precipitation,
-// message 2 is a categorical freezing-rain flag - two unrelated fields,
-// not two members of one field). Averaging unrelated fields together
-// would be meaningless, so this doesn't just count every message in the
-// file - it walks into each message's own Section 4 (Product
-// Definition) far enough to read its parameter category and number (the
-// same two bytes grib2class.js's own
-// CategoryOfParametersByProductDiscipline /
-// ParameterNumberByProductDisciplineAndParameterCategory read, at
-// section-relative byte offsets 9 and 10), and only counts messages
-// that share the first message's own category+number as further
-// members of the same field; it stops (without counting) at the first
-// mismatch, truncated file, or any section layout it doesn't
-// recognize, rather than guessing. This is how this demo picks the
-// right numMembers for whatever's selected or uploaded, rather than
-// hard-coding per domain or always passing 1 and silently only ever
-// showing an ensemble's first member.
-//
-// BigInt is needed to read Section 0's 8-byte length field without
-// overflow, the same way and for the same reason as grib2class.js's own
-// uNumX8 (an 8-byte integer overflows a plain 32-bit `<<`) - every real
-// message size here is trivially far below Number.MAX_SAFE_INTEGER, so
-// the Number() conversion is always exact.
+// BigInt avoids overflow reading Section 0's 8-byte length field (a
+// plain 32-bit `<<` can't); every real message size here is far below
+// Number.MAX_SAFE_INTEGER, so the Number() conversion is always exact.
 function countGribMessages (bytes) {
     function readUint32 (offset) {
         return (
@@ -173,11 +123,10 @@ function countGribMessages (bytes) {
     var canvas = document.getElementById("plot");
     var globeCanvas = document.getElementById("globe");
     var globeFrame = globeCanvas.parentElement;
-    // Two side-by-side copies of the same place (see renderLocal below) -
-    // one "Local-Range" panel (code: "fit"), one "Base-Range" panel
-    // (code: "windowed") - sharing one set of
-    // lat/lon/radius inputs, so they're always looking at exactly the
-    // same window and only ever differ in how they color it.
+    // Two side-by-side copies of the same place: a "Local-Range" panel
+    // ("fit") and a "Base-Range" panel ("windowed"), sharing one set of
+    // lat/lon/radius inputs so they always show the same window and
+    // only differ in how they color it (see renderLocal below).
     var localFitCanvas = document.getElementById("localFit");
     var localFitFrame = localFitCanvas.parentElement;
     var localFitContourCanvas = document.getElementById("localFitContour");
@@ -208,51 +157,23 @@ function countGribMessages (bytes) {
     var plotContourCanvas = document.getElementById("plotContour");
     var globeContourCanvas = document.getElementById("globeContour");
 
-    // Grid-independent (colorScale() takes only a 0..1 ratio - see its
-    // own comment), so this runs once here rather than on every decode;
-    // decodeAndRender below only ever updates the three text labels
-    // beside it. The local view's "Local-Range" panel key (code: "fit")
-    // is identically grid-independent and gets the same one-time
-    // treatment (see updateLocalColorbar, which only ever touches its
-    // labels) - it's drawn here, not declared next to localFitCanvas
-    // above, simply because this is where renderColorbar's own
-    // one-time-ness is already established and explained.
-    // localWindowColorbar is NOT drawn here - unlike the other two, it
-    // isn't grid-independent (see renderColorbar's own header comment on
-    // the "Base-Range" panel), so renderLocal draws it fresh every time,
-    // starting blank until the first renderLocal() call below has an
-    // actual grid and window to read a range from.
+    // Grid-independent (colorScale() takes only a 0..1 ratio), so these
+    // draw once here rather than on every decode; decodeAndRender/
+    // updateLocalColorbar just update their text labels afterward.
+    // localWindowColorbar isn't drawn here since its range does change
+    // per render - renderLocal draws it fresh each time.
     renderColorbar(colorbarCanvas);
     renderColorbar(localFitColorbar);
 
-    // demo/index.html loads grib2class.browser.min.js as a plain,
-    // synchronous <script> right before this one (no defer/async), so by
-    // the time this IIFE runs, that bundle's own top-level code has
-    // already executed and set window.grib2class - unless its own
-    // <script> tag's request itself failed (most often a dropped/flaky
-    // connection, seen in practice on mobile far more than desktop; a
-    // stale service-worker/proxy cache or an ad/script blocker can do
-    // the same). Previously nothing checked for that here: the very
-    // first thing this IIFE's own last line does is call loadSample(),
-    // which calls decodeAndRender(), which calls `new grib2class(...)` -
-    // and with no global grib2class, that's a bare ReferenceError whose
-    // own message ("grib2class is not defined") then got wrapped by
-    // decodeAndRender's catch into "Could not decode GDPS.grib2: grib2class
-    // is not defined", reading exactly like GDPS.grib2 itself was the
-    // problem (as if it were some PNG-packed-product case, decodeAndRender's
-    // own catch comment's usual explanation) rather than the real cause:
-    // the decoder library never loaded at all. Checking once, up front,
-    // replaces that with an accurate message and returns immediately,
-    // skipping the rest of this IIFE entirely (no point wiring up
-    // sample/file/drag handlers that would all hit the exact same
-    // missing global).
-    //
-    // Deliberately not retried automatically: a dropped connection or a
-    // stale cache both go away by a plain page reload, which also means
-    // trying again here would mostly just duplicate what the browser's
-    // own reload already does, plus a doomed retry when the real cause
-    // is a build that never produced this file at all. Reporting the
-    // real cause and pointing at the one simple fix is more useful.
+    // grib2class.browser.min.js loads as a plain synchronous <script>
+    // right before this one, so window.grib2class should already exist
+    // by the time this IIFE runs - unless that script's own request
+    // failed (dropped connection, stale cache, an ad/script blocker).
+    // Checking once up front gives an accurate error message instead of
+    // a confusing "grib2class is not defined" surfacing later as if the
+    // sample file itself were the problem, and skips wiring up handlers
+    // that would all hit the same missing global. Not retried
+    // automatically - a plain page reload is the actual fix.
     if (typeof grib2class === "undefined") {
         errorBox.textContent =
             "grib2class.browser.min.js failed to load, so nothing here can be decoded. " +
@@ -263,73 +184,41 @@ function countGribMessages (bytes) {
         return;
     }
 
-    // The currently-decoded grid, cached so a window resize - or a
-    // drag, see below - can redraw the globe alone (no re-fetch/re-
-    // decode) rather than needing the source file again.
+    // The currently-decoded grid, cached so a window resize or drag can
+    // redraw the globe alone without re-fetching/re-decoding.
     var currentGrid = null;
     var currentRatios = null;
-    // This file's own actual decoded min/max in physical units (see
-    // computeDisplayRange's own comment) - cached alongside currentRatios
-    // so the local view's "Base-Range" panel (see pickWindowRatioRange and
-    // renderLocal below) and both panels' own colorbar labels can convert
-    // a ratio back to a physical value without recomputing it.
+    // Decoded min/max in physical units, cached so the colorbar labels
+    // and the "Base-Range" panel can convert a ratio back without
+    // recomputing it (see computeDisplayRange).
     var currentDisplayRange = null;
-    // Whatever ratio the main colorbar is currently being hovered at, or
-    // null when it isn't - drives BOTH drawFlatContour (#plotContour)
-    // and drawGlobeContour (#globeContour), since the Flat and Globe
-    // views share this one colorbar rather than each having their own
-    // (unlike the two Local panels, which do, and so track their own
-    // ratio each - see currentLocalFitContourRatio/
-    // currentLocalWindowContourRatio below). Kept around only so a
-    // window resize (see the ResizeObservers below) can redraw either
-    // line at its same threshold instead of it staying stretched to the
-    // old size until the next mousemove; the Globe view never needs a
-    // redraw-on-drag the same way, since dragging it only starts once
-    // the pointer has already left the colorbar (triggering
-    // pointerleave below, which clears this back to null first).
+    // The ratio the shared Flat/Globe colorbar is currently hovered at
+    // (null otherwise), kept around so a window resize can redraw the
+    // contour line at the same threshold instead of leaving it stale
+    // until the next mousemove.
     var currentContourRatio = null;
-    // The local view's own last-rendered {ratioMin, ratioMax} per panel
-    // (renderGridToLocalCanvas's own return value, cached by renderLocal
-    // below) plus whatever bar-fraction (0..1, or null) each panel's own
-    // colorbar is currently being hovered at - together enough to redraw
-    // either panel's drawLocalContour line (the bar-fraction converts to
-    // an actual ratio threshold via that panel's own current range, the
-    // same conversion updateLocalColorbar already does for its labels)
-    // after a center/radius change or a frame resize, same idea as
-    // currentContourRatio above.
+    // Same idea, per local panel: last-rendered {ratioMin, ratioMax} plus
+    // the hovered bar-fraction, enough to redraw that panel's contour
+    // line after a center/radius change or resize.
     var currentLocalFitRange = null;
     var currentLocalWindowRange = null;
     var currentLocalFitContourRatio = null;
     var currentLocalWindowContourRatio = null;
 
-    // Current view orientation, in radians - reset to centered/unrotated
-    // whenever a new domain is decoded (see decodeAndRender), so each
-    // domain always starts from the same view regardless of how the
-    // previous one was left; within one domain it persists across
-    // window resizes, which only re-render, not re-decode. roll stays
-    // fixed at 0 - the drag handler below only ever changes pitch and
-    // yaw - keeping the globe's own Z (vertical/up) axis pointing
-    // straight up on screen at all times; projectToScreen still accepts
-    // roll generally, this page just never drives it away from zero.
-    // yaw spins the view around the N-S polar axis (longitude); see
-    // renderGridToGlobeCanvas for how it's applied.
+    // Current view orientation, in radians - reset whenever a new domain
+    // is decoded, persists across resizes. roll stays fixed at 0 (the
+    // drag handler only changes pitch/yaw), keeping the globe's vertical
+    // axis pointing straight up on screen; yaw spins around the N-S
+    // polar axis.
     var pitch = 0;
     var roll = 0;
     var yaw = 0;
 
-    // The handful of values projectToScreen/unprojectFromScreen/
-    // drawGlobeGraticule all need to place themselves on the current globe
-    // view - lon0 (the domain's own mid-point longitude, offset by the
-    // current yaw) plus pitch/roll/lat0 broken into their sin/cos pairs,
-    // and the view's own screen-space circle (cx, cy, radius) for a
-    // `size`-square canvas. Factored out once here rather than
-    // recomputed inline at each of its three call sites (the hover
-    // readout, the right-click recenter, and drawGlobeGraticule below) -
-    // those all need to agree on exactly the same camera, so one
-    // function computing it is one less way for them to quietly drift
-    // apart. margin matches renderGridToGlobeCanvas's own (size / 300,
-    // floored at 2px) so this circle always lines up with the sphere
-    // that function actually painted.
+    // The camera values projectToScreen/unprojectFromScreen/
+    // drawGlobeGraticule all need, factored out once so its three call
+    // sites (hover readout, right-click recenter, graticule) can't drift
+    // apart. margin matches renderGridToGlobeCanvas's own, so this circle
+    // lines up with the sphere that function painted.
     function globeCameraBasis (size) {
         var cx = size / 2;
         var cy = size / 2;
@@ -349,80 +238,36 @@ function countGribMessages (bytes) {
         };
     }
 
-    // #plot and #globe are both fixed, equally-sized squares purely via
-    // CSS now (see demo/index.html's own comment on .plot-frame) - no JS
-    // needed to keep their displayed sizes in sync with each other.
-    // #globe still needs its backing-store (pixel buffer) resolution
-    // set in JS, since that's a canvas property, not a CSS one; this
-    // reads its own frame's current size directly, rather than
-    // #plot's, since the two are already the same size by construction.
+    // #plot and #globe are fixed, equally-sized squares via CSS; #globe
+    // still needs its backing-store resolution set in JS since that's a
+    // canvas property. Set to exactly the frame's CSS size (not a
+    // multiple of it) so the browser never scales this canvas itself -
+    // any anti-aliasing comes from renderGridToGlobeCanvas's own
+    // supersampling instead, since a browser's own downscale isn't
+    // guaranteed to stay pixel-exact.
     //
-    // This is set to exactly the frame's own CSS size, not a multiple of
-    // it: #globe's backing store and its displayed size are always the
-    // same, so the browser never has to scale this canvas at all to
-    // paint it (pixelated, set on #globe in index.html, covers the only
-    // scaling case left - magnifying for a high-DPI screen's extra
-    // device pixels - reliably). Any anti-aliasing the globe wants is
-    // produced internally, inside renderGridToGlobeCanvas itself (see
-    // its own comment), rather than by handing the browser an
-    // oversized backing store and letting its own downscale soften the
-    // result - that used to be how this worked, but a browser's
-    // minify-scaling behavior isn't guaranteed to stay nearest-neighbor
-    // under image-rendering: pixelated the way magnification is, so it
-    // was quietly blending colorScale()'s already-correct per-pixel
-    // colors together on display, for every field, not just a visually
-    // noisier ensemble-derived one.
-    // Redraws #globeContour alone - drawGlobeContour's own hover line
-    // (if any), the graticule, and the local view's own window marker -
-    // without touching #globe's own full raster (renderGridToGlobeCanvas
-    // below, the expensive part: a full per-pixel projection of the
-    // whole grid over the whole sphere). Called by renderGlobe itself
-    // (right after that raster redraw, so every full render still ends
-    // with an up to date overlay too) and, just as often, on its own:
-    // dragging or wheel-zooming the LOCAL view, or recentering it from a
-    // flat/globe click, happens far more often than the globe's own
-    // grid/orientation actually changes, and only moves the window
-    // marker drawn here - re-rastering the whole sphere for every one of
-    // those would be pure waste.
+    // Redraws #globeContour alone (hover line, graticule, local-view
+    // window marker) without the expensive full-sphere raster
+    // (renderGridToGlobeCanvas). Called after every full render, and
+    // on its own whenever only the local view changes.
     function redrawGlobeOverlay () {
         if (!currentGrid) return;
         var contourRect = globeContourCanvas.getBoundingClientRect();
         if (contourRect.width <= 0) return;
 
-        // Keeps #globeContour's own backing store in sync with its CSS
-        // size on every redraw (resize, drag-rotate, a fresh decode, or
-        // any of the local-view changes above), the same way
-        // drawFlatContour already does for #plotContour.
-        // currentContourRatio is only ever non-null while the main
-        // colorbar is actively being hovered, which a drag can't be
-        // happening during at the same time (dragging starts on #globe
-        // itself, only reachable once the pointer has already left the
-        // colorbar and cleared this back to null) - so this never
-        // actually draws a fresh line mid-drag, just keeps the (usually
-        // empty) overlay correctly sized.
         var orientation = { pitch: pitch, roll: roll, yaw: yaw };
         drawGlobeContour(globeContourCanvas, currentGrid, orientation,
             currentContourRatio === null ? null : ratioToValue(currentContourRatio));
 
-        // Drawn after drawGlobeContour, onto the same #globeContour
-        // overlay, never before it - drawGlobeContour's own first act on
-        // every call is ctx.clearRect() over the whole canvas (see its
-        // own comment), so anything drawn earlier would simply be wiped
-        // the instant a contour line toggles on or off. Sharing the
-        // overlay rather than adding more canvases keeps this to a
-        // couple of extra vector-stroke passes on top of whatever
-        // drawGlobeContour just left there, in the exact CSS-pixel
-        // coordinate space (and dpr transform) that function's own
-        // setTransform call already set up and left active.
+        // Drawn after drawGlobeContour (which clears the canvas first),
+        // onto the same overlay rather than a separate canvas.
         var basis = globeCameraBasis(contourRect.width);
         var ctx = globeContourCanvas.getContext("2d");
         drawGlobeGraticule(ctx, basis, contourRect.width);
 
-        // The local view's own window, drawn last so it always wins
-        // over the (fainter) graticule beneath it - see
-        // drawLocalWindowOnGlobe's own comment. Skipped only if the
-        // local view's own lat/lon inputs aren't currently valid numbers
-        // (e.g. mid-edit, empty) - same guard renderLocal itself uses.
+        // The local view's window, drawn last so it wins over the
+        // graticule; skipped if the local lat/lon inputs aren't valid
+        // numbers right now (mid-edit, empty).
         var localLat = parseFloat(localLatInput.value);
         var localLon = parseFloat(localLonInput.value);
         if (!isNaN(localLat) && !isNaN(localLon)) {
@@ -444,20 +289,10 @@ function countGribMessages (bytes) {
     }
 
 
-    // Updates one local panel's own colorbar labels from the
+    // Updates one local panel's colorbar labels from the
     // {ratioMin, ratioMax} renderGridToLocalCanvas actually used (null if
-    // it drew nothing at all, e.g. the window missed the grid's coverage
-    // entirely). The key itself (colorbarCanvas's actual gradient
-    // pixels) was already drawn once, up above where renderColorbar is
-    // first called, and never needs redrawing - see that function's own
-    // comment for why it's always the same full gradient regardless of
-    // this panel's own range. Only the three labels change here,
-    // converting ratio back to a physical value via currentDisplayRange's
-    // own min/max and delta, the same affine mapping computeRatios/
-    // computeDisplayRange already share for a single-member domain (an
-    // approximation for a genuine ensemble, the same one the page's main
-    // shared colorbar already makes - see computeDisplayRange's own
-    // comment).
+    // the window missed the grid's coverage entirely). Only the labels
+    // change here - the gradient itself is drawn once, up above.
     function updateLocalColorbar (minEl, midEl, maxEl, ratioRange, unit) {
         if (!ratioRange || !currentDisplayRange) {
             minEl.textContent = midEl.textContent = maxEl.textContent = "no data";
@@ -471,33 +306,11 @@ function countGribMessages (bytes) {
         maxEl.textContent = formatValueWithUnit(physMax, unit);
     }
 
-    // This view's own lat/lon/radius inputs, read fresh every call rather
-    // than cached - decodeAndRender, a window resize, and the inputs'
-    // own "change" handler below all just call this, with no need to
-    // separately track whether the inputs or the frame size are what
-    // actually changed. Radius is floored at a tiny positive number
-    // rather than 0 - a 0 or negative value would divide by zero (or
-    // flip the projection) inside renderGridToLocalCanvas's own scale
-    // calculation - and NaN (an emptied input box mid-edit) falls back
-    // to the same floor rather than passing NaN straight through.
-    // Drives both of the view's two side-by-side panels - same place,
-    // same radius, only the color mapping differs (see
-    // renderGridToLocalCanvas's own header comment) - and each panel's
-    // own colorbar key underneath it.
-    // Redraws one local panel's own contour line from whatever bar-
-    // fraction (0..1, or null if that colorbar isn't currently being
-    // hovered) its colorbar is at, converting that fraction - via this
-    // panel's own CURRENT {ratioMin, ratioMax} (the same conversion
-    // updateLocalColorbar already does for that panel's own labels),
-    // then via ratioToValue - all the way to a physical value, since
-    // drawLocalContour (like drawFlatContour/drawGlobeContour) traces
-    // each member's own raw values against one shared physical
-    // threshold, not a ratio. Recomputing fresh here (rather than
-    // caching an already-converted value) is what keeps the line
-    // correct across a center/radius change: "fit" mode's own range can
-    // shift on every single render, so a threshold computed against last
-    // render's range would silently drift from what the colorbar itself
-    // is now showing.
+    // Redraws one local panel's contour line from whatever bar-fraction
+    // (0..1, or null if not hovered) its colorbar is at, converting that
+    // through this panel's CURRENT {ratioMin, ratioMax} to a physical
+    // threshold - recomputed fresh each time since "fit" mode's range
+    // can shift on every render.
     function redrawLocalContour (contourCanvasEl, range, barRatio, where) {
         if (barRatio === null || !range) {
             drawLocalContour(contourCanvasEl, null, where, null);
@@ -524,17 +337,10 @@ function countGribMessages (bytes) {
         drawLocalCrosshair(contourCanvasEl.getContext("2d"), rect.width / 2, rect.height / 2, rect.width);
     }
 
-    // The local view's own radius bounds - shared by every place below
-    // that reads localRadiusInput (renderLocal, the colorbar hover
-    // handlers, handleLocalPointerMove, startLocalDrag, and the wheel-
-    // zoom handler further down), so there's exactly one place that
-    // decides what counts as too close or too far out, not a magic
-    // number repeated at each call site. min=20 keeps the view from
-    // zooming into a window so small the grid's own resolution (rather
-    // than anything genuinely worth seeing) dominates the picture;
-    // max=2000 keeps it from zooming out so far the "local" view stops
-    // meaning anything next to the flat/globe views that already show
-    // the whole grid.
+    // The local view's radius bounds, shared by every place that reads
+    // localRadiusInput. min=20 keeps a window from zooming in past the
+    // grid's own resolution; max=2000 keeps "local" from meaning the
+    // same thing as the flat/globe views that already show it all.
     var LOCAL_RADIUS_MIN_KM = 20;
     var LOCAL_RADIUS_MAX_KM = 2000;
 
@@ -565,11 +371,8 @@ function countGribMessages (bytes) {
         redrawLocalContour(localFitContourCanvas, fitRange, currentLocalFitContourRatio, where);
 
         var windowRatioRange = pickWindowRatioRange(currentGrid, lat, lon, currentDisplayRange);
-        // Redrawn every call, not just once like localFitColorbar above -
-        // see renderColorbar's own header comment on why the "Base-Range"
-        // key isn't grid-independent the way the other two are: this is
-        // the one place the picked half's own {min, max} actually changes
-        // which slice of colorScale() gets drawn.
+        // Redrawn every call, unlike localFitColorbar above - the
+        // "Base-Range" key isn't grid-independent, its range changes.
         renderColorbar(localWindowColorbar, windowRatioRange.min, windowRatioRange.max);
         localWindowCanvas.width = windowSize;
         localWindowCanvas.height = windowSize;
@@ -579,16 +382,9 @@ function countGribMessages (bytes) {
         redrawLocalContour(localWindowContourCanvas, windowRange, currentLocalWindowContourRatio, where);
     }
 
-    // Every place that changes the local view's own lat/lon/radius -
-    // dragging or wheel-zooming either panel, recentering from a flat/
-    // globe click, or editing the inputs directly - needs both of these
-    // run together: renderLocal to redraw the two local panels
-    // themselves, and redrawGlobeOverlay so the window marker
-    // drawLocalWindowOnGlobe just added tracks the same change on the
-    // globe. One shared wrapper rather than pairing the two calls at
-    // each of those 6 call sites separately, so there's one place that
-    // knows a local-view change always means both, not six places that
-    // each have to remember it.
+    // Every local-view change (drag, wheel-zoom, recenter, direct input
+    // edit) needs both renderLocal and redrawGlobeOverlay - one shared
+    // wrapper instead of pairing them at each of the 6 call sites.
     function renderLocalAndGlobeOverlay () {
         renderLocal();
         redrawGlobeOverlay();
@@ -596,13 +392,10 @@ function countGribMessages (bytes) {
     }
 
     // Dragging the globe tilts it (pitch) and spins it around the N-S
-    // polar axis (yaw/longitude), but never rolls it - the Z axis (the
-    // globe's own vertical/up direction, as drawn by the graticule's
-    // meridians) always stays pointing straight up on screen; roll
-    // stays permanently 0. Pointer events cover mouse, touch and pen
-    // with one code path; #globe's own touch-action: none
-    // (demo/index.html) keeps a touch-drag here from also scrolling the
-    // page.
+    // axis (yaw), but never rolls it, so the graticule's vertical axis
+    // always stays up on screen. Pointer events cover mouse/touch/pen in
+    // one path; #globe's touch-action: none (index.html) stops a
+    // touch-drag from also scrolling the page.
     var dragging = false;
     var lastPointerX = 0;
     var lastPointerY = 0;
@@ -610,20 +403,16 @@ function countGribMessages (bytes) {
     var MAX_PITCH = Math.PI / 2 - 0.001; // stop just short of edge-on, never flip upside down
 
     globeCanvas.addEventListener("pointerdown", function (e) {
-        // Without this, Chrome (unlike Firefox) can treat a mouse-drag
-        // starting on a canvas as the start of a native image-drag or
-        // text-selection gesture, which swallows the pointermove events
-        // this handler needs - preventDefault here heads that off.
+        // Chrome, unlike Firefox, can treat a mouse-drag starting on a
+        // canvas as a native image-drag/text-selection gesture, which
+        // swallows the pointermove events this handler needs.
         e.preventDefault();
         dragging = true;
         lastPointerX = e.clientX;
         lastPointerY = e.clientY;
         globeCanvas.setPointerCapture(e.pointerId);
-        // The hover pointermove handler below skips its own work while
-        // dragging (a live readout during rotation would be more
-        // distracting than useful), but that means whatever tooltip was
-        // showing before the drag started would otherwise just sit
-        // there, frozen and increasingly wrong, for the whole gesture.
+        // The hover handler skips its own work while dragging, so clear
+        // any tooltip left showing rather than let it sit there stale.
         hideHoverTooltip();
     });
 
@@ -634,15 +423,10 @@ function countGribMessages (bytes) {
         lastPointerX = e.clientX;
         lastPointerY = e.clientY;
 
-        // Vertical drag maps to pitch, clamped so the pole can't pass
-        // overhead and flip the view upside down. Horizontal drag maps
-        // to yaw (unclamped - it's a full rotation around the polar
-        // axis, so it just wraps around naturally via sin/cos); sign
-        // chosen so content tracks the cursor (drag right brings
-        // content on the right further into view, like spinning a
-        // globe by hand) rather than appearing to move opposite it.
-        // Re-renders directly from the cached grid/ratios, no re-fetch
-        // or re-decode.
+        // Vertical drag maps to pitch (clamped so the pole can't flip
+        // overhead); horizontal drag maps to yaw (unclamped, wraps via
+        // sin/cos), sign chosen so content tracks the cursor like
+        // spinning a globe by hand.
         pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch + dy * DRAG_SENSITIVITY));
         yaw -= dx * DRAG_SENSITIVITY;
         renderGlobe();
@@ -654,19 +438,12 @@ function countGribMessages (bytes) {
     globeCanvas.addEventListener("pointerup", endGlobeDrag);
     globeCanvas.addEventListener("pointercancel", endGlobeDrag);
 
-    // blocks is the list hoverLines() builds: plain text lines plus,
-    // for an ensemble point, the normals/members tables. Built with
-    // createElement/textContent throughout (never innerHTML) - same as
-    // the old plain-text tooltip, every value here is a number or a
-    // fixed label string we wrote ourselves, never raw file bytes
-    // echoed as markup, but there's no reason to introduce an HTML-
-    // string code path when a DOM-node one is just as easy and remains
-    // immune to that class of bug by construction.
-    // A small rotated-glyph span for a direction value (see
-    // formatMemberValues/directionArrowRotationDeg) - arrowDeg is
-    // already the "points where it's headed" angle, so this just
-    // applies it as a CSS rotation; styling (size/spacing) lives in
-    // index.html's .hover-arrow rule, since only the angle is per-value.
+    // blocks is the list hoverLines() builds: plain text lines plus, for
+    // an ensemble point, the normals/members tables. Built with
+    // createElement/textContent throughout, never innerHTML, since
+    // nothing here needs to be raw markup.
+    // A small rotated-glyph span for a direction value - arrowDeg is the
+    // "points where it's headed" angle, applied as a CSS rotation.
     function buildArrowSpan (arrowDeg) {
         var arrow = document.createElement("span");
         arrow.className = "hover-arrow";
@@ -696,10 +473,7 @@ function countGribMessages (bytes) {
                             td.appendChild(value);
                         } else if (cell && typeof cell === "object" && "text" in cell) {
                             // A per-member direction cell: number, then
-                            // the arrow, then the trailing "," (if any) -
-                            // see formatMemberValues' own comment for why
-                            // this needs its own shape instead of one
-                            // concatenated string.
+                            // arrow, then trailing "," (if any).
                             td.appendChild(document.createTextNode(cell.text));
                             if (cell.arrowDeg !== undefined) td.appendChild(buildArrowSpan(cell.arrowDeg));
                             if (cell.suffix) td.appendChild(document.createTextNode(cell.suffix));
@@ -719,11 +493,9 @@ function countGribMessages (bytes) {
             }
         });
         hoverTooltip.hidden = false;
-        // Offset a little past the cursor tip so the tooltip doesn't
-        // sit directly under the pointer (which would make it flicker
-        // as the pointer ends up "over" the tooltip instead of the
-        // canvas) - pointer-events:none on the tooltip (demo/index.html)
-        // is the other half of preventing that.
+        // Offset past the cursor tip so the tooltip doesn't sit directly
+        // under the pointer and flicker; pointer-events:none on it
+        // (index.html) is the other half of that.
         hoverTooltip.style.left = (clientX + 14) + "px";
         hoverTooltip.style.top = (clientY + 14) + "px";
     }
@@ -751,13 +523,9 @@ function countGribMessages (bytes) {
     });
     canvas.addEventListener("pointerleave", hideHoverTooltip);
 
-    // Right-click on the flat (rectangular) map accepts the clicked point
-    // as the Local view's new center, instead of popping up the browser's
-    // native context menu - the same shortcut as the globe's own
-    // contextmenu handler below, just using this view's direct pixel-to-
-    // grid-index lookup (flatCanvasToColRow, shared with the pointermove
-    // handler just above) rather than the globe's inverse projection,
-    // since #plot is a 1:1 pixel grid and the globe isn't.
+    // Right-click on the flat map recenters the Local view there instead
+    // of opening the browser's context menu (same shortcut as the
+    // globe's contextmenu handler below).
     canvas.addEventListener("contextmenu", function (e) {
         e.preventDefault();
         if (!currentGrid) return;
@@ -780,19 +548,14 @@ function countGribMessages (bytes) {
 
     // The single physical value (the field's own real units) a hovered
     // colorbar ratio (0..1) corresponds to, via currentDisplayRange -
-    // shared by colorbarHoverBlocks (the tooltip text) and every
-    // drawXContour call site (the threshold those functions actually
-    // trace against), so the number shown and the line drawn can never
-    // disagree about what ratio means what value.
+    // Shared by colorbarHoverBlocks and every drawXContour call site, so
+    // the number shown and the line drawn always agree.
     function ratioToValue (ratio) {
         return currentDisplayRange.min + ratio * (currentDisplayRange.max - currentDisplayRange.min);
     }
 
-    // Just the variable's own name (no level - unlike hoverLines' point
-    // tooltip, this isn't naming a specific place/level on the grid, so
-    // the shorter "Temperature (K)" reads better than repeating
-    // "@ Specified Height Level Above Ground" on every single hover),
-    // followed by the single physical value this ratio converts to.
+    // Just the variable's name (no level, unlike hoverLines' point
+    // tooltip) plus the physical value this ratio converts to.
     function colorbarHoverBlocks (ratio) {
         var blocks = [];
         var variable = describeVariable(currentGrid);
@@ -801,14 +564,8 @@ function countGribMessages (bytes) {
         return blocks;
     }
 
-    // Hovering the main colorbar traces the exact value under the cursor
-    // back onto BOTH the flat view (drawFlatContour, above) and the
-    // globe (drawGlobeContour) - they share this one colorbar, so one
-    // hover drives both overlays at once - and shows that same value as
-    // a regular hover tooltip (showHoverTooltip, shared with #plot's and
-    // the globe's own hover handling). ratio is just the fraction of the
-    // way across the bar's own width, since renderColorbar draws
-    // colorScale()'s full 0..1 gradient edge to edge with no margin.
+    // Hovering the main colorbar traces that value onto both the flat
+    // view and the globe at once, since they share this one colorbar.
     colorbarCanvas.addEventListener("pointermove", function (e) {
         var rect = colorbarCanvas.getBoundingClientRect();
         var ratio = (e.clientX - rect.left) / rect.width;
@@ -817,15 +574,9 @@ function countGribMessages (bytes) {
         if (currentGrid && currentDisplayRange) {
             var value = ratioToValue(currentContourRatio);
             drawFlatContour(plotContourCanvas, currentGrid, value);
-            // redrawGlobeOverlay, not drawGlobeContour directly: that
-            // function's own first act is ctx.clearRect() over the whole
-            // overlay (see its own comment), which would otherwise wipe
-            // the graticule and the local view's own window marker
-            // (drawLocalWindowOnGlobe) every time this fires, with
-            // nothing below to put them back - redrawGlobeOverlay is the
-            // one place that draws the contour AND redraws both of those
-            // after it, reading currentContourRatio (just set above)
-            // itself rather than needing value passed in again.
+            // redrawGlobeOverlay, not drawGlobeContour directly: the
+            // latter clears the whole overlay first, so this is the one
+            // place that redraws the graticule/window marker after it.
             redrawGlobeOverlay();
             showHoverTooltip(e.clientX, e.clientY, colorbarHoverBlocks(currentContourRatio));
         } else {
@@ -841,17 +592,11 @@ function countGribMessages (bytes) {
         hideHoverTooltip();
     });
 
-    // Same idea as the main colorbar's own pointermove/pointerleave pair
-    // just above, for one of the local view's two panels - getRange/
-    // setBarRatio parameterize over which panel (Local-Range or Base-Range) so
-    // this only has to be written once. A local colorbar's own
-    // 0..1 bar-fraction isn't directly a ratio into currentRatios the
-    // way the main colorbar's is: it first has to be re-expanded through
-    // that panel's own CURRENT {ratioMin, ratioMax} window (exactly what
-    // redrawLocalContour already does for the contour line) before
-    // colorbarHoverBlocks - which expects a ratio in that same "global"
-    // 0..1 space the main colorbar and currentDisplayRange both use -
-    // can turn it into a physical value for the tooltip.
+    // Same idea as the main colorbar's hover pair above, parameterized
+    // over which local panel (getRange/setBarRatio). A local colorbar's
+    // 0..1 bar-fraction has to be re-expanded through that panel's
+    // current {ratioMin, ratioMax} window before it means the same
+    // "global" ratio colorbarHoverBlocks/currentDisplayRange expect.
     function wireLocalColorbarHover (colorbarCanvasEl, contourCanvasEl, getRange, setBarRatio) {
         colorbarCanvasEl.addEventListener("pointermove", function (e) {
             if (!currentGrid) return;
@@ -948,16 +693,10 @@ function countGribMessages (bytes) {
     });
     globeCanvas.addEventListener("pointerleave", hideHoverTooltip);
 
-    // Right-click on the globe accepts the clicked point as the Local
-    // view's new center, instead of popping up the browser's native
-    // context menu - a quicker way to jump the local viewport to
-    // somewhere of interest than typing lat/lon into the inputs by hand.
-    // Shares its screen-to-lon/lat inversion with the hover handler just
-    // above (same unprojectFromScreen call, same sphere/coverage checks):
-    // a point that can't be hovered (off the sphere, or on the sphere but
-    // outside this grid's coverage) isn't a valid center either, so the
-    // click is simply ignored rather than moving the local view somewhere
-    // with nothing to show.
+    // Right-click on the globe recenters the Local view there, same as
+    // the flat view's contextmenu handler - shares its screen-to-lon/lat
+    // inversion with the hover handler above, so a point that can't be
+    // hovered is simply ignored here too.
     globeCanvas.addEventListener("contextmenu", function (e) {
         e.preventDefault();
         if (!currentGrid) return;
@@ -987,12 +726,8 @@ function countGribMessages (bytes) {
         renderLocalAndGlobeOverlay();
     });
 
-    // Drag-to-pan state for the local view's own two panels - declared
-    // here, ahead of localScreenToLonLat/handleLocalPointerMove below,
-    // because handleLocalPointerMove reads localDragging on every hover
-    // move (see its own comment on why); startLocalDrag/moveLocalDrag/
-    // endLocalDrag (further down, where the rest of the drag gesture's
-    // own comment lives) are what actually set it.
+    // Drag-to-pan state for the local view's two panels, set by
+    // startLocalDrag/moveLocalDrag/endLocalDrag further down.
     var localDragging = false;
     var localDragCanvas = null;
     var localDragCenterLat = 0;
@@ -1006,17 +741,10 @@ function countGribMessages (bytes) {
     // grid.getIxIy: that would answer "which native grid cell is this
     // geographic point in", a question about the DATA's own coordinate
     // system, whereas what's needed here is "what geographic point is
-    // under the cursor on THIS rendered picture" - a question about the
-    // view, answered by this view's own projection alone, independent
-    // of whatever grid happens to be loaded. Takes lat/lon/radiusKm as
-    // plain arguments rather than reading localLatInput/localLonInput/
-    // localRadiusInput itself - handleLocalPointerMove below always
-    // wants today's live values, but the drag handlers further down
-    // need to solve this same projection against a frozen drag-start
-    // center instead (see their own comment on why), so neither caller
-    // can just be "whatever the inputs currently say" baked in here.
-    // canvasEl is whichever of localFitCanvas/localWindowCanvas the
-    // caller is working with.
+    // under the cursor on this rendered picture." Takes lat/lon/radiusKm
+    // as plain arguments rather than reading the inputs directly - the
+    // drag handlers further down need to solve this against a frozen
+    // drag-start center, not today's live input values.
     function localScreenToLonLat (canvasEl, clientX, clientY, lat, lon, radiusKm) {
         var rect = canvasEl.getBoundingClientRect();
         var scalePx = canvasEl.width / rect.width;
@@ -1035,28 +763,11 @@ function countGribMessages (bytes) {
         return [lon + eastKm / kmPerDegLon, lat + northKm / 111.32];
     }
 
-    // grid.getValue (below) is what actually reads the data at that
-    // point, the same bilinear/nearest/circular lookup sampleGlobeValues
-    // above uses, for the same reasons given on its own comment - a
-    // hovered screen pixel only rarely lands exactly on a native grid
-    // vertex here either.
-    //
-    // No declinationDeg is passed to hoverLines for a direction field
-    // here, unlike the flat and globe views: this view is built to be
-    // north-up by construction (see renderGridToLocalCanvas's own
-    // comment), so "screen up" already *is* true north at every point in
-    // it, not just approximately near its center - directionArrowRotationDeg's
-    // own `declinationDeg || 0` default is exactly the correction this
-    // view needs (none).
-    // Shared by both of the view's panels (see renderLocal) - the
-    // inverse projection and the sampled value are identical either way,
-    // since both panels always show the same place/radius and differ
-    // only in color, not geometry. canvasEl is whichever of
-    // localFitCanvas/localWindowCanvas the event actually fired on.
-    // Skips its own work while a drag is in progress (see
-    // startLocalDrag's own comment) - same reasoning, and same
-    // dragging-flag-checked-first shape, as globeCanvas's own hover
-    // pointermove handler further up.
+    // No declinationDeg passed for a direction field here, unlike the
+    // flat/globe views: this view is north-up by construction, so
+    // "screen up" already is true north everywhere in it. Shared by
+    // both panels, which always show the same place/radius. Skips its
+    // own work while a drag is in progress.
     function handleLocalPointerMove (canvasEl, e) {
         if (localDragging || !currentGrid) return;
 
@@ -1088,25 +799,16 @@ function countGribMessages (bytes) {
     // radius) - a drag started on either one updates the same
     // localLatInput/localLonInput and so redraws both.
     //
-    // The dragged point itself, not a fixed pixels-per-degree rate,
-    // decides how far the center moves: localScreenToLonLat solves for
-    // the anchor geographic point once at pointerdown, then on every
-    // later move re-solves where that same screen position would fall
-    // if the center hadn't moved yet, and shifts the center by exactly
-    // the difference - so the point originally grabbed stays under the
-    // cursor for the whole gesture, the same feel as dragging a real
-    // map. That also absorbs this view's own latitude-dependent east/
-    // west scale (localScreenToLonLat's kmPerDegLon) automatically,
-    // rather than needing a separate guessed-at sensitivity constant the
-    // way the globe's own DRAG_SENSITIVITY is.
+    // The dragged point, not a fixed pixels-per-degree rate, decides how
+    // far the center moves: localScreenToLonLat solves for the anchor
+    // point once at pointerdown, then re-solves on every move and shifts
+    // the center by the difference, so the grabbed point stays under the
+    // cursor - this also absorbs the view's latitude-dependent east/west
+    // scale automatically.
     //
-    // localDragCenterLat/Lon/RadiusKm freeze the drag's own starting
-    // center/radius for the whole gesture rather than re-reading
-    // localLatInput/localLonInput on every move: re-reading them mid-
-    // drag would mean solving against a center that this same drag has
-    // already shifted, double-counting every earlier move's own delta.
-    // (State itself declared up with localScreenToLonLat, above - see
-    // that comment for why.)
+    // localDragCenterLat/Lon/RadiusKm freeze the drag's starting center
+    // for the whole gesture - re-reading the live inputs mid-drag would
+    // double-count every earlier move's own delta.
     function startLocalDrag (canvasEl, e) {
         if (!currentGrid) return;
         var lat = parseFloat(localLatInput.value);
@@ -1114,10 +816,7 @@ function countGribMessages (bytes) {
         var radiusKm = clampLocalRadiusKm(parseFloat(localRadiusInput.value));
         if (isNaN(lat) || isNaN(lon)) return;
 
-        // Same reasoning as globeCanvas's own pointerdown handler:
-        // without this, Chrome can treat the drag as a native image-
-        // drag/text-selection gesture instead, swallowing the
-        // pointermove events this needs.
+        // Same Chrome image-drag issue as globeCanvas's pointerdown handler.
         e.preventDefault();
         localDragging = true;
         localDragCanvas = canvasEl;
@@ -1126,10 +825,6 @@ function countGribMessages (bytes) {
         localDragRadiusKm = radiusKm;
         localDragAnchorLonLat = localScreenToLonLat(canvasEl, e.clientX, e.clientY, lat, lon, radiusKm);
         canvasEl.setPointerCapture(e.pointerId);
-        // Same reasoning as globeCanvas's own pointerdown handler: a
-        // tooltip left over from before the drag started would
-        // otherwise just sit there, frozen and increasingly wrong, for
-        // the whole gesture.
         hideHoverTooltip();
     }
 
@@ -1152,31 +847,15 @@ function countGribMessages (bytes) {
     // Scroll-to-zoom for the local view's own two panels - changes
     // localRadiusInput (the "window" half-width in km) rather than the
     // center, which startLocalDrag/moveLocalDrag above already handle.
-    // Shared by both panels for the same reason dragging is: renderLocal
-    // reads one shared radius for both, so a wheel event on either one
-    // zooms both together.
+    // Shared by both panels, same as dragging: one shared radius, so a
+    // wheel event on either one zooms both.
     //
-    // A multiplicative step (radiusKm *= factor), not an additive one
-    // (radiusKm -= fixedKm): a fixed km step would feel huge once
-    // zoomed in close (a 50km step on an already-5km view) and
-    // imperceptible zoomed way out (that same 50km step on a 2000km
-    // view), where a percentage change feels like the same amount of
-    // "zoom" at any scale - the usual convention for map zoom.
-    //
-    // factor is derived from e.deltaY itself (exponentially) rather
-    // than a fixed per-event step, so one big trackpad flick and one
-    // small one scale proportionately instead of just counting as "one
-    // zoom step" each - deltaY's own sign and magnitude already vary a
-    // lot between a notched mouse wheel (usually chunky ~100-per-notch
-    // jumps) and a trackpad's smooth, continuous pixel deltas, and this
-    // treats both the same way rather than special-casing e.deltaMode.
-    // Clamped to a sane per-event range so one unusually large delta
-    // (some trackpads/touchpads can report a big burst at once) can't
-    // jump the radius by an extreme multiple in a single tick. The
-    // resulting radius is then clamped again through the same
-    // clampLocalRadiusKm used everywhere else (LOCAL_RADIUS_MIN_KM/
-    // LOCAL_RADIUS_MAX_KM, above renderLocal) - zooming in stops at 20km
-    // and zooming out stops at 2000km, not a separate zoom-only bound.
+    // Multiplicative (radiusKm *= factor), not additive, so a step feels
+    // like the same amount of zoom at any scale - the usual map-zoom
+    // convention. factor derives from e.deltaY exponentially so a big
+    // flick and a small one scale proportionately, clamped per event so
+    // one large delta can't jump the radius too far; the result is
+    // clamped again through clampLocalRadiusKm.
     var LOCAL_ZOOM_WHEEL_SENSITIVITY = 0.0015;
 
     function handleLocalWheelZoom (e) {
@@ -1214,15 +893,12 @@ function countGribMessages (bytes) {
         canvasEl.addEventListener("wheel", handleLocalWheelZoom, { passive: false });
     });
 
-    // #plot is scaled down (never up) to fit entirely within its square
-    // frame and centered there by CSS (see demo/index.html's own
-    // comments on .plot-frame and #plot) - the full extent is always
-    // visible, so unlike the globe there's nothing here to drag or pan.
+    // #plot is scaled down (never up) to fit its square frame via CSS -
+    // the full extent is always visible, so unlike the globe there's
+    // nothing here to drag or pan.
 
-    // Redraws the globe whenever its own frame's size changes - a
-    // window resize, or the page reflowing for any other reason - not
-    // just once at load. No longer needs to watch #plot at all, since
-    // the two frames are sized purely by (the same) CSS now.
+    // Redraws the globe/local panels whenever their frame's size changes
+    // (window resize, or any other reflow), not just once at load.
     if (typeof ResizeObserver !== "undefined") {
         new ResizeObserver(renderGlobe).observe(globeFrame);
         new ResizeObserver(renderLocal).observe(localFitFrame);
@@ -1240,11 +916,8 @@ function countGribMessages (bytes) {
         window.addEventListener("resize", renderLocal);
     }
 
-    // Re-centers/re-sizes the local view the moment any of its own three
-    // inputs change, without touching the sample selector, the currently
-    // decoded grid, or the globe's own camera - "input" (not "change")
-    // so a spinner click or an arrow-key nudge updates live rather than
-    // only once the field loses focus.
+    // "input" (not "change") so a spinner click or arrow-key nudge
+    // updates live rather than only once the field loses focus.
     localLatInput.addEventListener("input", renderLocalAndGlobeOverlay);
     localLonInput.addEventListener("input", renderLocalAndGlobeOverlay);
     localRadiusInput.addEventListener("input", renderLocalAndGlobeOverlay);
@@ -1254,31 +927,20 @@ function countGribMessages (bytes) {
         errorBox.hidden = !message;
     }
 
-    // values is one entry per ensemble member (null where that member is
-    // missing/masked at this exact point) - see sampleFlatValues/
-    // sampleGlobeValues above. A single-member domain (GDPS, GFS, ...)
-    // shows just like before: one value, no member labels, since there's
-    // only ever one to show. An ensemble (GEPS, REPS, ...) instead shows
-    // computeNormals' 9 representative values (postprocess.js) as a 3x3
-    // table, then every raw member value as a 3-column table below it.
+    // values is one entry per ensemble member (null where missing/masked
+    // at this point). A single-member domain shows just one value; an
+    // ensemble shows computeNormals' 9 representative values as a 3x3
+    // table, then every raw member value in a 3-column table below it.
     //
-    // isDirection (isCircularDirectionVariable(grid), passed down from
-    // hoverLines) adds a little rotated-arrow glyph next to the single
-    // value and next to every raw per-member value below - real
-    // readings, always meaningful to point an arrow at. The 3x3 normals
-    // table deliberately never gets one: computeNormals (postprocess.js) does
-    // plain linear min/max/percentile/average math, which isn't circular-
-    // aware - an "average" of members at 350 and 10 degrees comes out
-    // 180, backwards for a direction. Fixing that is a separate, bigger
-    // change; until then those 9 cells stay numbers-only even for a
-    // direction field.
+    // isDirection adds a rotated-arrow glyph next to real readings, but
+    // never to the 3x3 normals table: computeNormals does plain linear
+    // min/max/percentile/average math, which isn't circular-aware (an
+    // "average" of 350 and 10 degrees comes out 180, backwards for a
+    // direction), so those cells stay numbers-only.
     //
-    // Builds the hover tooltip's content as a list of "blocks" -
-    // {type:"text", text} for an ordinary line, {type:"table", ...} for
-    // the two ensemble tables below - rather than plain lines of text,
-    // so showHoverTooltip can render the tables as real <table>
-    // elements (see its own comment for why: a 3x3/3-column grid reads
-    // far better as actual table cells than as space-padded text).
+    // Builds the tooltip as a list of "blocks" ({type:"text"} or
+    // {type:"table"}) rather than plain text lines, so showHoverTooltip
+    // can render the tables as real <table> elements.
     function formatMemberValues (values, unit, isDirection, declinationDeg) {
         if (values.length <= 1) {
             var only = values.length === 1 ? values[0] : null;
@@ -1293,10 +955,8 @@ function countGribMessages (bytes) {
 
         var blocks = [{ type: "text", text: values.length + " members" + (unit ? " (" + unit + ")" : "") + ":" }];
 
-        // The 9 normals as a 3x3 table, one cell per STAT_N_Title entry,
-        // in the same row grouping normal.pde's own comment uses:
-        // [MidLow, Middle, MidHigh] / [M25, M50, M75] / [Min, Ave, Max].
-        // No arrowDeg here - see this function's own doc comment above.
+        // The 9 normals as a 3x3 table: [MidLow, Middle, MidHigh] /
+        // [M25, M50, M75] / [Min, Ave, Max]. No arrowDeg - see above.
         blocks.push({
             type: "table",
             className: "hover-normals",
@@ -1319,13 +979,10 @@ function countGribMessages (bytes) {
             ]
         });
 
-        // The raw per-member values as a 3-column table (so 21 members,
-        // GEPS/REPS, comes out 3 columns x 7 rows), filled left-to-right
-        // top-to-bottom, same reading order the old 4-per-line text used.
-        // Each cell is {text, suffix, arrowDeg} rather than one
-        // concatenated string whenever isDirection, so showHoverTooltip
-        // can insert the arrow glyph between the number and the trailing
-        // comma instead of after it.
+        // Raw per-member values as a 3-column table, filled left-to-right
+        // top-to-bottom. Each cell is {text, suffix, arrowDeg} rather
+        // than one string, so showHoverTooltip can place the arrow glyph
+        // between the number and the trailing comma.
         var perRow = 3;
         var memberRows = [];
         for (var start = 0; start < values.length; start += perRow) {
@@ -1346,18 +1003,9 @@ function countGribMessages (bytes) {
         return blocks;
     }
 
-    // Shared by both canvases' pointermove handlers: the variable name
-    // and level identify *what* is being hovered (same for every pixel,
-    // so shown first), then the lon/lat and per-member value(s) say
-    // *where* and *what value(s)* at the cursor. describeVariable/
-    // describeLevel just read fields info.js already filled in at
-    // decode time, so recomputing them on every pointermove costs
-    // nothing extra.
-    // declinationDeg - the true bearing "screen up" represents at this
-    // exact hovered point (see directionArrowRotationDeg's own comment)
-    // - is optional: the two callers below only compute and pass it for
-    // a direction field (no reason to do that trig for an ordinary
-    // physical field it'll never be used for).
+    // Shared by both canvases' pointermove handlers: variable/level first
+    // (what's being hovered), then lon/lat and member value(s). declinationDeg
+    // is optional - only computed for a direction field.
     function hoverLines (grid, lonLat, values, declinationDeg) {
         var blocks = [];
         var variable = describeVariable(grid);
@@ -1373,18 +1021,11 @@ function countGribMessages (bytes) {
         try {
             var data = new Uint8Array(bytes);
 
-            // jpeg2000decoder/ccsdsDecoder are both bundled with
-            // grib2class itself and only actually used if the file's
-            // Section 5 needs them (see README.md's "Options" table) -
-            // harmless to always pass both regardless of which domain is
-            // loaded (pngdecoder is the one option deliberately left
-            // unwired here - see the catch block below).
-            // numMembers is however many GRIB2 messages are actually in
-            // this file (see countGribMessages's own comment) - 1 for a
-            // deterministic model, 21 for GEPS/REPS - rather than always
-            // just 1, which would silently show only an ensemble's first
-            // member instead of the real multi-member average
-            // computeRatios already does.
+            // jpeg2000decoder/ccsdsDecoder are harmless to pass regardless
+            // of domain - only used if the file's Section 5 needs them.
+            // numMembers comes from countGribMessages rather than always
+            // 1, so an ensemble file shows all its members, not just the
+            // first.
             var grid = new grib2class({
                 numMembers: countGribMessages(data),
                 jpeg2000decoder: grib2class.jpeg2000decoder,
@@ -1394,25 +1035,15 @@ function countGribMessages (bytes) {
 
             var ratios = computeRatios(grid);
             renderGridToCanvas(canvas, grid, ratios);
-            // A fresh domain's own cells don't line up with whatever
-            // ratio the cursor happened to be over on the PREVIOUS
-            // domain's colorbar, so any contour line left over from it
-            // would be stale/meaningless here - clear it rather than
-            // letting it linger until the next colorbar hover. Resetting
-            // currentContourRatio itself (not just the visible line)
-            // matters too: renderGlobe() (called a little further down,
-            // once pitch/roll/yaw are reset for the new domain) redraws
-            // #globeContour at whatever currentContourRatio currently
-            // holds, so leaving it at a stale non-null value here would
-            // have that redraw immediately put a stale line back.
+            // A stale contour line from the previous domain's colorbar
+            // hover wouldn't mean anything here - clear it, and reset
+            // currentContourRatio itself so renderGlobe() below doesn't
+            // immediately redraw #globeContour at the old value.
             currentContourRatio = null;
             drawFlatContour(plotContourCanvas, currentGrid, null);
 
-            // The gradient itself (renderColorbar) is grid-independent
-            // and was already drawn once at page load - only the end
-            // labels need refreshing per file, with this grid's own
-            // actual decoded range and unit (see computeDisplayRange's
-            // own comment on what that means for an ensemble).
+            // The gradient itself is grid-independent and already drawn
+            // at page load - only the end labels need refreshing per file.
             var displayRange = computeDisplayRange(grid);
             var displayUnit = describeUnit(grid);
             if (displayRange) {
@@ -1427,29 +1058,16 @@ function countGribMessages (bytes) {
             currentRatios = ratios;
             currentDisplayRange = displayRange;
 
-            // A new domain starts from the same centered, unrotated
-            // globe view every time, regardless of how the previous
-            // domain's was left - dragging is a per-domain exploration,
-            // not a standing camera setting that should carry over.
+            // Globe camera resets to centered/unrotated for each new
+            // domain - dragging is per-domain exploration, not a
+            // standing setting. The local view's center/radius are NOT
+            // reset: they're a place the person picked, so switching
+            // samples keeps looking at the same spot.
             pitch = 0;
             roll = 0;
             yaw = 0;
             renderGlobe();
-            // Unlike the globe's camera, the local view's own center/
-            // radius aren't reset here - they're a place the person
-            // picked, not a per-domain exploration state, so switching
-            // samples or uploading a new file keeps looking at the same
-            // spot (most useful exactly when comparing how several
-            // domains cover - or don't cover - that one location).
             renderLocal();
-            // Keeps ?lat=/?lon=/?radiusKm= on the address bar even on a
-            // sample switch or file upload - updateUrlForSample() above
-            // (called from the "change" handler, before loadSample() got
-            // here) already does this too, but only from whatever the
-            // inputs held at that moment; a deep-linked ?lat=/?lon=
-            // applied via applyDeepLinkedLocalView() just before the very
-            // first loadSample() call hasn't been written back yet until
-            // this runs.
             updateLocalViewUrlParams();
 
             var variable = describeVariable(grid);
@@ -1477,11 +1095,8 @@ function countGribMessages (bytes) {
                 "corner (0,0): lon " + corner0[0].toFixed(3) + ", lat " + corner0[1].toFixed(3) + "\n" +
                 "corner (Nx-1,Ny-1): lon " + cornerN[0].toFixed(3) + ", lat " + cornerN[1].toFixed(3);
         } catch (e) {
-            // Most likely cause here is a file packed with PNG (Template
-            // 5.41, e.g. CMC's HRDPA/RDPA precip-analysis products) -
-            // this demo deliberately doesn't wire up a pngdecoder (see
-            // README.md's note on why it's not bundled), so those files
-            // throw rather than silently rendering nothing.
+            // Most likely cause: a PNG-packed file (Template 5.41) - this
+            // demo doesn't wire up a pngdecoder, so those throw.
             showError("Could not decode " + label + ": " + e.message);
             info.textContent = "";
             attribution.textContent = "";
@@ -1502,9 +1117,7 @@ function countGribMessages (bytes) {
             });
     }
 
-    // Shared by both #fileInput's own "change" (the file picker) and the
-    // page-wide drag-and-drop below - either way a File object is all
-    // that's needed from here on.
+    // Shared by #fileInput's "change" and the page-wide drag-and-drop below.
     function loadFile (file) {
         var reader = new FileReader();
         reader.onload = function () {
@@ -1516,28 +1129,18 @@ function countGribMessages (bytes) {
         reader.readAsArrayBuffer(file);
     }
 
-    // Deep-linking: lets a URL name a sample directly (so a link like
-    // archmoj.github.io/grib2class/HRDPS, or this page's own
-    // ?sample=HRDPS / #HRDPS, loads straight into that sample instead
-    // of the dropdown's default). GitHub Pages is a static host with
-    // no server-side routing, so a "pretty" path with no matching file
-    // - /grib2class/HRDPS - comes back as a 404, and demo/404.html
-    // (see its own comment) is what turns that into a real load: it
-    // forwards the path's last segment here as ?sample=HRDPS before
-    // this script ever runs. The ?sample=/#hash forms need no such
-    // redirect - they're the same index.html request either way - so
-    // they're read directly, mainly for convenience while testing
-    // locally or linking without relying on 404.html.
+    // Deep-linking: lets a URL name a sample directly, e.g.
+    // archmoj.github.io/grib2class/HRDPS or ?sample=HRDPS/#HRDPS. The
+    // pretty-path form comes in via demo/404.html's redirect (GitHub
+    // Pages has no server-side routing); the ?sample=/#hash forms are
+    // read directly.
     function normalizeSampleName (s) {
         return s.toLowerCase().replace(/\.grib2$/, "").replace(/[^a-z0-9]/g, "");
     }
 
-    // Matches by either the <option>'s value (its real file name, e.g.
-    // "HRDPS.grib2") or its visible label (e.g. "Lake Erie", which
-    // differs from its value "Lake-Erie.grib2" by a dash vs a space) -
-    // normalizeSampleName strips punctuation and the extension from
-    // both sides so "HRDPS", "hrdps.grib2", "Lake-Erie" and
-    // "lake erie" all resolve the same way.
+    // Matches by either the <option>'s value or its visible label -
+    // normalizeSampleName strips punctuation/extension from both sides
+    // so "HRDPS", "hrdps.grib2", "Lake-Erie" and "lake erie" all match.
     function findSampleOptionValue (requestedName) {
         if (!requestedName) return null;
         var target = normalizeSampleName(requestedName);
@@ -1550,61 +1153,26 @@ function countGribMessages (bytes) {
         return null;
     }
 
-    // Captured once, right here at page load, BEFORE updateUrlForSample()
-    // below ever gets to rewrite location.pathname. Either a plain visit
-    // or a 404.html deep-link redirect (see that file's own comment)
-    // both land on a real request for ".../index.html" - that's the one
-    // point in this page's life location.pathname is guaranteed to still
-    // end in "index.html", so this is the only safe place to strip it.
-    // Deriving this fresh from location.pathname on every
-    // updateUrlForSample() call instead (as an earlier version of this
-    // did) breaks after the first call: once the address bar has been
-    // rewritten to ".../GDPS", it no longer ends in "index.html", so the
-    // next call's own strip is a no-op and the whole previous path -
-    // "GDPS" included - gets used as the base to append the next sample
-    // name onto, piling up into ".../GDPSGDWPSGEFS..." with every
-    // further selection instead of replacing it.
+    // Must be captured once, here, before updateUrlForSample() below
+    // ever rewrites location.pathname - that's the only point it's
+    // guaranteed to still end in "index.html". Re-deriving it from
+    // location.pathname on every call instead would pile the previous
+    // sample name onto the next one after the first rewrite.
     var baseUrlPath = location.pathname.replace(/index\.html$/, "");
 
-    // Captured once, right alongside baseUrlPath above and for the same
-    // reason: updateUrlForSample() below replaces the whole address
-    // (path AND query/hash) with just baseUrlPath + the sample name, so
-    // any ?lat=/?lon=/?radiusKm= (or legacy ?sample=/#hash) a deep link
-    // arrived with would already be gone by the time a function reads
-    // location.search itself. Reading it fresh into this var before
-    // that first replaceState is the only point in the page's life
-    // those params are guaranteed to still be there.
+    // Same reason: updateUrlForSample() replaces the whole address, so
+    // any ?lat=/?lon=/?radiusKm= a deep link arrived with has to be read
+    // into this var before that first replaceState, not later.
     var initialUrlParams = new URLSearchParams(location.search);
 
-    // Keeps the address bar in sync with whichever sample is currently
-    // selected, so the URL is always something that can be copied and
-    // shared/reopened straight back into the same sample - not just
-    // right after landing on a deep link, but after every later
-    // dropdown change too. history.replaceState only changes what's
-    // displayed, not what's loaded, so this never triggers a reload.
-    // Not called for a locally loaded file (the file picker or a
-    // dropped file) - there's no URL that could reopen an arbitrary
-    // local file, so the address bar is deliberately left alone there,
-    // still showing whatever sample it last pointed at.
+    // Keeps the address bar in sync with the selected sample so the URL
+    // can always be copied/reopened into the same one. Not called for a
+    // locally loaded file - there's no URL that could reopen it.
     //
-    // Takes the selected <option>'s own LABEL (e.g. "Lake Erie"), not
-    // its value (e.g. "Lake-Erie.grib2") - an earlier version of this
-    // instead stripped a trailing ".grib2" off the value with
-    // name.replace(/\.grib2$/, ""), which only works for as long as
-    // every sample's value happens to end in exactly that literal
-    // string. The label was never built with a file extension in the
-    // first place, so there's nothing to strip here and nothing that
-    // could misbehave if a future sample's own name legitimately
-    // contained "grib2" as a non-extension substring (e.g. some
-    // American models' own raw naming conventions). encodeURIComponent
-    // guards against any other character a future label might contain
-    // that isn't safe to put straight into a URL path segment.
-    //
-    // This wipes any existing ?lat=/?lon=/?radiusKm= query string along
-    // with everything else in the address, so it always re-appends them
-    // right away from the local view's own current values - the address
-    // bar never sits, even briefly, on a URL missing the local view
-    // that's actually on screen.
+    // Takes the selected <option>'s LABEL (e.g. "Lake Erie"), not its
+    // value (e.g. "Lake-Erie.grib2"), since the label carries no file
+    // extension to strip. Re-appends ?lat=/?lon=/?radiusKm= right after,
+    // since replaceState wipes the whole address first.
     function updateUrlForSample (label) {
         history.replaceState(null, "", baseUrlPath + encodeURIComponent(label.replace(/\s+/g, "-")));
         updateLocalViewUrlParams();
@@ -1614,18 +1182,9 @@ function countGribMessages (bytes) {
         return sampleSelect.options[sampleSelect.selectedIndex].textContent;
     }
 
-    // Mirrors updateUrlForSample, but for the local view's own center/
-    // radius: keeps ?lat=/?lon=/?radiusKm= on the current URL (whatever
-    // path updateUrlForSample last set) in sync with localLatInput/
-    // localLonInput/localRadiusInput, so a copied link reopens looking
-    // at the same spot, not just the same sample. Called from
-    // renderLocalAndGlobeOverlay() (every pan, zoom, recenter, or typed
-    // edit) and once more from updateUrlForSample() above (a sample
-    // switch doesn't move the local view - see renderLocalAndGlobeOverlay's
-    // own comment on that - but it does blank these params out, so they
-    // need putting straight back). Skipped while lat/lon aren't valid
-    // numbers yet (e.g. the very first call before any grid has loaded
-    // and the inputs still hold their blank/placeholder state).
+    // Mirrors updateUrlForSample for the local view's center/radius, so
+    // a copied link reopens looking at the same spot, not just the same
+    // sample. Skipped while lat/lon aren't valid numbers yet.
     function updateLocalViewUrlParams () {
         var lat = parseFloat(localLatInput.value);
         var lon = parseFloat(localLonInput.value);
@@ -1638,9 +1197,7 @@ function countGribMessages (bytes) {
         history.replaceState(null, "", location.pathname + "?" + params.toString());
     }
 
-    // Applied once, at page load, before the initial loadSample() call
-    // below - a later change via the dropdown is instead kept in sync
-    // by updateUrlForSample() in the "change" handler just below.
+    // Applied once at page load, before the initial loadSample() call.
     function applyDeepLinkedSample () {
         var requestedName = initialUrlParams.get("sample") || location.hash.replace(/^#/, "");
         var matchedValue = findSampleOptionValue(requestedName);
@@ -1649,17 +1206,10 @@ function countGribMessages (bytes) {
         updateUrlForSample(selectedSampleLabel());
     }
 
-    // Applied once, at page load, before the initial loadSample() call
-    // below - restores the local view's own center/radius from a
-    // shared link's ?lat=/?lon=/?radiusKm=, the same way
-    // applyDeepLinkedSample() above restores which sample is selected.
-    // Must read from initialUrlParams (captured before any
-    // replaceState), not location.search directly: applyDeepLinkedSample()
-    // runs right before this at page load and, via updateUrlForSample(),
-    // already rewrites the address to drop the query string entirely.
-    // Leaves the inputs at whatever default the HTML gives them if the
-    // link didn't specify a valid lat/lon - loadSample() below still
-    // renders the local view at that default, same as a plain visit.
+    // Restores the local view's center/radius from a shared link. Reads
+    // from initialUrlParams, not location.search directly - by now
+    // applyDeepLinkedSample() has already rewritten the address and
+    // dropped the query string.
     function applyDeepLinkedLocalView () {
         var lat = parseFloat(initialUrlParams.get("lat"));
         var lon = parseFloat(initialUrlParams.get("lon"));
@@ -1676,14 +1226,9 @@ function countGribMessages (bytes) {
         loadSample(sampleSelect.value);
     });
 
-    // PageUp/PageDown/Home/End's browser default on a focused <select> all
-    // jump straight to some other option (first/last, or several away)
-    // instead of stepping one at a time - none of that is useful here,
-    // there's nothing gained from skipping past several samples in one
-    // step, and on some browsers PageUp/PageDown scroll the whole page
-    // past this dropdown instead, which is just surprising. Left to the
-    // up/down arrow keys, which step one sample at a time and aren't
-    // touched here.
+    // PageUp/PageDown/Home/End jump straight to another option on a
+    // focused <select>, which is more surprising than useful here; left
+    // to the arrow keys, which step one at a time.
     sampleSelect.addEventListener("keydown", function (event) {
         if (event.key === "PageUp" || event.key === "PageDown" ||
             event.key === "Home" || event.key === "End") {
@@ -1698,24 +1243,18 @@ function countGribMessages (bytes) {
     });
 
     // Dropping a file anywhere on the page is a shortcut for the file
-    // picker: after downloading a .grib2 from one of the links above,
-    // there's no need to open "Choose file" and navigate back to the
-    // Downloads folder by hand - the downloaded file can just be dragged
-    // straight from there onto this page instead. preventDefault on
-    // dragover is required for drop to fire at all (the browser's
-    // default action for a dropped file, with no handler, is to
-    // navigate away to it); body.drag-over (demo/index.html) gives a
-    // visible cue that a drop will be accepted while one is in progress.
+    // picker. preventDefault on dragover is required for drop to fire at
+    // all (the browser's default is to navigate away to the file);
+    // body.drag-over gives a visible drop cue.
     document.addEventListener("dragover", function (e) {
         e.preventDefault();
         document.body.classList.add("drag-over");
     });
 
     document.addEventListener("dragleave", function (e) {
-        // Fires on every child the pointer crosses while dragging, not
-        // just on leaving the page - only clear the cue once the drag
-        // has actually left the window (relatedTarget is null there;
-        // for a child-to-child move it points at the element entered).
+        // Fires on every child the pointer crosses, not just on leaving
+        // the page - only clear the cue once the drag leaves the window
+        // (relatedTarget is null there).
         if (e.relatedTarget === null) document.body.classList.remove("drag-over");
     });
 

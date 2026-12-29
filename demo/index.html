@@ -791,34 +791,18 @@
         <h2>Globe (orthographic)</h2>
         <div class="plot-frame">
             <canvas id="globe"></canvas>
-            <!-- Same overlay role as #plotContour right above (and the
-                 same .plot-contour CSS, unchanged - both sit directly on
-                 a .plot-frame, at its exact size), just drawn into by
-                 drawGlobeContour (render.js) using the globe's own
-                 orthographic projection instead of the flat view's
-                 row/column one. Shares the main colorbar with #plot (see
-                 .colorbar-wrap below) rather than having one of its own,
-                 so the same colorbar hover that already drives
-                 drawFlatContour drives this one too. -->
+            <!-- Same overlay role as #plotContour above, just drawn by
+                 drawGlobeContour's orthographic projection. Shares the
+                 main colorbar with #plot rather than having its own. -->
             <canvas id="globeContour" class="plot-contour"></canvas>
         </div>
-        <!-- Local (zoomed) is now a smaller panel stacked below the
-             globe rather than its own flex column - see .local-overlay's
-             own comment for why it's sized/placed the way it is (and
-             why it's a sibling here, not nested inside .plot-frame: it
-             must never sit on top of, or mask any part of, the globe
-             above it). It's actually two copies of the same window, side
-             by side, sharing one set of Lat/Lon/+/-km inputs (so they
-             always show exactly the same place) but coloring it two
-             different ways - see renderGridToLocalCanvas's own comment
-             in render.js for what "Local-Range" (code: "fit") and
-             "Base-Range" (code: "windowed") each mean.
-             Defaults to Toronto - an arbitrary but fixed choice, same
-             reasoning as RDPS being the page's own default sample:
-             picking something rather than leaving the fields
-             blank/zeroed means there's always an immediately-useful
-             render on first load, without implying this location is
-             special to the data itself. -->
+        <!-- A sibling here, not nested in .plot-frame, so it never masks
+             the globe above it. Two copies of the same window side by
+             side, sharing one set of Lat/Lon/+/-km inputs (see
+             renderGridToLocalCanvas in render.js for what "Local-Range"
+             and "Base-Range" each mean). Defaults to Toronto, an
+             arbitrary but fixed choice so there's always a useful render
+             on first load. -->
         <div class="local-overlay">
             <h3>Local (zoomed)</h3>
             <p class="local-hint">Right-click a point on the map or the globe to set it as the center here.</p>
