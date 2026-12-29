@@ -2614,10 +2614,11 @@ module.exports.testHelpers = {
 
 // Unified access alongside the existing subpath requires (kept unchanged
 // for backward compatibility): require("grib2class").ringSamples/
-// .jpeg2000decoder/.ccsdsDecoder/.postprocess/.describe/.windDerive reach
-// the same functions without a second require path to remember - the
-// same shape dist/grib2class.browser.js exposes under its one global,
-// since a <script> tag has no subpath requires to offer.
+// .jpeg2000decoder/.ccsdsDecoder/.postprocess/.describe/.windDerive/
+// .countGribMessages reach the same functions without a second require
+// path to remember - the same shape dist/grib2class.browser.js exposes
+// under its one global, since a <script> tag has no subpath requires to
+// offer.
 //
 // Lazy getters, not a plain eager require() at module load - jpeg2000decoder
 // pulls in the ~4000-line vendored vendor/jpeg2000/jpx.js, and the point of
@@ -2664,5 +2665,12 @@ Object.defineProperty(module.exports, "windDerive", {
     enumerable: true,
     get: function () {
         return require("./windDerive.js");
+    }
+});
+
+Object.defineProperty(module.exports, "countGribMessages", {
+    enumerable: true,
+    get: function () {
+        return require("./countGribMessages.js");
     }
 });
