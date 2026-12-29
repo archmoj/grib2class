@@ -41,77 +41,10 @@ var formatValidTime = describe.formatValidTime;
 var describeUnit = describe.describeUnit;
 var roundForDisplay = describe.roundForDisplay;
 var formatValueWithUnit = describe.formatValueWithUnit;
-
-// GRIB2 messages are concatenated back-to-back with no index: one
-// message per ensemble member, each starting with a 16-byte Section 0
-// ("GRIB" + reserved + discipline + edition + an 8-byte total length).
-// A multi-message file isn't necessarily an ensemble, though - it can
-// bundle unrelated parameters as consecutive messages instead - so this
-// only counts further messages as members if their Section 4 parameter
-// category+number match the first message's; it stops at the first
-// mismatch or unrecognized layout rather than guessing. This is how the
-// demo picks numMembers automatically instead of hard-coding it.
-//
-// BigInt avoids overflow reading Section 0's 8-byte length field (a
-// plain 32-bit `<<` can't); every real message size here is far below
-// Number.MAX_SAFE_INTEGER, so the Number() conversion is always exact.
-function countGribMessages (bytes) {
-    function readUint32 (offset) {
-        return (
-            (bytes[offset] * 0x1000000) +
-            (bytes[offset + 1] << 16) +
-            (bytes[offset + 2] << 8) +
-            bytes[offset + 3]
-        );
-    }
-
-    // The parameter identifying Section 4 of the message starting at
-    // messageStart, as [category, number], or null if the section
-    // layout past Section 0 isn't the usual 1 -> [2] -> 3 -> 4 order
-    // (a truncated file, or a structure this doesn't recognize).
-    function readParameter (messageStart) {
-        var offset = messageStart + 16; // Section 0 is a fixed 16 bytes
-
-        if (bytes[offset + 4] !== 1) return null; // Section 1: Identification
-        offset += readUint32(offset);
-
-        if (bytes[offset + 4] === 2) offset += readUint32(offset); // Section 2: Local Use (optional)
-
-        if (bytes[offset + 4] !== 3) return null; // Section 3: Grid Definition
-        offset += readUint32(offset);
-
-        if (bytes[offset + 4] !== 4) return null; // Section 4: Product Definition
-        return [bytes[offset + 9], bytes[offset + 10]];
-    }
-
-    var count = 0;
-    var offset = 0;
-    var firstParameter = null;
-
-    while (offset + 16 <= bytes.length &&
-           bytes[offset] === 0x47 && bytes[offset + 1] === 0x52 &&
-           bytes[offset + 2] === 0x49 && bytes[offset + 3] === 0x42) {
-        var parameter = readParameter(offset);
-        if (parameter === null) break;
-
-        if (firstParameter === null) {
-            firstParameter = parameter;
-        } else if (parameter[0] !== firstParameter[0] || parameter[1] !== firstParameter[1]) {
-            break; // a different field entirely, not another member of this one
-        }
-        count++;
-
-        var length = BigInt(0);
-        for (var i = 0; i < 8; i++) {
-            length = (length << BigInt(8)) | BigInt(bytes[offset + 8 + i]);
-        }
-        length = Number(length);
-        if (!(length > 0)) break; // malformed - stop rather than loop forever
-
-        offset += length;
-    }
-    return count > 0 ? count : 1;
-}
+// Counts consecutive ensemble-member GRIB2 messages at the start of a
+// file, so the demo can pick numMembers automatically instead of
+// hard-coding it - see countGribMessages.js's own header comment.
+var countGribMessages = window.grib2class.countGribMessages;
 
 // Everything below is page wiring, not decoder logic: load bytes (either
 // a bundled sample under samples/, fetched relative to this page, or a

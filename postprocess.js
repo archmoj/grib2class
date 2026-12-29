@@ -56,10 +56,10 @@
 // window.grib2class.postprocess (see its own top-of-file aliasing block)
 // rather than defining second copies of its own.
 
-// countGribMessages (demo/render.js's own) stays there, not here: it
-// answers a decode-time question (how many GRIB2 messages/members does
-// this raw file have, before even calling grib2class.parse) rather than
-// a post-processing one.
+// countGribMessages lives in its own file, not here: it answers a
+// decode-time question (how many GRIB2 messages/members does this raw
+// file have, before even calling grib2class.parse) rather than a
+// post-processing one.
 
 // sampleGlobeValues below needs isCategoricalVariable/
 // isCircularDirectionVariable to pick the right interpolation method,

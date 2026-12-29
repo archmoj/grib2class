@@ -18,6 +18,7 @@
     "postprocess.js",
     "describe.js",
     "windDerive.js",
+    "countGribMessages.js",
     "stationDocument.js",
     "stationDocumentFile.js",
     "dist/grib2class.browser.js",

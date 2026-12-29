@@ -54,7 +54,7 @@ var basicPlotRender = require("../test-support/basicPlotRender.js");
 var jpeg2000Decoder = require("../jpeg2000decoder.js");
 var pngjsDecoder = require("../test-support/pngjsDecoder.js");
 var ccsdsDecoder = require("../ccsdsDecoder.js");
-var countGribMessages = require("../test-support/countGribMessages.js");
+var countGribMessages = require("../countGribMessages.js");
 
 var noopCall = { before: function () {}, after: function () {} };
 

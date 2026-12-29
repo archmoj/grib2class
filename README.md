@@ -108,9 +108,9 @@ myGrid.parse(fs.readFileSync("./some-file.grib2"));
 
 (This applies to every `require(...)` example in this README, `grib2class/ringSamples`/
 `grib2class/jpeg2000decoder`/`grib2class/ccsdsDecoder`/`grib2class/postprocess`/
-`grib2class/describe`/`grib2class/windDerive` included - swap `require("x")` for
-`import x from "x"`, or `import { y, z } from "x"` for the named exports those
-six subpaths publish, e.g. `import { computeRatios } from "grib2class/postprocess"`.)
+`grib2class/describe`/`grib2class/windDerive`/`grib2class/countGribMessages` included -
+swap `require("x")` for `import x from "x"`, or `import { y, z } from "x"` for the named
+exports those subpaths publish, e.g. `import { computeRatios } from "grib2class/postprocess"`.)
 
 `.parse(bytes)` accepts a `Buffer` (Node.js) or anything else `fileBytes`
 can be indexed into like one. The snippet above works as-is for a GRIB2
@@ -146,10 +146,11 @@ Pin a specific version, e.g. `grib2class@2.0.0`, for anything other
 than local experimentation - `@2` always resolves to the newest 2.x.)
 
 `ringSamples`/`jpeg2000decoder`/`ccsdsDecoder`/`postprocess`/`describe`/
-`windDerive` - published as their own `require("grib2class/ringSamples")`/
-`require("grib2class/jpeg2000decoder")`/`require("grib2class/ccsdsDecoder")`/
-`require("grib2class/postprocess")`/`require("grib2class/describe")`/
-`require("grib2class/windDerive")` subpaths for Node, see "Options",
+`windDerive`/`countGribMessages` - published as their own
+`require("grib2class/ringSamples")`/`require("grib2class/jpeg2000decoder")`/
+`require("grib2class/ccsdsDecoder")`/`require("grib2class/postprocess")`/
+`require("grib2class/describe")`/`require("grib2class/windDerive")`/
+`require("grib2class/countGribMessages")` subpaths for Node, see "Options",
 ["Why `distRing=0`/`1`/`2`..."](#why-distring012-instead-of-a-plain-nearest-point),
 ["Post-processing and visualization"](#post-processing-and-visualization-postprocess)
 and ["Deriving wind speed/direction"](#deriving-wind-speeddirection-windderive)
@@ -157,7 +158,7 @@ below - have no subpath to reach from a single `<script>`-tag global, so
 they're attached directly to the constructor instead, the same way in
 both environments: `grib2class.ringSamples`/`grib2class.jpeg2000decoder`/
 `grib2class.ccsdsDecoder`/`grib2class.postprocess`/`grib2class.describe`/
-`grib2class.windDerive`.
+`grib2class.windDerive`/`grib2class.countGribMessages`.
 (Node gets this too, purely additively - `require("grib2class").ringSamples`
 works there as well, alongside the existing subpath require, not instead
 of it.)

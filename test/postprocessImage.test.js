@@ -76,7 +76,7 @@ var grib2class = require("../grib2class.js");
 var jpeg2000Decoder = require("../jpeg2000decoder.js");
 var postprocess = require("../postprocess.js");
 var describe = require("../describe.js");
-var countGribMessages = require("../test-support/countGribMessages.js");
+var countGribMessages = require("../countGribMessages.js");
 
 var pixelmatchPromise = import("pixelmatch").then(function (m) {
     return m.default;

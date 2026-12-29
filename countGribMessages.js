@@ -8,10 +8,17 @@
 // and keeps counting only while consecutive messages match the first.
 // Stops at the first mismatch, truncated file, or unrecognized layout.
 //
-// A standalone copy of demo/render.js's own countGribMessages, kept
-// here since that file's module scope touches document/window and
-// isn't meant to be require()'d from Node. Keep the two in sync by eye.
+// The canonical implementation - exposed off the main module as
+// grib2class.countGribMessages (see grib2class.js's own lazy getter),
+// the same way ringSamples/postprocess/describe/windDerive are. demo/
+// render.js reads it from there rather than defining its own copy.
 function countGribMessages (bytes) {
+    // Same big-endian-uint32 bit math as grib2class.js's own uNumX4,
+    // just offset-indexed into a raw buffer here instead of four
+    // already-split bytes - kept private and separate rather than
+    // reaching into grib2class.js's test-only uNumX4 export, which
+    // would also create a require() cycle (grib2class.js requires this
+    // file, not the other way around).
     function readUint32 (offset) {
         return (
       (bytes[offset] * 0x1000000) +

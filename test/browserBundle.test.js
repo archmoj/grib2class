@@ -188,7 +188,7 @@ function newBrowserLikeSandbox () {
     });
 });
 
-test("Node's own require(\"grib2class\").ringSamples/.jpeg2000decoder/.ccsdsDecoder are the exact same functions as the existing subpath requires", function () {
+test("Node's own require(\"grib2class\").ringSamples/.jpeg2000decoder/.ccsdsDecoder/.countGribMessages are the exact same functions as the existing subpath requires", function () {
     // Purely additive, not a replacement - see "Browser usage" in
     // README.md. Checked by reference equality, not just typeof/shape:
     // Node's own require() cache is what makes the unified getters free
@@ -197,4 +197,5 @@ test("Node's own require(\"grib2class\").ringSamples/.jpeg2000decoder/.ccsdsDeco
     assert.equal(grib2class.ringSamples, require("../ringSamples.js"));
     assert.equal(grib2class.jpeg2000decoder, require("../jpeg2000decoder.js"));
     assert.equal(grib2class.ccsdsDecoder, require("../ccsdsDecoder.js"));
+    assert.equal(grib2class.countGribMessages, require("../countGribMessages.js"));
 });
