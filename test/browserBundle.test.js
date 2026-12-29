@@ -60,7 +60,7 @@ function buildBrowserBundle (minify) {
 // regression on any of them fails loudly here instead of only in an
 // actual browser.
 // vm.createContext() gives the bundle its own JS realm - its own
-// Array/Object/Float32Array constructors, distinct from this test
+// Array/Object/Float64Array constructors, distinct from this test
 // file's. That's the whole point (it's what makes "no require/module/
 // Buffer available" meaningful to check), but it also means a value the
 // bundle returns and the same-shaped value the unbundled source returns
@@ -165,7 +165,7 @@ function newBrowserLikeSandbox () {
         // not just a handful of indices, must survive the bundle intact.
         // Array.from(), not realmFree() - 2.88M elements through a JSON
         // round trip is needless overhead when a plain-Array copy already
-        // sidesteps the same cross-realm Float32Array identity issue.
+        // sidesteps the same cross-realm Float64Array identity issue.
         assert.deepStrictEqual(Array.from(bundleGrid.DataValues[0]), Array.from(sourceGrid.DataValues[0]));
     });
 

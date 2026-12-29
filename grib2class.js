@@ -1184,7 +1184,7 @@ module.exports = function /* class */ GRIB2CLASS (options) {
 
                 (function (lThis) {
                     for (var i = 0; i < numMembers; i++) {
-                        lThis.DataValues[i] = new Float32Array(lThis.Nx * lThis.Ny);
+                        lThis.DataValues[i] = new Float64Array(lThis.Nx * lThis.Ny);
                     }
                 })(this);
 
@@ -1515,7 +1515,7 @@ module.exports = function /* class */ GRIB2CLASS (options) {
                     var /* float[] */ data = [];
 
                     if (this.DataRepresentationTemplateNumber === 0) { // Grid point data - simple packing
-                        data = new Float32Array(this.NumberOfDataPoints);
+                        data = new Float64Array(this.NumberOfDataPoints);
 
                         (function (lThis) {
                             for (var i = 0; i < lThis.NumberOfDataPoints; i++) {
@@ -1686,7 +1686,7 @@ module.exports = function /* class */ GRIB2CLASS (options) {
                             }
                         })(this);
 
-                        data = new Float32Array(total);
+                        data = new Float64Array(total);
 
                         var /* int */ count = 0;
 

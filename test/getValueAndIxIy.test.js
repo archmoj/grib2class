@@ -159,7 +159,7 @@ test("getValue(): honors the member option on a multi-member grid", function () 
     // Fabricate a second member with different values, since GFS's own
     // sample file only has one - getValue()'s member option just indexes
     // DataValues, so this is a faithful test of that indexing.
-    g.DataValues[1] = new Float32Array(g.DataValues[0].length);
+    g.DataValues[1] = new Float64Array(g.DataValues[0].length);
     for (var i = 0; i < g.DataValues[0].length; i++) g.DataValues[1][i] = g.DataValues[0][i] + 1000;
 
     var lonLat = g.getLonLat(10, 10);

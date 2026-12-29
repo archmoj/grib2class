@@ -111,7 +111,7 @@ as a separate `grib2_samples-diffs` artifact for review.
   plain, unbundled source - not hardcoded expected numbers, so this
   needs no update if the GDPS/IFS fixtures are ever refreshed.
   `vm.createContext()` gives the bundle its own JS realm (its own
-  `Array`/`Float32Array`, distinct from this test file's), so a value
+  `Array`/`Float64Array`, distinct from this test file's), so a value
   the bundle returns is never `assert.deepStrictEqual` to the
   same-valued one the unbundled source returns - not a data mismatch,
   just prototype-chain identity `deepStrictEqual` also checks; a
