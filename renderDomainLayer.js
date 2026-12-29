@@ -2,20 +2,14 @@
 
 // Renders one decoded field (drybulb, windspd, ...) to the 4 images the
 // domain-render pipeline needs per (domain, field): 1 flat view + 3
-// local views (Toronto, Montreal, Vancouver, fixed 100km radius) - the
-// "Flat + local, Toronto/Montreal/Vancouver, fixed 100km" render plan
-// already agreed for this pipeline. Pure composition of postprocess.js's
-// already-existing renderers (renderGridToCanvas/renderGridToLocalCanvas
-// for the fill, drawFlatContour/drawLocalContour for a contour at the
-// midpoint of the displayed range, drawn onto a separate canvas and
-// composited over the fill) - no new rendering logic of its own.
+// local views (Toronto, Montreal, Vancouver, fixed 100km radius). Pure
+// composition of postprocess.js's existing renderers (fill +
+// drawFlatContour/drawLocalContour composited over it) - no new
+// rendering logic of its own.
 //
-// Pure in the same sense fetchLinks.js/windDerive.js are: no network
-// I/O, no filesystem writes - callers (a CI script, a CLI wrapper) get
-// PNG buffers back and decide what to do with them. Needs a `createCanvas`
-// factory passed in (e.g. require("canvas").createCanvas in Node),
-// mirroring renderGridToGlobeCanvas's own existing convention elsewhere
-// in this project rather than requiring "canvas" directly here.
+// No network I/O, no filesystem writes - callers get PNG buffers back.
+// Needs a `createCanvas` factory passed in (e.g. require("canvas")) so
+// this file doesn't require "canvas" directly.
 
 var postprocess = require("./postprocess.js");
 var windDerive = require("./windDerive.js");
@@ -32,23 +26,11 @@ var STATIONS = [
 var LOCAL_RADIUS_KM = 100;
 var LOCAL_VIEW_SIZE = 512; // square display size, in CSS-equivalent pixels, for every local render
 
-// Colorscale strip appended under every output image (flat and local
-// alike) - a plain gradient key (postprocess.renderColorbar) plus
-// min/mid/max value labels, the same two-piece shape
-// test/postprocessImage.test.js's own appendColorbar composites for its
-// baseline PNGs, just without that test's own registerFont pinning
-// (this isn't a pixel-exact-match test, so whatever sans-serif font
-// node-canvas's own fontconfig resolves on the runner is fine here).
-//
-// Always the FULL 0..1 gradient (postprocess.renderColorbar(canvas) with
-// no ratio-range args), never a half-gradient sub-range: that's correct
-// for BOTH views this pipeline ever appends a colorbar to - the flat
-// view's own renderGridToCanvas colors its whole displayed range across
-// the full gradient, and every local view here is rendered in
-// renderGridToLocalCanvas's "fit" mode, which (per that function's own
-// header comment) remaps its own window range onto a FRESH full 0..1
-// before coloring - never "windowed" mode's own fixed-half-gradient
-// case, which is the one case that would need a sub-range here instead.
+// Colorscale strip appended under every output image: a plain gradient
+// key plus min/mid/max labels. Always the FULL 0..1 gradient, never a
+// half-gradient sub-range - correct for both views here, since every
+// local view is rendered in "fit" mode, which remaps its window onto a
+// fresh full 0..1 (never "windowed" mode's fixed-half-gradient case).
 var COLORBAR_GRADIENT_HEIGHT = 30;
 var COLORBAR_LABEL_HEIGHT = 30;
 var COLORBAR_HEIGHT = COLORBAR_GRADIENT_HEIGHT + COLORBAR_LABEL_HEIGHT;
@@ -85,13 +67,10 @@ function appendColorbar (createCanvas, renderCanvas, physMin, physMax, unit) {
     return out;
 }
 
-// Draws `grid`'s fill (via `fillFn`/`contourFn`, already bound to flat or
-// local mode by the caller below) onto a freshly created canvas pair,
-// composites the contour over the fill, appends the colorscale strip
-// underneath (skipped only when there's no range to show a key for -
-// e.g. a local window that doesn't overlap this grid at all), and
-// returns the finished PNG buffer plus the display range the contour
-// threshold and colorbar labels were both derived from.
+// Draws `grid`'s fill onto a fresh canvas, composites the contour over
+// it, appends the colorscale strip (skipped when there's no range - a
+// local window that doesn't overlap the grid), and returns the PNG
+// buffer plus the display range used.
 function renderOneView (createCanvas, width, height, unit, paintFill, paintContour) {
     var fillCanvas = createCanvas(width, height);
     var range = paintFill(fillCanvas);
@@ -106,30 +85,20 @@ function renderOneView (createCanvas, width, height, unit, paintFill, paintConto
     return { png: fillCanvas.toBuffer("image/png"), range: range };
 }
 
-// Renders one already-decoded grid (grib2class.parse() output - or a
-// synthetic grid-shaped object with the same Nx/Ny/DataValues/getLonLat/
-// flat-row-order fields, see buildWindDerivedGrids below) to the flat
-// view + the 3 fixed local views. `unit` labels the colorbar appended
-// under each image; if omitted, falls back to describe.describeUnit(grid)
-// - correct for a genuinely decoded field (drybulb), but NOT for a
-// synthetic windspd/winddir grid (built by cloning windU's own metadata
-// in buildWindDerivedGrids below, which still describes windU, not the
-// derived field) - callers rendering one of those must pass the derived
-// field's own real unit explicitly ("m s-1" for windspd, "deg" for
-// winddir; see buildDomainLayers.js's own call sites). Returns
-// { flat: {png, range}, local: { Toronto: {png, range}, Montreal: ..., Vancouver: ... } },
-// `range` always a physical-unit {min, max} (or null for a local view
-// whose window doesn't overlap the grid at all).
+// Renders one already-decoded grid (or a synthetic grid-shaped object,
+// see buildWindDerivedGrids below) to the flat view + 3 fixed local
+// views. `unit` labels the colorbar; if omitted, falls back to
+// describe.describeUnit(grid) - correct for a genuinely decoded field,
+// but NOT for a synthetic windspd/winddir grid (which still describes
+// windU) - callers rendering one of those must pass the real unit
+// explicitly. Returns
+// { flat: {png, range}, local: { Toronto: {png, range}, Montreal: ..., Vancouver: ... } }.
 function renderFieldViews (grid, createCanvas, unit) {
     if (unit === undefined) unit = describe.describeUnit(grid);
     var ratios = postprocess.computeRatios(grid);
-  // The grid's own global physical-unit range - needed not just for the
-  // flat view's own threshold, but to convert renderGridToLocalCanvas's
-  // own {ratioMin, ratioMax} return value (a window into computeRatios'
-  // GLOBAL 0..1 scale, NOT already a physical {min, max} - demo/
-  // render.js's own ratioToValue()/redrawLocalContour() do exactly this
-  // same conversion for the interactive local panels) back into the
-  // physical units drawLocalContour's own valueThreshold needs.
+    // Needed to convert renderGridToLocalCanvas's {ratioMin, ratioMax}
+    // (a window into computeRatios' global 0..1 scale) back into
+    // physical units for drawLocalContour's threshold.
     var globalRange = postprocess.computeDisplayRange(grid);
 
     var flat = renderOneView(createCanvas, grid.Nx, grid.Ny, unit,
@@ -167,29 +136,18 @@ function renderFieldViews (grid, createCanvas, unit) {
 }
 
 // Builds windspd AND winddir "grids" out of two already-decoded windU/
-// windV grids (same domain/run/level/time, same Nx/Ny/projection) in one
-// pass, by replacing DataValues with the per-point magnitude/direction
-// from windDerive.deriveWindSpeedDirection. Every other field needed by
-// the renderers above (Nx, Ny, getLonLat, flat-row order, ...) is shared
-// unchanged from windUGrid on both synthetic grids, since windspd/
-// winddir are sampled on exactly the same grid windU/windV already are -
-// but that also means describe.describeUnit() on either one would still
-// describe windU, not the derived field (see renderFieldViews' own
-// header comment) - pass that field's own real unit explicitly when
-// rendering either one.
+// windV grids, by replacing DataValues with the per-point
+// magnitude/direction from windDerive.deriveWindSpeedDirection. Every
+// other field (Nx, Ny, getLonLat, ...) is shared unchanged from
+// windUGrid, so describe.describeUnit() on either synthetic grid would
+// still describe windU - pass the derived field's real unit explicitly.
 //
-// winddir is a CIRCULAR quantity (0-360, wrapping) - computeRatios/
-// computeDisplayRange and the contour threshold this pipeline uses for
-// every field are plain linear min/max, with no wraparound awareness.
-// For a region whose true directions straddle the 0/360 seam (e.g.
-// mostly-northerly wind, individual samples landing on both sides of
-// due north), that reads as a near-maximal 0..360 "range" and a
-// washed-out render, and a midpoint threshold (~180, due south) that
-// doesn't mean what it would for a non-circular field - the same
-// generic treatment every other field here gets, not a circular-aware
-// one (nothing in postprocess.js's fill/contour path is circular-aware
-// either - only ringSamples.js's own station-interpolation is). Flagged
-// here rather than silently rendered as if it were an ordinary field.
+// winddir is a CIRCULAR quantity (0-360), but computeRatios/
+// computeDisplayRange and the contour threshold here are plain linear
+// min/max with no wraparound awareness - a region whose directions
+// straddle the 0/360 seam reads as a washed-out near-maximal range with
+// a meaningless midpoint threshold. Flagged here rather than silently
+// rendered as if it were ordinary.
 function buildWindDerivedGrids (windUGrid, windVGrid) {
     var nx = windUGrid.Nx;
     var ny = windUGrid.Ny;

@@ -1,21 +1,13 @@
 "use strict";
 
-// The file-based half of the JSON station-export workflow - the direct
-// JSON analog of App.exportRunSamplesXML's own read-existing-file,
-// merge, write-back behavior (see its own "existingLines" comment),
-// using plain fs + JSON instead of Processing's loadStrings/saveStrings
-// + hand-built XML. Kept in its own file, separate from
-// stationDocument.js's pure in-memory buildStationDocument/
-// mergeStationDocuments, so that building and merging documents needs
-// nothing Node-specific - only this thin wrapper does.
+// The file-based half of the JSON station-export workflow: reads any
+// existing document at filePath, merges in one buildStationDocument()
+// call's worth of data, and writes the result back. Kept separate from
+// stationDocument.js's pure in-memory build/merge so only this thin
+// wrapper needs Node's fs.
 //
-// One call corresponds to one buildStationDocument() call - one parsed
-// GRIB2 message (one parameter/level/time) - exported into one station's
-// own file; a caller covering several parameters/times for the same
-// station calls this once per message against the same filePath, the
-// same way exportRunSamplesXML's own AUTO_XML caller loops it once per
-// stationAndNearbyPoints+= location across every loaded time/layer/
-// level/member.
+// A caller covering several parameters/times for the same station calls
+// this once per message against the same filePath.
 
 var fs = require("fs");
 var buildStationDocument = require("./stationDocument.js");

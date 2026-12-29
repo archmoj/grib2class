@@ -2,31 +2,15 @@
 
 // Counts how many consecutive GRIB2 messages at the start of `bytes`
 // are further members of the SAME field (ensemble members), as opposed
-// to the file simply bundling several different parameters back to
-// back (confirmed on this project's own HRDPA/RDPA fixtures: message 1
-// is total precipitation, message 2 is an unrelated categorical flag).
-// Needed before calling grib2class's own parse() - its `numMembers`
-// option has to be told up front how many messages to read, rather than
-// discovering it as it goes - so this is a thin, pure pre-pass over the
-// raw bytes: walk into each message's own Section 4 (Product
-// Definition) far enough to read its parameter category+number (the
-// same two bytes grib2class.js's own ParameterNumberByProduct... reads,
-// at section-relative offsets 9/10), and keep counting only while
-// consecutive messages share the first one's category+number. Stops
-// (without counting further) at the first mismatch, truncated file, or
-// any section layout it doesn't recognize, rather than guessing.
+// to the file bundling several different parameters back to back.
+// grib2class's own parse() needs numMembers up front, so this walks
+// into each message's Section 4 to read its parameter category+number
+// and keeps counting only while consecutive messages match the first.
+// Stops at the first mismatch, truncated file, or unrecognized layout.
 //
-// This is a standalone copy of demo/render.js's own countGribMessages
-// (same file this project's demo page uses to pick the right
-// numMembers for whatever sample it loads), kept here instead of
-// required from there since demo/render.js's own module scope also
-// touches `document`/`window` elsewhere and isn't meant to be
-// require()'d from Node - see that file's own copy for the full
-// reasoning behind this approach (ensemble vs. distinct-fields,
-// BigInt's own need for Section 0's 8-byte length). Kept in sync by eye
-// with that copy, the same discipline this project's own header
-// comments already describe elsewhere for small ported functions like
-// this.
+// A standalone copy of demo/render.js's own countGribMessages, kept
+// here since that file's module scope touches document/window and
+// isn't meant to be require()'d from Node. Keep the two in sync by eye.
 function countGribMessages (bytes) {
     function readUint32 (offset) {
         return (

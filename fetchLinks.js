@@ -2,31 +2,20 @@
 
 // Builds the real download request(s) for one field (drybulb, windU or
 // windV) of one domain's current-run grib2 file, the same way
-// grib2_solarchvision's own App.java builds them (getGrib2Link() /
-// getGrib2Filename(), plus rrfsMatchLayerInIndex() for RRFS's byte-range
-// path, and its own ECMWF branch of the same fetch loop for IFS's) - see
-// that project for the much larger general case (every domain/layer/level
-// grib2_solarchvision itself supports). This file covers the 9 domains
-// grib2class can decode (CMC's 5, NOAA's 3, and ECMWF's IFS, added here
-// 2026-12-27 - grib2class.js has been able to decode IFS's own Data
-// Representation Template 5.42, CCSDS/AEC packing, via its own
-// ccsdsDecoder.js since v2.3.0; this file is just what was missing to
-// actually fetch it) and the 2 fields a caller actually needs to fetch -
-// drybulb (temperature) and windU/windV, from which windspd/winddir are
-// derived after decode (grib2_solarchvision never fetches windspd/
-// winddir as their own file either - see its own LAYER_windspd comment).
+// grib2_solarchvision's own App.java builds them. Covers the 9 domains
+// grib2class can decode (CMC's 5, NOAA's 3, and ECMWF's IFS) and the 3
+// fields a caller needs to fetch - drybulb and windU/windV, from which
+// windspd/winddir are derived after decode.
 //
-// This module is pure: it only builds URLs and (for RRFS/IFS) works out a
-// byte range from an already-fetched index file's text. It does no
-// network I/O itself - a caller fetches whatever it returns.
+// This module is pure: it only builds URLs and (for RRFS/IFS) works out
+// a byte range from an already-fetched index file's text. No network I/O
+// itself - a caller fetches whatever it returns.
 //
-// Every domain's quirk below is a deliberate, narrow copy of
-// grib2_solarchvision's own domain table and link/filename functions,
-// not an independent reimplementation. If CMC or NOAA ever renames a
-// product or changes a convention, grib2_solarchvision's own App.java is
-// the one place that gets fixed first (it runs daily); this table's
-// matching entry needs the same fix applied by hand afterward. A fetch
-// that starts 404ing is the signal to go re-check it there.
+// Every domain's quirk below is a narrow copy of grib2_solarchvision's
+// own domain table. If CMC or NOAA renames a product or changes a
+// convention, that project's App.java gets fixed first; this table
+// needs the same fix applied by hand. A fetch that starts 404ing is the
+// signal to go re-check it there.
 
 function pad (n, width) {
     var s = String(Math.trunc(n));
@@ -62,10 +51,8 @@ var CMC_DOMAINS = {
         filenameStyle: "dated",
         field: { drybulb: "TMP_AGL-2m", windU: "UGRD_AGL-10m", windV: "VGRD_AGL-10m" }
     },
-  // GDPS/RDPS run through App.java's own friendly-rename .replace() chain
-  // (TMP_->AirTemp_, UGRD_->WindU_, VGRD_->WindV_); the resolved strings
-  // are inlined directly below rather than re-porting that chain, since
-  // only these 3 fields are in scope here.
+  // GDPS/RDPS run through App.java's own friendly-rename chain
+  // (TMP_->AirTemp_, etc.); the resolved strings are inlined directly.
     GDPS: {
         path: "model_gdps/15km",
         prefix: "MSC_GDPS",
@@ -82,9 +69,8 @@ var CMC_DOMAINS = {
         filenameStyle: "dated",
         field: { drybulb: "AirTemp_AGL-2m", windU: "WindU_AGL-10m", windV: "WindV_AGL-10m" }
     },
-  // HRDPS goes through the same "REPS/HRDPS" filename branch as REPS
-  // (no rename chain applied), so its field tokens stay as the raw
-  // GRIB2-style names, unlike GDPS/RDPS above.
+  // HRDPS uses the same filename branch as REPS (no rename chain), so
+  // its field tokens stay raw GRIB2-style names, unlike GDPS/RDPS above.
     HRDPS: {
         path: "model_hrdps/continental/2.5km",
         prefix: "MSC_HRDPS",
@@ -141,9 +127,8 @@ var NOAA_FILTER_DOMAINS = {
         file: function (when) {
             return "hrrr.t" + pad(when.runHour, 2) + "z.wrfsfcf" + pad(when.forecastHour, 2) + ".grib2";
         },
-    // HRRR's own "dir" param carries no run-hour segment at all - the
-    // run hour lives only in the filename itself (see App.java's own
-    // HRRR branch, which never appends one here).
+    // HRRR's own "dir" param carries no run-hour segment - that lives
+    // only in the filename itself.
         dir: function (when) {
             return "%2Fhrrr." + ymd(when.year, when.month, when.day) + "%2Fconus";
         },
@@ -171,14 +156,12 @@ function buildNoaaFilterRequest (domainName, field, when) {
 
 // RRFS: no grib-filter service - the file is fetched directly, with
 // field selection done locally via its .idx sidecar + an HTTP byte
-// range, the same way App.java's own rrfsMatchLayerInIndex() +
-// surrounding fetch loop does it.
+// range.
 var RRFS_BASE = "https://nomads.ncep.noaa.gov/pub/data/nccf/com/rrfs/prod/rrfs.";
 
-// The sentinel length App.java falls back to for the LAST message in a
-// file, since the .idx carries no file-size field of its own; a range
-// request past the real end of file is still honored up to the real end
-// by nomads, so an overlong sentinel is harmless.
+// Sentinel length for the LAST message in a file, since the .idx carries
+// no file-size field - a range request past the real end is still
+// honored up to the real end by nomads, so an overlong sentinel is harmless.
 var RRFS_LAST_MESSAGE_SENTINEL_LENGTH = 20000000;
 
 var RRFS_FIELD_MATCH = {
@@ -207,9 +190,7 @@ function buildRrfsRequest (field, when) {
 // Parses an already-fetched RRFS .idx file's text (one colon-delimited
 // record per line: N:OFFSET:refTime:VAR:LEVEL:FCST:...) and returns the
 // byte range of the one record matching `match` ({var, level}), or null
-// if no record matches. Mirrors rrfsMatchLayerInIndex()'s own var/level
-// lookup and its "next record's offset, or a generous sentinel for the
-// last record" range rule.
+// if no record matches.
 function parseRrfsIndexRange (indexText, match) {
     var lines = indexText.split("\n").filter(function (l) {
         return l.length > 0;
@@ -240,22 +221,15 @@ function parseRrfsIndexRange (indexText, match) {
     return null;
 }
 
-// ECMWF's IFS open-data "oper" stream: no grib-filter CGI either (like
-// RRFS above), but a field is found via a real byte-range index too -
-// mirrors App.java's own ECMWF branch of the same fetch loop RRFS's
-// comment above points to, parsing ECMWF's own JSON-Lines ".index"
-// format (one JSON object per line, already carrying both `_offset` AND
-// `_length` directly - simpler than RRFS's NOAA-style .idx, which only
-// gives a start offset and leaves the caller to infer each record's end
-// from the next record's own start) instead of NOAA's colon-delimited
-// text.
+// ECMWF's IFS open-data "oper" stream: no grib-filter CGI either, but a
+// field is found via a real byte-range index, parsing ECMWF's own
+// JSON-Lines ".index" format (one JSON object per line, already carrying
+// both `_offset` AND `_length` directly - simpler than RRFS's NOAA-style
+// .idx, which only gives a start offset).
 var IFS_BASE = "https://data.ecmwf.int/forecasts/";
 
-// drybulb/windU/windV only (this module's own SUPPORTED_FIELDS) - App.java's
-// own much larger ECMWF param table (soil/radiation/CAPE/pressure-level
-// fields/etc.) is out of scope here, same as every other domain above.
-// All 3 are plain surface ("sfc") fields with no `levelist` - confirmed
-// live against a real index, 2026-12-27 (see fetchLinks.test.js).
+// drybulb/windU/windV only, out of ECMWF's much larger param table. All
+// 3 are plain surface ("sfc") fields with no `levelist`.
 var IFS_FIELD_MATCH = {
     drybulb: { param: "2t", levtype: "sfc" },
     windU: { param: "10u", levtype: "sfc" },
@@ -280,14 +254,9 @@ function buildIfsRequest (field, when) {
 }
 
 // Parses an already-fetched ECMWF ".index" file's text (one JSON object
-// per line - NOT a JSON array; the file as a whole is not valid JSON,
-// only each line is) and returns the byte range of the one record
-// matching `match` ({param, levtype}), or null if no record matches.
-// Mirrors App.java's own ECMWF index-parsing loop's param/levtype match
-// (this module's own 3 fields never need App.java's `levelist` check -
-// see IFS_FIELD_MATCH's own comment), but reads `_offset`/`_length`
-// directly off the matching line instead of inferring an end offset from
-// a following line, since ECMWF's own index already gives both.
+// per line - the file as a whole is not valid JSON) and returns the
+// byte range of the record matching `match` ({param, levtype}), or null.
+// Reads `_offset`/`_length` directly, since ECMWF's index already gives both.
 function parseEcmwfIndexRange (indexText, match) {
     var lines = indexText.split("\n").filter(function (l) {
         return l.trim().length > 0;
@@ -341,17 +310,11 @@ function buildGrib2Request (domainName, field, when) {
 var SUPPORTED_DOMAINS = ["GEPS", "REPS", "GDPS", "RDPS", "HRDPS", "GFS", "HRRR", "RRFS", "IFS"];
 var SUPPORTED_FIELDS = ["drybulb", "windU", "windV"];
 
-// Some domains simply don't publish this far out, regardless of which
-// decoder/hostname is asked - a request past the domain's own native
-// forecast range is not a transient failure the way a timeout or a
-// changed naming convention is. Lives here, not in buildDomainLayers.js
-// (the only caller today), so a second caller - e.g.
-// reconcile_domain_layers.js's own "is this forecast hour's output
-// actually expected to be complete" check - reads the exact same
-// ceilings rather than a second, hand-copied table that could silently
-// drift out of sync with this one (the same one-authoritative-source
-// reasoning solarchvision_bim's own xml_export_matrix.json comment
-// gives for not inlining its matrix in more than one place).
+// Some domains simply don't publish this far out - a request past the
+// domain's own native forecast range isn't a transient failure. Lives
+// here, not in buildDomainLayers.js, so a second caller
+// (reconcile_domain_layers.js) reads the exact same ceilings rather than
+// a second table that could drift out of sync.
 //
 // Ceilings (ECCC's own HRDPS readme at
 // https://eccc-msc.github.io/open-data/msc-data/nwp_hrdps/readme_hrdps-datamart_en,

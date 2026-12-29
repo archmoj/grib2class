@@ -30,14 +30,9 @@ function printst (/* String */ c) {
     return c;
 }
 
-// Calls printst(...) directly (a closure over the function above), not
-// this.printst(...) - grib2class.js's own `var cout = logger.cout;` (and
-// `var printst = logger.printst;`) destructures these off this module's
-// exports and calls them bare (plain `cout(c)`, not `logger.cout(c)`),
-// which left `this` undefined inside cout in strict mode and crashed
-// every `log: true` parse with "Cannot read properties of undefined
-// (reading 'printst')". A direct function reference has no `this` to
-// lose, so it works the same way called either way.
+// Calls printst(...) directly, not this.printst(...): callers destructure
+// these off module.exports and call them bare (`cout(c)`), which leaves
+// `this` undefined in strict mode.
 function cout (/* int */ c) {
     if (!log) return;
     if (c > 31) printst(c);

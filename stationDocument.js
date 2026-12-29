@@ -1,32 +1,19 @@
 "use strict";
 
 // Assembles one or more ringSamples.js calls into the JSON equivalent of
-// grib2_solarchvision's own station-export XML document
-// (App.exportRunSamplesXML's <head>/<body> - "param"/"model" legend
-// entries plus every <sample>), and merges repeated exports into one
-// combined document the same way that function folds in an existing
-// output file on a re-run (see its own "existingLines" comment).
+// grib2_solarchvision's own station-export XML document ("param"/"model"
+// legend entries plus every sample), merging repeated exports into one
+// combined document.
 //
 // Deliberately dependency-free (no `fs`) - see stationDocumentFile.js
-// for the thin file-read/merge/write wrapper around this, kept separate
-// so building and merging documents in memory needs nothing Node-
-// specific, the same reasoning ringSamples.js and grib2class.js
-// themselves already follow.
+// for the file read/merge/write wrapper around this.
 //
-// grib2class.js decodes raw GRIB2 fields only - it has no WMO parameter
-// name/unit table and no originating-centre display-name table wired up
-// (ParameterNameAndUnit, the one field that looks like it might carry a
-// name, is actually left null for every real supported parameter - see
-// this project's own grep of info.js, which never sets it). So unlike
-// grib2_solarchvision's App.java (which has its own domain/parameter
-// config to draw those from), this module can only build the *raw*,
-// always-available parts of the legend - the numeric "param" composite
-// id (discipline|category|number|surfaceType, exactly
-// App.parameterCompositeId's own formula) and the decoded centre id -
-// and leaves human-readable name/unit/centre-name/model-id as optional
-// caller-supplied fields (options.parameterName/parameterUnit/modelId/
-// centerName below), the same way grib2class.js's own jpeg2000decoder/
-// pngdecoder options are caller-supplied rather than baked in.
+// grib2class.js decodes raw GRIB2 fields only - no WMO parameter name/
+// unit table or centre display-name table. So unlike grib2_solarchvision's
+// App.java, this can only build the raw, always-available legend parts
+// (the numeric "param" composite id, the decoded centre id), leaving
+// human-readable name/unit/centre-name/model-id as optional
+// caller-supplied fields (options below).
 
 var ringSamples = require("./ringSamples.js");
 
@@ -36,28 +23,21 @@ function pad (n, width) {
     return s;
 }
 
-// Same format and zero-padding as Grib2TimeFormat.formatYYYYMMDDHH
-// (String.format("%04d%02d%02d%02d", ...)).
 function formatYYYYMMDDHH (year, month, day, hour) {
     return pad(year, 4) + pad(month, 2) + pad(day, 2) + pad(hour, 2);
 }
 
 // forecastHour hours after the model run's start time, as YYYYMMDDHH -
-// real calendar arithmetic (month/year/leap-year rollovers) via JS's own
-// UTC Date, the same rollover-correctness goal
-// Grib2TimeFormat.validTimeString uses java.util.Calendar in UTC for.
-// forecastHour is rounded to the nearest whole hour first, matching
-// grib2_solarchvision's own int forecastHour (this project's
-// ForecastConvertedTime can in principle be fractional - see
-// grib2class.js's own DayPortion comment - though every real sample this
-// project decodes has a whole-hour value in practice).
+// real calendar arithmetic (month/year/leap-year rollovers) via UTC
+// Date. forecastHour is rounded to the nearest whole hour first,
+// matching grib2_solarchvision's own int forecastHour.
 function validTimeString (year, month, day, hour, forecastHour) {
     var ms = Date.UTC(year, month - 1, day, hour, 0, 0) + Math.round(forecastHour) * 3600000;
     var d = new Date(ms);
     return formatYYYYMMDDHH(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours());
 }
 
-// Exactly App.parameterCompositeId's own formula - every piece is a raw
+// Matches App.parameterCompositeId's own formula - every piece is a raw
 // decoded GRIB2 integer, no lookup table needed.
 function parameterCompositeId (grid) {
     return [
@@ -70,26 +50,13 @@ function parameterCompositeId (grid) {
 
 // grid    - an already-parsed grib2class instance (one GRIB2 message).
 // station - { name, lat, lon, km } - see ringSamples.js.
-// options - everything ringSamples() takes (e.g. members), plus:
-//   parameterName, parameterUnit - see this file's own header comment;
-//     left undefined on the <parameter> legend entry when not supplied.
-//   modelId    - a short domain/model label, e.g. "GFS" - caller-
-//     supplied, the same way grib2_solarchvision's own DOMAIN_PROPERTY01
-//     config label is, not something grib2class.js decodes.
-//   centerName - a WMO originating-centre display name (e.g.
-//     "NOAA/NCEP (National Weather Service)"); grid.IdentificationOfCentre
-//     (the raw decoded centre id) is always included regardless.
-//   forecastHour, runTime, validTime - override the values this
-//     otherwise derives from the grid's own decoded Year/Month/Day/Hour
-//     and ForecastConvertedTime fields.
+// options - everything ringSamples() takes, plus optional
+//   parameterName/parameterUnit, modelId (a short domain label, e.g.
+//   "GFS"), centerName, and forecastHour/runTime/validTime overrides.
 //
 // Returns { name, latitude, longitude, head: { parameters, model, notes },
-// body }, mirroring the XML root's own name/latitude/longitude
-// attributes and <head>/<body> structure - parameters is an array (one
-// entry per distinct param id merged into this document so far - see
-// mergeStationDocuments), and body is a flat array of samples, each
-// carrying its own param/model/time fields so every sample is self-
-// contained, same as a <sample> element in the XML.
+// body }, mirroring the XML root's own structure - body is a flat array
+// of samples, each self-contained with its own param/model/time fields.
 function buildStationDocument (grid, station, options) {
     options = options || {};
 
@@ -115,7 +82,7 @@ function buildStationDocument (grid, station, options) {
         if (s.snapped) sample.snapped = true;
         sample.modelId = options.modelId;
         sample.runTime = runTime;
-        if (isEnsemble) sample.member = s.member; // only reported for an ensemble grid, same as App.buildSampleXML's own "member" attribute
+        if (isEnsemble) sample.member = s.member; // only reported for an ensemble grid
         sample.value = s.value;
         return sample;
     });
@@ -141,23 +108,16 @@ function buildStationDocument (grid, station, options) {
     };
 }
 
-// Folds `addition` (a document from buildStationDocument) into `base`
-// (an earlier such document, or null/undefined to start fresh) - the
-// JSON analog of exportRunSamplesXML re-reading an existing output file
-// and merging into it, so exporting the same station across several
-// parameters, or re-running the same forecast-hour window twice, grows
-// one combined document instead of overwriting or duplicating it.
-// Mutates and returns `base`.
+// Folds `addition` into `base` (null/undefined to start fresh), so
+// exporting the same station across several parameters, or re-running
+// the same forecast-hour window twice, grows one combined document
+// instead of duplicating it. Mutates and returns `base`.
 //
-// parameters are deduped by id (first occurrence wins; a later call
-// with the same id but a different name/unit logs the same kind of
-// "ambiguous id" warning App.exportRunSamplesXML itself logs, since
-// there is no field to tell the two apart). samples are deduped on
-// exact content via JSON.stringify, the JSON equivalent of
-// exportRunSamplesXML's own exact-string-line LinkedHashSet - what
-// makes re-running the same forecast-hour window twice a no-op rather
-// than a doubling, while two genuinely different windows (different
-// forecastHour/validTime) still both get kept.
+// Parameters are deduped by id (first occurrence wins; a later call with
+// a different name/unit for the same id logs an "ambiguous id"
+// warning). Samples are deduped on exact content via JSON.stringify, so
+// re-running the same window is a no-op while two genuinely different
+// windows both get kept.
 function mergeStationDocuments (base, addition) {
     if (!base) {
         return {
@@ -192,10 +152,8 @@ function mergeStationDocuments (base, addition) {
         }
     });
 
-    // One output document is meant for one domain/location (see
-    // exportRunSamplesXML's own doc comment) - the model legend is
-    // written fresh from whichever call set it first; a later call is
-    // only expected to repeat the same one, not change it.
+    // One output document is meant for one domain/location - the model
+    // legend is set from whichever call set it first.
     if (!base.head.model || base.head.model.id === undefined) base.head.model = addition.head.model;
 
     var seen = {};

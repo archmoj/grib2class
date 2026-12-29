@@ -2053,13 +2053,10 @@ module.exports = function /* class */ GRIB2CLASS (options) {
         lat = asinDeg(z);
         lon = atan2Deg(y, x);
 
-        // atan2Deg already returns a value in (-180,180], so this
-        // -180..180 fold is a no-op here in practice, not new correction
-        // - it replaces an earlier version of this function that instead
-        // folded into a window around lon1/lon2 (this grid's own
-        // native-ish range), which disagreed with every other
-        // projection's -180..180 convention. Mirrors
-        // grib2_solarchvision's own Grib2Projection.java.
+        // atan2Deg already returns a value in (-180,180], so this fold is
+        // a no-op in practice - kept for the -180..180 convention every
+        // other projection here uses. Mirrors grib2_solarchvision's own
+        // Grib2Projection.java.
         lon = (lon + 360) % 360;
         if (lon > 180) lon -= 360;
 
@@ -2185,30 +2182,20 @@ module.exports = function /* class */ GRIB2CLASS (options) {
     // DOES NOT use Dx/Dy or ScanX/ScanY, unlike every other projection in
     // this file - deliberately. The step size per grid index is instead
     // derived from (La1,Lo1) and (La2,Lo2), the first and last grid
-    // points, exactly the way _toLongitudeLatitude above already does for
-    // plain Lat/Lon grids ("lon = ix*(lon2-lon1)/(Nx-1) + lon1"), rather
-    // than from the separately-decoded Dx/Dy magnitude plus a
+    // points, the way _toLongitudeLatitude above does for plain Lat/Lon
+    // grids, rather than from the decoded Dx/Dy magnitude plus a
     // ScanX/ScanY-based sign flip (the convention _toPolarStereographic/
-    // _toLambertConformal use). An earlier version of this method did use
-    // that ScanX/ScanY convention, copied over by analogy since it's the
-    // established pattern for this file's other projected (non-Lat/Lon)
-    // grids - and it was WRONG: checked against real REFS-HI grid
+    // _toLambertConformal use). That ScanX/ScanY convention was tried
+    // here too and found WRONG: checked against real REFS-HI grid
     // parameters (La1=18.072699, Lo1=198.474999, La2=23.087799,
     // Lo2=206.13099, Nx=321, Ny=225, LaD=20, Dx=Dy=2.5km, ScanX=1,
-    // ScanY=0 - a real decoded Mercator grid this project has long known
-    // about but never had working math for, see this method's own git
-    // history / the equivalent Grib2ProjectionTest.java test this was
-    // ported alongside), the ScanX/ScanY-flip version put point
-    // (160,112) at (-157.697, 15.508) - 5.09 degrees of LATITUDE off from
-    // the real, independently-known answer near Hawaii (-157.696986,
-    // 20.600893) - a real bug, not noise, caught only because that real
-    // grid's own true corner value (La2) was on hand to check against.
-    // Deriving the step from La2/Lo2 directly instead - which requires no
-    // guess about what ScanX/ScanY mean for this template - reproduces
-    // that same real value to ~2e-6 degrees, and also still matches every
-    // eccodes-synthesized grid this method was already verified against
-    // (mathematically equivalent to the old formula's un-flipped case,
-    // which is what every one of those synthetic grids happened to use).
+    // ScanY=0), that version put point (160,112) at (-157.697, 15.508) -
+    // 5.09 degrees of LATITUDE off from the real, independently-known
+    // answer near Hawaii (-157.696986, 20.600893). Deriving the step from
+    // La2/Lo2 directly instead - which requires no guess about what
+    // ScanX/ScanY mean for this template - reproduces that real value to
+    // ~2e-6 degrees, and still matches every eccodes-synthesized grid
+    // this method was already verified against.
     // Dx/Dy are still decoded and stored (see the Section 3 parse branch
     // above) for inspection/debugging, just not used by this formula.
     this._toMercator = function (ix, iy) {
@@ -2499,17 +2486,12 @@ module.exports = function /* class */ GRIB2CLASS (options) {
     };
 
     this.getIxIy = function (lon, lat) {
-        // This used to read `this.gridTypeOfProjection`, a field this
-        // class never sets anywhere (only `this.TypeOfProjection` is -
-        // see the Section 3 parse above and getLonLat just above this
-        // method, which already reads the right field). That meant every
-        // one of the four branches below was dead code and getIxIy
-        // always fell through to [undefined, undefined], for every grid,
-        // regardless of projection. Separately, the Polar Stereographic
-        // branch (type 20) called `_fromLambertConformal` instead of the
-        // already-implemented `_fromPolarStereographic` just above it -
-        // so even with the field name fixed, type 20 would have computed
-        // the wrong indices. Both are fixed here.
+        // Must read `this.TypeOfProjection` (set in the Section 3 parse
+        // above, same field getLonLat reads) - a stray `gridTypeOfProjection`
+        // here would make every branch below dead code, always falling
+        // through to [undefined, undefined]. The Polar Stereographic
+        // branch (type 20) must call `_fromPolarStereographic`, not
+        // `_fromLambertConformal`.
         if (this.TypeOfProjection === 0) { // Latitude/longitude
             return this._fromLongitudeLatitude(lon, lat);
         }
@@ -2630,27 +2612,19 @@ module.exports.testHelpers = {
     tanDeg: tanDeg
 };
 
-// Unified access alongside the existing subpath requires
-// (require("grib2class/ringSamples")/require("grib2class/jpeg2000decoder")/
-// require("grib2class/ccsdsDecoder")/require("grib2class/postprocess")/
-// require("grib2class/describe")/require("grib2class/windDerive"), kept
-// unchanged below for backward compatibility):
-// require("grib2class").ringSamples/.jpeg2000decoder/.ccsdsDecoder/
-// .postprocess/.describe/.windDerive reach the same functions without a
-// second require path to remember - the same shape dist/grib2class.browser.js
-// (see "Browser usage" in README.md) exposes under its one global, since a
-// <script> tag has no subpath requires to offer in the first place
-// (demo/render.js is exactly such a <script> tag, and reaches
-// postprocess's/describe's functions this way - see its own top-of-file
-// aliasing block).
+// Unified access alongside the existing subpath requires (kept unchanged
+// for backward compatibility): require("grib2class").ringSamples/
+// .jpeg2000decoder/.ccsdsDecoder/.postprocess/.describe/.windDerive reach
+// the same functions without a second require path to remember - the
+// same shape dist/grib2class.browser.js exposes under its one global,
+// since a <script> tag has no subpath requires to offer.
 //
 // Lazy getters, not a plain eager require() at module load - jpeg2000decoder
-// pulls in the ~4000-line vendored vendor/jpeg2000/jpx.js, and the whole
-// point of that file being its own subpath export (see "Bundled third-party
-// code" in README.md) is that a caller who never touches JPEG2000 never
-// pays to load it. A getter only requires its target the first time the
-// property is actually read; Node's own require() cache makes every access
-// after that free, in either direction (subpath-first or unified-first).
+// pulls in the ~4000-line vendored vendor/jpeg2000/jpx.js, and the point of
+// that file being its own subpath export is that a caller who never
+// touches JPEG2000 never pays to load it. A getter only requires its
+// target the first time the property is read; Node's require() cache
+// makes every access after that free.
 Object.defineProperty(module.exports, "ringSamples", {
     enumerable: true,
     get: function () {

@@ -1,19 +1,14 @@
 "use strict";
 
-// JSON equivalent of grib2_solarchvision's own station-sampling export
-// (App.exportRunSamplesXML / Grib2RingSelection / Grib2Geodesy), ported
-// here as JSON instead of XML, and scoped to one already-parsed
-// grib2class grid (one GRIB2 message - one parameter/level/time, with
-// possibly several ensemble members in its own DataValues) rather than
-// the Java tool's whole multi-file/multi-domain run. A caller combining
-// several parameters, levels or times calls this once per parsed
-// message and merges the results, the same way exportRunSamplesXML
-// itself merges separate invocations into one file (see its own
-// "existingLines" comment).
+// JSON equivalent of grib2_solarchvision's own station-sampling export,
+// scoped to one already-parsed grib2class grid (one GRIB2 message, with
+// possibly several ensemble members) rather than the Java tool's whole
+// multi-file/multi-domain run. A caller combining several parameters,
+// levels or times calls this once per parsed message and merges the
+// results.
 //
 // Ring geometry, km semantics and the ring0 snap/interpolate choice are
-// ported unchanged from Grib2RingSelection.java and the body of
-// exportRunSamplesXML:
+// ported unchanged from Grib2RingSelection.java:
 //
 //   km === 0            -> ring0 only   (1 point)
 //   km === -1            -> ring0+ring1 (5 points), never ring2 - the
@@ -44,22 +39,16 @@
 // independent of grid spacing or projection, then snapped to their
 // nearest grid vertex.
 
-// Mean Earth radius in km - matches Grib2Geodesy.EARTH_RADIUS_KM
-// exactly (and, through it, grib2_solarchvision's own FLOAT_r_Earth_km
-// field). This is a general-purpose great-circle radius for
-// station-to-sample distance/bearing, deliberately not the
-// shapeOfTheEarth-specific radius grib2class.js's own projection math
-// uses internally (that one varies per domain; this one does not need
-// to, since it is never compared against a projection's own forward/
-// inverse formulas - only against other great-circle distances).
+// Mean Earth radius in km, matching Grib2Geodesy.EARTH_RADIUS_KM - a
+// general-purpose great-circle radius for station-to-sample
+// distance/bearing, not the shapeOfTheEarth-specific radius
+// grib2class.js's projection math uses internally.
 var EARTH_RADIUS_KM = 6367.470;
 
-// How close (in real km, not grid-index units) a requested point has to
-// land to an actual grid vertex to use that vertex's raw value directly
-// instead of bilinearly interpolating. Same value and same reasoning as
-// grib2_solarchvision's own GRID_SNAP_EPSILON_KM: deliberately tiny
-// (1m), and a physical distance rather than a fraction of a grid cell,
-// so it behaves the same regardless of a domain's resolution.
+// How close (in real km) a requested point has to land to a grid vertex
+// to use that vertex's raw value directly instead of interpolating.
+// Deliberately tiny (1m) and a physical distance, not a fraction of a
+// grid cell, so it behaves the same at any resolution.
 var GRID_SNAP_EPSILON_KM = 0.001;
 
 // Bearings for ring2's 8 circle points (degrees clockwise from north).
@@ -162,16 +151,14 @@ function buildSample (grid, station, member, ix, iy, ring, snapped) {
     return sample;
 }
 
-// Same name/unit convention demo/render.js's own describeUnit/
-// describeVariable read from - see those for why grid.meta's field is
-// checked first.
+// Same name/unit convention describe.js's describeUnit/describeVariable
+// read from.
 function nameAndUnitOf (grid) {
     return (grid.meta && grid.meta.ParameterNumberByProductDisciplineAndParameterCategory) || grid.ParameterNameAndUnit;
 }
 
-// A categorical field's own code numbers (e.g. precipitation-type code
-// table) have no meaningful "in-between" - see demo/render.js's own
-// isCategoricalVariable, which this matches exactly.
+// A categorical field's code numbers (e.g. precipitation-type) have no
+// meaningful "in-between".
 function isCategoricalVariable (grid) {
     var nameAndUnit = nameAndUnitOf(grid);
     if (!nameAndUnit || typeof nameAndUnit !== "string") return false;
@@ -179,10 +166,7 @@ function isCategoricalVariable (grid) {
     return !!match && match[1].indexOf("Code table") === 0;
 }
 
-// A circular/angular field (wind/wave/current direction) wraps at
-// 0/360 - see demo/render.js's own isCircularDirectionVariable, which
-// this matches exactly (name says "direction" AND unit is a plain
-// degree unit).
+// A circular/angular field (wind/wave/current direction) wraps at 0/360.
 function isCircularDirectionVariable (grid) {
     var nameAndUnit = nameAndUnitOf(grid);
     if (!nameAndUnit || typeof nameAndUnit !== "string") return false;
@@ -223,8 +207,8 @@ function buildInterpolatedSample (grid, station, member, ix0, iy0, fracX, fracY,
 
     var value;
     if (circular) {
-        // Blend unit vectors, not the raw degree numbers - see
-        // grib2class.js's own getValue({method:"circular"}) for why.
+        // Blend unit vectors, not the raw degree numbers, since 0 and
+        // 360 are the same heading.
         var sinBar = sinDeg(v00) * (1 - fracX) * (1 - fracY) + sinDeg(v10) * fracX * (1 - fracY) + sinDeg(v01) * (1 - fracX) * fracY + sinDeg(v11) * fracX * fracY;
         var cosBar = cosDeg(v00) * (1 - fracX) * (1 - fracY) + cosDeg(v10) * fracX * (1 - fracY) + cosDeg(v01) * (1 - fracX) * fracY + cosDeg(v11) * fracX * fracY;
         value = (atan2Deg(sinBar, cosBar) + 360) % 360;
