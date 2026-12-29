@@ -1,0 +1,47 @@
+name: Demo tests
+
+# A dedicated, visible pass/fail gate for demo/render.js's own coverage
+# (test/demoRender.test.js, driven through the vm+DOM shim in
+# test-support/renderDomShim.js - see that file's own header comment),
+# separate from ci.yml's general suite the same way image-tests.yml
+# already carves out the pixel-baseline suite into its own workflow: a
+# broken demo page (bad deep-link, decode-error handling, hover tooltip,
+# local-view URL params, ...) gets its own named check in a PR's checks
+# list, rather than being just one line among 283+ in ci.yml's own "Run
+# tests" step.
+#
+# ci.yml's own `npm test` (and image-tests.yml's) already run every
+# *.test.js file in test/, test/demoRender.test.js included - this
+# workflow doesn't add new coverage, it only re-runs that one existing
+# file as its own separate, fast, clearly-labeled job.
+
+on:
+  push:
+    branches: '**'
+  pull_request:
+    branches: '**'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+
+      # No package-lock.json is committed (see .gitignore), so `npm ci`
+      # isn't usable here - same reasoning as ci.yml's own "Install
+      # dependencies" step.
+      - name: Install dependencies
+        run: npm install
+
+      - name: Run demo/render.js tests
+        run: node --test test/demoRender.test.js
