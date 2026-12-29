@@ -96,9 +96,31 @@ test("uNumXI: MSB-first bit array, read as a plain binary number", function () {
     assert.equal(h.uNumXI([0, 0, 0, 0]), 0);
 });
 
+test("uNumXI: a bit array wide enough to need BigInt assembly (40 bits)", function () {
+    // Same 32-bit-shift trap uNumX8's own test above pins down, except
+    // this is the general-purpose bit-array assembler Section 5's own
+    // complex-packing path calls for an arbitrary width (packed values,
+    // group widths/lengths/references, and the spatial-differencing
+    // first-values/overall-minimum fields) - none of this repo's own
+    // bundled samples currently need a field this wide (the widest seen
+    // is REFS-CONUS at 22 bits), but nothing in the GRIB2 format caps it
+    // there, and the old `<<`-based assembly would have silently wrapped
+    // a width like this back into the low 32 bits instead of extending
+    // past them, the same way a naive uNumX8 once did.
+    var bits = new Array(40).fill(1);
+    assert.equal(h.uNumXI(bits), 1099511627775); // 2^40 - 1
+});
+
 test("sNumXI: first bit is a sign flag, not part of the two's-complement magnitude", function () {
     assert.equal(h.sNumXI([0, 1, 0, 1]), 5);
     assert.equal(h.sNumXI([1, 1, 0, 1]), -5); // same remaining bits, sign bit set
+});
+
+test("sNumXI: the same wide-field (40-bit) case, sign bit included", function () {
+    var bits = new Array(40).fill(1);
+    assert.equal(h.sNumXI(bits), -549755813887); // sign bit set, 39 one-bits of magnitude (2^39 - 1)
+    bits[0] = 0;
+    assert.equal(h.sNumXI(bits), 549755813887); // same magnitude, sign bit clear
 });
 
 test("getNthBit: posBit counts from the MSB (bit 0 = leftmost)", function () {
