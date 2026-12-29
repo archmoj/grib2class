@@ -113,6 +113,38 @@ function makeCanvasElement (w, h) {
     return c;
 }
 
+// The four overlay ("...Contour") canvases - #plotContour, #globeContour,
+// #localFitContour, #localWindowContour - are different from every other
+// canvas this shim makes: drawFlatContour/drawGlobeContour/
+// drawLocalContour (postprocess.js) each resize their OWN canvas
+// internally, to canvasEl.getBoundingClientRect()'s own width/height
+// times devicePixelRatio (HEADLESS_DEFAULT_DPR = 2 here, since this
+// shim's outer Node realm has no `window` - see that constant's own
+// comment in postprocess.js) - in a real browser this is safe because a
+// canvas's CSS box size (what getBoundingClientRect reports) is set by
+// layout, entirely independent of its own .width/.height backing
+// resolution. makeCanvasElement's own getBoundingClientRect breaks that
+// independence on purpose, for every OTHER canvas, by mirroring
+// canvasEl.width/height directly back out (deliberately, and correctly,
+// for #plot/#globe/#localFit/#localWindow - see that function's own
+// comment) - but fed into one of these three dpr-resizing functions
+// instead, mirroring the backing size back out as the "CSS size" would
+// make each call double it again (300 -> 600 -> 1200 -> ...), since the
+// function would keep being told its own last resize IS the new display
+// size to resize again from. This variant instead freezes the reported
+// width/height at creation time, exactly like a real canvas's CSS box
+// size would stay fixed across any number of internal resolution
+// changes.
+function makeContourCanvasElement (w, h) {
+    var c = makeCanvasElement(w, h);
+    var fixedWidth = c.width;
+    var fixedHeight = c.height;
+    c.getBoundingClientRect = function () {
+        return { left: 0, top: 0, width: fixedWidth, height: fixedHeight };
+    };
+    return c;
+}
+
 function makeTextElement () {
     var el = { textContent: "", hidden: false, style: {}, className: "" };
     makeEventTarget(el);
@@ -242,13 +274,13 @@ function loadDemoPage (options) {
         plot: makeCanvasElement(300, 150),
         globe: makeCanvasElement(300, 300),
         localFit: makeCanvasElement(300, 300),
-        localFitContour: makeCanvasElement(300, 300),
+        localFitContour: makeContourCanvasElement(300, 300),
         localFitColorbar: makeCanvasElement(200, 20),
         localFitColorbarMin: makeTextElement(),
         localFitColorbarMid: makeTextElement(),
         localFitColorbarMax: makeTextElement(),
         localWindow: makeCanvasElement(300, 300),
-        localWindowContour: makeCanvasElement(300, 300),
+        localWindowContour: makeContourCanvasElement(300, 300),
         localWindowColorbar: makeCanvasElement(200, 20),
         localWindowColorbarMin: makeTextElement(),
         localWindowColorbarMid: makeTextElement(),
@@ -266,8 +298,8 @@ function loadDemoPage (options) {
         colorbarMin: makeTextElement(),
         colorbarMid: makeTextElement(),
         colorbarMax: makeTextElement(),
-        plotContour: makeCanvasElement(300, 150),
-        globeContour: makeCanvasElement(300, 300)
+        plotContour: makeContourCanvasElement(300, 150),
+        globeContour: makeContourCanvasElement(300, 300)
     };
     makeEventTarget(elements.fileInput);
 

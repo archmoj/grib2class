@@ -56,6 +56,11 @@ var grib2class = require("../grib2class.js");
 var countGribMessages = require("../countGribMessages.js");
 var describe = require("../describe.js");
 var postprocess = require("../postprocess.js");
+// A scratch canvas for independently re-deriving a local panel's own
+// "fit" ratio range (postprocess.renderGridToLocalCanvas's return value)
+// - the same package test/postprocessImage.test.js already uses for
+// real 2D canvas contexts in Node.
+var createCanvas = require("canvas").createCanvas;
 
 var SAMPLES_DIR = path.join(__dirname, "grib2_samples");
 
@@ -88,6 +93,41 @@ var TWO_SAMPLE_OPTIONS = [
     { value: "Lake-Ontario.grib2", textContent: "Lake Ontario" },
     { value: "Lake-Erie.grib2", textContent: "Lake Erie" }
 ];
+// A large, single-member deterministic domain (unlike Lake-Ontario/Erie's
+// own small lake-only coverage) - used below wherever a test wants an
+// off-center hover/click point with no risk of landing on masked
+// shoreline, without having to hand-probe one first.
+var RDPS_OPTIONS = [{ value: "RDPS.grib2", textContent: "RDPS" }];
+// A real 21-member ensemble domain - the one fixture below that actually
+// exercises formatMemberValues' own ensemble branch (normals + raw
+// per-member tables), never reached by any single-member fixture.
+var REPS_OPTIONS = [{ value: "REPS.grib2", textContent: "REPS" }];
+
+// Reads back the alpha channel of every pixel a contour-drawing function
+// (drawFlatContour/drawGlobeContour/drawLocalContour, postprocess.js)
+// painted onto - 0 means "fully transparent, nothing drawn here", so a
+// higher sum than a hover-free baseline is this test file's own way of
+// confirming a contour line (or a local panel's own always-on crosshair -
+// see redrawLocalContour's comment) actually got painted, without
+// asserting on its exact pixels.
+function contourAlphaSum (canvasEl) {
+    var ctx = canvasEl.getContext("2d");
+    var img = ctx.getImageData(0, 0, canvasEl.width, canvasEl.height);
+    var sum = 0;
+    for (var i = 3; i < img.data.length; i += 4) sum += img.data[i];
+    return sum;
+}
+
+// Walks one hoverTooltip "div" block's own text - see showHoverTooltip's
+// own DOM-building code (demo/render.js): a plain text block is a <div>
+// whose only child is a text node (plus, for a direction field, a
+// rotated arrow <span> - never produced by the single-member/ensemble
+// Temperature fixtures this file uses, so never present here).
+function hoverTextBlockText (block) {
+    return block.children.map(function (child) {
+        return child.textContent;
+    }).join("");
+}
 
 test("deep link: ?sample=<value> selects that option and rewrites the URL to its label", function () {
     var page = loadDemoPage({
@@ -631,5 +671,261 @@ test("zoom: handleLocalWheelZoom's own per-event factor is capped at 2x, so reac
             pageNearMin.elements.localFit._fire("wheel", { deltaY: -100000, preventDefault: noop });
             assert.equal(Number(pageNearMin.elements.localRadiusKm.value), 20);
         });
+    });
+});
+
+test("hover: the globe's tooltip reports the real decoded lon/lat/value at the hovered point (RDPS)", function () {
+    var page = loadDemoPage({
+        sampleOptions: RDPS_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes,
+        globeFrameWidth: 300
+    });
+    return flushMicrotasks().then(function () {
+        var grid = decodeFixture("RDPS.grib2");
+        var size = 300;
+        var cx = size / 2;
+        var cy = size / 2;
+        var margin = Math.max(2, Math.round(size / 300)); // globeCameraBasis's own margin formula
+        var radius = size / 2 - margin;
+        var midLonLat = grid.getLonLat(Math.floor((grid.Nx - 1) / 2), Math.floor((grid.Ny - 1) / 2));
+
+        // Globe camera is unrotated right after a fresh decode (pitch=
+        // roll=yaw=0 - decodeAndRender's own comment on why), so this
+        // test's own chosen screen point can be run through
+        // postprocess.js's real, exported unprojectFromScreen exactly
+        // the same way render.js's own hover handler computes it -
+        // rather than through #plot's (or the earlier globe tests')
+        // col/row grid math, which doesn't apply to a continuous
+        // projection.
+        var lon0 = midLonLat[0] * Math.PI / 180;
+        var lat0 = midLonLat[1] * Math.PI / 180;
+        var screenX = cx + radius * 0.3;
+        var screenY = cy - radius * 0.2;
+        var lonLat = postprocess.unprojectFromScreen(screenX, screenY, lon0, Math.sin(lat0), Math.cos(lat0), 1, 0, 1, 0, radius, cx, cy);
+        assert.notEqual(lonLat, null, "this test's own chosen screen point must land on the visible sphere");
+        var values = postprocess.sampleGlobeValues(grid, lonLat[0], lonLat[1]);
+        assert.equal(values.some(function (v) {
+            return v !== null;
+        }), true, "this test's own chosen point must land within RDPS's own coverage");
+
+        page.elements.globe._fire("pointermove", { clientX: screenX, clientY: screenY });
+
+        assert.equal(page.elements.hoverTooltip.hidden, false);
+        var blocks = page.elements.hoverTooltip.children;
+        assert.equal(hoverTextBlockText(blocks[0]), describe.describeVariable(grid) + " @ " + describe.describeLevel(grid));
+        assert.equal(hoverTextBlockText(blocks[1]), "Longitude " + lonLat[0].toFixed(3) + ", Latitude " + lonLat[1].toFixed(3));
+        assert.equal(hoverTextBlockText(blocks[2]), describe.formatValueWithUnit(values[0], describe.describeUnit(grid)));
+    });
+});
+
+test("hover: a local-view panel's tooltip reports the real decoded lon/lat/value under the cursor (RDPS)", function () {
+    var grid = decodeFixture("RDPS.grib2");
+    var midLonLat = grid.getLonLat(Math.floor((grid.Nx - 1) / 2), Math.floor((grid.Ny - 1) / 2));
+    var lat0 = midLonLat[1];
+    var lon0 = midLonLat[0];
+    var radiusKm = 200;
+    var page = loadDemoPage({
+        sampleOptions: RDPS_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes,
+        localView: { lat: lat0, lon: lon0, radiusKm: radiusKm }
+    });
+    return flushMicrotasks().then(function () {
+        var size = 300; // renderLocal() sets localFitCanvas.width to localFitFrame.clientWidth
+        var cx = size / 2;
+        var cy = size / 2;
+
+        // Re-derives localScreenToLonLat's own linear local-view
+        // projection (demo/render.js, also used by the pan test above)
+        // to find this test's own expected lon/lat under a chosen,
+        // off-center screen point.
+        var scale = size / (2 * radiusKm);
+        var kmPerDegLon = 111.32 * Math.max(0.01, Math.cos(lat0 * Math.PI / 180));
+        var screenX = cx + 40;
+        var screenY = cy - 25;
+        var eastKm = (screenX - cx) / scale;
+        var northKm = (cy - screenY) / scale;
+        var lon = lon0 + eastKm / kmPerDegLon;
+        var lat = lat0 + northKm / 111.32;
+
+        var values = postprocess.sampleGlobeValues(grid, lon, lat);
+        assert.equal(values.some(function (v) {
+            return v !== null;
+        }), true, "this test's own chosen point must land within RDPS's own coverage");
+
+        page.elements.localFit._fire("pointermove", { clientX: screenX, clientY: screenY });
+
+        assert.equal(page.elements.hoverTooltip.hidden, false);
+        var blocks = page.elements.hoverTooltip.children;
+        assert.equal(hoverTextBlockText(blocks[0]), describe.describeVariable(grid) + " @ " + describe.describeLevel(grid));
+        assert.equal(hoverTextBlockText(blocks[1]), "Longitude " + lon.toFixed(3) + ", Latitude " + lat.toFixed(3));
+        assert.equal(hoverTextBlockText(blocks[2]), describe.formatValueWithUnit(values[0], describe.describeUnit(grid)));
+    });
+});
+
+test("colorbar hover: hovering the main colorbar shows its own value tooltip and draws a matching contour on the flat map and the globe (RDPS)", function () {
+    var page = loadDemoPage({
+        sampleOptions: RDPS_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes,
+        globeFrameWidth: 300
+    });
+    return flushMicrotasks().then(function () {
+        var grid = decodeFixture("RDPS.grib2");
+        var displayRange = postprocess.computeDisplayRange(grid);
+        var unit = describe.describeUnit(grid);
+
+        // #plotContour starts with nothing of its own to draw
+        // (decodeAndRender's own initial drawFlatContour(..., null) call
+        // clears it); #globeContour's own baseline is NOT empty, though -
+        // redrawGlobeOverlay always draws the graticule there regardless
+        // of any contour hover, so this test compares against ITS OWN
+        // pre-hover alpha rather than assuming zero.
+        var plotContourBaseline = contourAlphaSum(page.elements.plotContour);
+        var globeContourBaseline = contourAlphaSum(page.elements.globeContour);
+        assert.equal(plotContourBaseline, 0, "#plotContour has nothing of its own to draw before any contour is hovered");
+
+        var rect = page.elements.colorbar.getBoundingClientRect();
+        var ratio = 0.5;
+        page.elements.colorbar._fire("pointermove", { clientX: rect.left + rect.width * ratio, clientY: 0 });
+
+        var expectedValue = displayRange.min + ratio * (displayRange.max - displayRange.min);
+        assert.equal(page.elements.hoverTooltip.hidden, false);
+        var blocks = page.elements.hoverTooltip.children;
+        assert.equal(hoverTextBlockText(blocks[0]), describe.describeVariable(grid));
+        assert.equal(hoverTextBlockText(blocks[1]), describe.formatValueWithUnit(expectedValue, unit));
+
+        assert.equal(contourAlphaSum(page.elements.plotContour) > plotContourBaseline, true, "hovering the colorbar should have drawn a contour line on the flat map");
+        assert.equal(contourAlphaSum(page.elements.globeContour) > globeContourBaseline, true, "hovering the colorbar should have drawn a contour line on the globe, on top of its own always-drawn graticule");
+
+        page.elements.colorbar._fire("pointerleave", {});
+        assert.equal(page.elements.hoverTooltip.hidden, true);
+        assert.equal(contourAlphaSum(page.elements.plotContour), plotContourBaseline);
+        assert.equal(contourAlphaSum(page.elements.globeContour), globeContourBaseline);
+    });
+});
+
+test("colorbar hover: hovering a local-view colorbar shows its own value tooltip and draws a matching contour on that local panel (RDPS)", function () {
+    var grid = decodeFixture("RDPS.grib2");
+    var mid = grid.getLonLat(Math.floor((grid.Nx - 1) / 2), Math.floor((grid.Ny - 1) / 2));
+    var where = { lat: mid[1], lon: mid[0], radiusKm: 200 };
+    var page = loadDemoPage({
+        sampleOptions: RDPS_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes,
+        localView: where
+    });
+    return flushMicrotasks().then(function () {
+        var ratios = postprocess.computeRatios(grid);
+        var displayRange = postprocess.computeDisplayRange(grid);
+        var unit = describe.describeUnit(grid);
+
+        // Independently re-derives the SAME "fit" ratio range
+        // renderLocal() itself just computed (currentLocalFitRange isn't
+        // exposed to this test) by calling postprocess.js's own real,
+        // exported renderGridToLocalCanvas against a throwaway scratch
+        // canvas with the exact same size/grid/ratios/where/mode it was
+        // called with.
+        var scratch = createCanvas(300, 300);
+        var fitRange = postprocess.renderGridToLocalCanvas(scratch, grid, ratios, where, "fit");
+        assert.notEqual(fitRange, null, "this test's own chosen local view must actually overlap RDPS's own coverage");
+
+        // redrawLocalContour always draws a crosshair at this panel's
+        // own center, even with no colorbar bar hovered (its own comment
+        // on why) - so this baseline is non-zero, and hovering the
+        // colorbar should only ever ADD to it, never start from 0.
+        var baseline = contourAlphaSum(page.elements.localFitContour);
+
+        var rect = page.elements.localFitColorbar.getBoundingClientRect();
+        var barRatio = 0.5;
+        page.elements.localFitColorbar._fire("pointermove", { clientX: rect.left + rect.width * barRatio, clientY: 0 });
+
+        var actualRatio = fitRange.ratioMin + barRatio * (fitRange.ratioMax - fitRange.ratioMin);
+        var expectedValue = displayRange.min + actualRatio * (displayRange.max - displayRange.min);
+        assert.equal(page.elements.hoverTooltip.hidden, false);
+        var blocks = page.elements.hoverTooltip.children;
+        assert.equal(hoverTextBlockText(blocks[0]), describe.describeVariable(grid));
+        assert.equal(hoverTextBlockText(blocks[1]), describe.formatValueWithUnit(expectedValue, unit));
+
+        assert.equal(contourAlphaSum(page.elements.localFitContour) > baseline, true, "hovering the local colorbar should have drawn a contour line on top of this panel's own always-on crosshair");
+
+        page.elements.localFitColorbar._fire("pointerleave", {});
+        assert.equal(page.elements.hoverTooltip.hidden, true);
+        assert.equal(contourAlphaSum(page.elements.localFitContour), baseline);
+    });
+});
+
+test("hover: an ensemble domain's flat-map tooltip shows the per-member normals and raw-values tables (REPS)", function () {
+    var page = loadDemoPage({
+        sampleOptions: REPS_OPTIONS,
+        fetchSampleBytes: fetchSampleBytes
+    });
+    return flushMicrotasks().then(function () {
+        var grid = decodeFixture("REPS.grib2");
+        var col = Math.floor(grid.Nx / 2);
+        var row = Math.floor(grid.Ny / 2);
+        var values = postprocess.sampleFlatValues(grid, col, row);
+        assert.equal(values.length, 21);
+        assert.equal(values.every(function (v) {
+            return v !== null;
+        }), true, "this test's own chosen (col,row) must be real data for every member");
+
+        assert.equal(postprocess.flatRowIsFlipped(grid), true, "this test's own destRow math assumes a flipped fixture - update it if the fixture changes");
+        var destRow = grid.Ny - 1 - row;
+        page.elements.plot._fire("pointermove", { clientX: col + 0.5, clientY: destRow + 0.5 });
+
+        assert.equal(page.elements.hoverTooltip.hidden, false);
+        var blocks = page.elements.hoverTooltip.children;
+        // hoverLines() always starts with [variable+level, lon/lat], then
+        // appends formatMemberValues' own blocks - for an ensemble
+        // (values.length > 1, unlike every other fixture this file uses)
+        // that's a "N members (unit):" line plus two tables: the 3x3
+        // normals, then every raw member value.
+        assert.equal(blocks.length, 5);
+        assert.equal(hoverTextBlockText(blocks[0]), describe.describeVariable(grid) + " @ " + describe.describeLevel(grid));
+        var lonLat = grid.getLonLat(col, row);
+        assert.equal(hoverTextBlockText(blocks[1]), "Longitude " + lonLat[0].toFixed(3) + ", Latitude " + lonLat[1].toFixed(3));
+        var unit = describe.describeUnit(grid);
+        assert.equal(hoverTextBlockText(blocks[2]), values.length + " members" + (unit ? " (" + unit + ")" : "") + ":");
+
+        // The 3x3 normals table - independently recomputed via
+        // postprocess.js's own real, exported computeNormals, the exact
+        // function formatMemberValues itself calls, and
+        // describe.roundForDisplay, the exact function every cell's own
+        // text goes through.
+        var normals = postprocess.computeNormals(values);
+        assert.notEqual(normals, null);
+        assert.equal(blocks[3].tagName, "table");
+        // Each cell is a {label, value} pair, rendered as two spans (a
+        // fixed UI label, then the rounded value) - the labels themselves
+        // are display text formatMemberValues hardcodes, not derived
+        // data, so they're reproduced here as literals rather than
+        // computed; only the VALUES come from the real computeNormals()
+        // call above.
+        var expectedNormalsRows = [
+            [["Leaning Low", normals.midLow], ["Well-tempered", normals.middle], ["Leaning High", normals.midHigh]],
+            [["25th Percentile", normals.m25], ["50th P.(Median)", normals.m50], ["75th Percentile", normals.m75]],
+            [["Minimum", normals.min], ["Average", normals.ave], ["Maximum", normals.max]]
+        ];
+        assert.equal(blocks[3].children.length, 3);
+        blocks[3].children.forEach(function (tr, r) {
+            assert.equal(tr.children.length, 3);
+            tr.children.forEach(function (td, c) {
+                var text = td.children.map(function (span) {
+                    return span.textContent;
+                }).join("");
+                var expectedLabel = expectedNormalsRows[r][c][0];
+                var expectedValue = expectedNormalsRows[r][c][1];
+                assert.equal(text, expectedLabel + describe.roundForDisplay(expectedValue));
+            });
+        });
+
+        // The raw per-member table, 3 columns, filled left-to-right -
+        // spot-checked at its first and last cell rather than all 21,
+        // since the fill pattern (perRow=3, a trailing comma on every
+        // member but the very last) is otherwise identical cell to cell.
+        assert.equal(blocks[4].tagName, "table");
+        var memberRows = blocks[4].children;
+        assert.equal(memberRows.length, Math.ceil(values.length / 3));
+        assert.equal(memberRows[0].children[0].textContent, "m0: " + describe.roundForDisplay(values[0]) + ",");
+        var lastRow = memberRows[memberRows.length - 1];
+        assert.equal(lastRow.children[lastRow.children.length - 1].textContent, "m" + (values.length - 1) + ": " + describe.roundForDisplay(values[values.length - 1]));
     });
 });
