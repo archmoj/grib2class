@@ -99,6 +99,48 @@ test("getIxIy(): round-trips through getLonLat() on a synthetic Polar Stereograp
     });
 });
 
+test("getIxIy(): round-trips through getLonLat() on a synthetic Polar Stereographic grid with PCF !== 0 (southern-hemisphere convention)", function () {
+    // FIXED (2026-12): PCF !== 0 selects the "southern hemisphere"
+    // pole-centering convention (h = -1, LoV -= 180 inside
+    // _toPolarStereographic/_fromPolarStereographic). Unlike the PCF
+    // === 0 case covered just above, _fromPolarStereographic used to
+    // fail to correctly invert _toPolarStereographic here - instead of
+    // recovering the original (ix, iy), it returned a reflection:
+    // back[0] = CONST_X - ix, back[1] = CONST_Y - iy, for a constant
+    // depending only on the grid. Root cause: the quadrant-
+    // disambiguation step compared (lon + 180) % 360 against the
+    // already h-shifted LoV using an un-wrapped difference, which
+    // happened to coincide with the correct test only when h = 1. See
+    // _fromPolarStereographic's own comment on the fix. Also fixed
+    // identically in the sibling Java decoder
+    // (grib2_solarchvision's Grib2Projection.getIxIy), where this exact
+    // bug was found first.
+    //
+    // No real .grib2 fixture in this project's samples uses PCF !== 0
+    // (every real Polar Stereographic domain - REFS-AK - has PCF = 0),
+    // so this is a synthetic grid, same as the PCF === 0 test above.
+    var g = new grib2class({ numMembers: 1, log: false });
+    g.TypeOfProjection = 20;
+    g.Nx = 100;
+    g.Ny = 100;
+    g.Dx = 3000;
+    g.Dy = 3000;
+    g.La1 = 60;
+    g.Lo1 = 230;
+    g.LaD = 60;
+    g.LoV = 250;
+    g.PCF = 1;
+    g.ScanX = 1;
+    g.ScanY = 0;
+
+    [[0, 0], [10, 20], [55, 77], [99, 99]].forEach(function (p) {
+        var lonLat = g.getLonLat(p[0], p[1]);
+        var back = g.getIxIy(lonLat[0], lonLat[1]);
+        assert.ok(Math.abs(back[0] - p[0]) < 1e-6, "ix round trip for " + p);
+        assert.ok(Math.abs(back[1] - p[1]) < 1e-6, "iy round trip for " + p);
+    });
+});
+
 test("getValue(): nearest and bilinear both return the exact decoded value at a real grid vertex (GFS)", function () {
     var g = parseSample(GFS);
     var ix = 100;
